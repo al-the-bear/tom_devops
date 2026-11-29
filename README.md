@@ -71,10 +71,10 @@ component tables so the inventory makes sense:
 - **Doc conversion** — the Markdown-to-PDF converter (`tom_md2pdf`) that
   produces reference PDFs from the workspace's docs.
 
-The repository also keeps the archived packages of the old build stack
-(`tom_build`, its CLI and `tom_build_common`): code only, skipped by every tool
-and not maintained. What they were is described in the tom_deploy quest's
-`archived_tom_build_stack/README.md`.
+The packages of the old build stack (`tom_build`, its CLI and `tom_build_common`) are
+retired: their last state is in the private `tom_archived` repository
+(`code/261129_tom-build-stack-a-packages`). What they were is described in the
+tom_deploy quest's `archived_tom_build_stack/README.md`.
 
 ```
                     ┌──────────────────────────────────┐
@@ -207,9 +207,7 @@ tom_ai/devops/
 │
 ├── tom_md2pdf/               # Markdown → PDF converter (htmltopdfwidgets)
 │
-├── tom_devops_samples/       # runnable, article-grade sample projects
-│
-└── tom_build/, tom_build_*/  # archived: the old build stack (kept, skipped by every tool)
+└── tom_devops_samples/       # runnable, article-grade sample projects
 ```
 
 The CLI framework these tools share — `tom_build_base` — lives one repo over in

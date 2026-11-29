@@ -38,10 +38,9 @@
 //
 // WHY IT LIVES HERE. tom_issue_kit is `publish_to: none`, so a guard that
 // walks sibling packages costs no consumer anything. It lived in tom_build until
-// that package was archived; archived packages (a
-// `tom_skip.yaml` in the folder: tom_build, tom_build_cli, tom_build_common)
-// are nobody's to upgrade and are not walked. It skips when the repo root is
-// not reachable.
+// that package was retired; a package marked archived (a `tom_skip.yaml` in the
+// folder) is nobody's to upgrade and is not walked. It skips when the repo root
+// is not reachable.
 //
 // MANY GUARDS, NOT ONE. A single workspace guard would need one exception list
 // spanning a dozen repos with no owner; each repo carries its own copy with

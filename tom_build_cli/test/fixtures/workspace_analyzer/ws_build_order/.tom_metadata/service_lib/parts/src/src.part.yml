@@ -1,4 +1,0 @@
-# Part: Src
-name: src
-displayName: Src
-sources: [service.dart]

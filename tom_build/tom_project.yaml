@@ -1,9 +1,0 @@
-project_id: TB
-name: tom-build
-description: >-
-  Workspace build tool
-
-executables:
-  - source: bin/workspace_analyzer.dart
-    output: workspace_analyzer
-license: BSD-3-Clause

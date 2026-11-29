@@ -484,8 +484,8 @@ Traversal-mode executors that operate across scanned projects: aggregation
 ## 9. Frozen-lock guard of the tom_ai/devops repository
 
 **Test file:** `test/frozen_lock_guard_test.dart` (moved here from tom_build when
-that package was archived). It judges this machine's
-live locks of every package in the repository except the archived ones (a
+that package was retired). It judges this machine's
+live locks of every package in the repository except one marked archived (a
 `tom_skip.yaml`).
 
 | ID | Test | Status | Command |
