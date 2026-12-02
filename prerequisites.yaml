@@ -1,0 +1,54 @@
+# What the devops tools need beyond Dart: issuekit's GitHub token, and the test runners testkit starts for
+# packages that are not plain Dart. Secrets are named, never stored here.
+# Format: _agent_guidelines/prerequisites_yaml.md (root guidelines); schema: the Tom AI extension's
+# prerequisites.schema.json.
+formatVersion: 1
+sections:
+  - id: tom_issue_kit
+    title: issuekit (tom_issue_kit)
+    description: >-
+      The issue tracker on GitHub. Its configuration names the token: `token`, `token_file` or the variable
+      `env_variable` (default GITHUB_TOKEN); every command that reads or writes issues needs one.
+    secrets:
+      - id: github_token
+        title: The GitHub token of issuekit
+        type: access_token
+        description: >-
+          Reads and writes the issues and labels of the configured repositories. Without it every GitHub call
+          fails with "no GitHub token".
+        obtain: >-
+          A fine-grained personal access token (GitHub › Settings › Developer settings) on the issue repositories
+          with Issues read & write (Metadata read comes with it), or `gh auth token` of a gh login.
+        options:
+          - via: env
+            name: GITHUB_TOKEN
+            description: The default `env_variable`; another name when the configuration sets one.
+          - via: file
+            path: ~/.tom/github_token
+            description: The `token_file` the configuration names (this one in the README's example); the token alone on one line.
+    tools: []
+  - id: tom_test_kit
+    title: testkit (tom_test_kit)
+    description: >-
+      testkit runs a package's tests with the runner its kind needs and keeps the baselines. Plain Dart needs
+      nothing more; the runners below are needed only for the packages of their kind.
+    secrets: []
+    tools:
+      - id: flutter
+        title: Flutter
+        command: flutter
+        required: false
+        description: Flutter packages are tested with `flutter test`.
+        obtain: Install Flutter (https://docs.flutter.dev/get-started/install) and put its bin folder on the PATH.
+      - id: python3
+        title: Python 3 (with pytest)
+        command: python3
+        required: false
+        description: The Python runners (pytest) of Python packages.
+        obtain: macOS ships it with the Xcode command line tools; then `python3 -m pip install pytest`.
+      - id: go
+        title: Go
+        command: go
+        required: false
+        description: The Go runner of Go modules (`go test`).
+        obtain: https://go.dev/dl/ or the distribution's golang package.
