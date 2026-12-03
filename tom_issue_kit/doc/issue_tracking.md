@@ -299,14 +299,16 @@ Each project in the workspace has a short unique prefix, defined as `project_id`
 
 | Project | Project ID |
 | --- | --- |
-| `tom_d4rt` | `D4` |
-| `tom_d4rt_generator` | `D4G` |
-| `tom_d4rt_dcli` | `D4D` |
+| `tom_d4rt` | `D4SRC` |
+| `tom_d4rt_generator` | `D4GEN` |
+| `tom_d4rt_dcli` | `D4SDCLI` |
 | `tom_build_kit` | `BK` |
 | `tom_test_kit` | `TK` |
 | `tom_issue_kit` | `IK` |
-| `tom_crypto` | `CR` |
-| `tom_basics` | `BA` |
+| `tom_crypto` | `CRYPTO` |
+| `tom_basics` | `BASICS` |
+
+The examples in this document use short, made-up IDs for readability: `D4` for a parser project named `tom_d4rt`, `BK` for `tom_build_kit`, `CR` for a crypto project. The real ID of every project is the `project_id` of its `buildkit.yaml` (`buildkit :projects --all` lists them).
 
 A Project ID is 2 to 8 upper-case letters and digits, starting with a letter (`D4`, `TODOM`, `BLDBAS`): the shared rule of `tom_build_base` (`projectIdError`), which `buildkit :projects --check-ids` checks as well. IDs must be unique across the workspace. Each project declares its ID:
 

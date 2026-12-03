@@ -562,7 +562,7 @@ help/version) built on `tom_build_base`.
 (tom_build_base's `isFlutterPackage`: a `dependencies: flutter: sdk: flutter`
 entry), `dart test` otherwise, through the shell on Windows where both
 launchers are `.bat` files. `:baseline`, `:test` and both TUI commands launch
-through it. The detection rule itself is tested in tom_build_base (BB-FLP).
+through it. The detection rule itself is tested in tom_build_base (BLDBAS-FLP).
 
 **How to test:** `dart test test/util/test_runner_test.dart` (TK-TRN-6/7 need
 `flutter` on PATH and are skipped without it).
