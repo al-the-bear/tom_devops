@@ -1,3 +1,39 @@
+## 1.6.0
+
+### Added — issuekit links tests in every language testkit runs
+
+The traversal commands (`:scan`, `:testing`, `:verify`, `:show`, `:promote`,
+`:validate`, `:sync`, `:aggregate`) visit every project testkit runs tests in:
+Dart and Flutter, Go, Rust, Python, Java and Kotlin, Scala, JavaScript,
+TypeScript, C and C++. They found Dart tests only.
+
+- **Test IDs in every language.** The ID starts a test's name where the
+  framework takes free text (`test('D4-42-PAR-7: ...')`, `it(...)`,
+  `@DisplayName`, Kotlin backtick names, ScalaTest, Catch2), else it stands in
+  a marker comment above the test's declaration (`// test-id: D4-42-PAR-7`
+  above `func TestParse`, `# test-id: ...` in Python). The scan walks the whole
+  project, not into dependencies, build output, hidden folders or nested
+  projects.
+- **`:verify` reads testkit's baselines where testkit writes them**,
+  `testlog/baseline_*.csv`, else `doc/`. A test's rows are found by its ID, or,
+  for a test with a marker, by the name its runner reports (Go subtests, Rust
+  module paths, pytest parameters, JUnit `()`, Google Test suites); several
+  rows pass only when all pass. `:show`, `:sync` and `:aggregate` read them the
+  same way.
+- **Project IDs follow the shared rule** of tom_build_base (`projectIdError`):
+  2 to 8 upper-case letters and digits, starting with a letter, instead of 2
+  to 4.
+
+### Fixed — `:promote`
+
+- `:promote <id> --issue <n>` failed on every call from the command line: the
+  option came in as text and was cast to a number.
+- It replaced the ID everywhere in the file, so promoting `D4-PAR-1` also
+  rewrote `D4-PAR-15`. It now rewrites the ID only on the lines that spell it
+  and only as a whole ID.
+- `:validate --fix` comments out a line with the language's comment prefix
+  (`#` in Python).
+
 ## 1.5.1
 
 ### Fixed — `:export` writes the format it is asked for

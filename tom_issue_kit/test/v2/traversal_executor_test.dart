@@ -260,7 +260,7 @@ void main() {
       expect(result.error, contains('Only stub(s) found'));
       expect(result.error, contains('D4-42'));
       expect(result.error,
-          contains('create a full dart test with project-specific ID'));
+          contains('create a full test with project-specific ID'));
     });
 
     test('IK-EXE-TST-5: reports full tests and notes stubs', () async {

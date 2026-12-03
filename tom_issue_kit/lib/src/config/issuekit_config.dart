@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:tom_build_base/tom_build_base.dart'
     show findWorkspaceRootOrNull, kBuildkitMasterYaml;
+import 'package:tom_build_base/tom_build_base_v2.dart' show projectIdError;
 import 'package:yaml/yaml.dart';
 
 /// Issue tracking configuration (`issuekit: issue_tracking:` in
@@ -88,7 +89,8 @@ class ProjectConfig {
   /// Constructor.
   const ProjectConfig({required this.projectId, this.projectName});
 
-  /// The project ID (2-4 uppercase characters, e.g., 'D4', 'BK', 'IK').
+  /// The project ID (2 to 8 upper-case letters and digits, starting with a
+  /// letter, e.g. 'D4', 'BK', 'IK', 'BLDBAS').
   final String projectId;
 
   /// The full project name.
@@ -107,13 +109,10 @@ class ProjectConfig {
     );
   }
 
-  /// Validate the project ID format.
-  ///
-  /// Returns true if the ID is 2-4 uppercase characters.
-  bool get isValidProjectId {
-    if (projectId.length < 2 || projectId.length > 4) return false;
-    return RegExp(r'^[A-Z0-9]+$').hasMatch(projectId);
-  }
+  /// Whether the project ID follows the shared rule of `tom_build_base`
+  /// ([projectIdError]): 2 to 8 upper-case letters and digits, starting with
+  /// a letter.
+  bool get isValidProjectId => projectIdError(projectId) == null;
 }
 
 /// GitHub authentication configuration.

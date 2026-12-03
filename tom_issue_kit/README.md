@@ -8,7 +8,7 @@ Issue tracking CLI for the Tom Framework.
 
 `issuekit` bridges the gap between **discovering a problem** and **confirming it
 is fixed**. It uses GitHub Issues as the database, links issues to reproduction
-tests by an ID convention, and synchronises issue state with real Dart test
+tests by an ID convention, and synchronises issue state with real test
 results — so an issue cannot be called *resolved* until the test that reproduces
 it actually passes.
 
@@ -27,9 +27,9 @@ resolved the original problem**. It fills the space that neither `testkit` nor
 
 | Tool | Scope |
 | ---- | ----- |
-| [`testkit`](../tom_test_kit/) | Runs Dart tests, tracks results over time, detects regressions. |
+| [`testkit`](../tom_test_kit/) | Runs the tests of Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C and C++ projects, tracks results over time, detects regressions. |
 | [`buildkit`](../../basics/tom_build_kit/) | Builds, analyzes, and manages projects. |
-| **`issuekit`** | Records discovered problems, tracks them as test entries, orchestrates their lifecycle across GitHub repos, and synchronises states with Dart test results. |
+| **`issuekit`** | Records discovered problems, tracks them as test entries, orchestrates their lifecycle across GitHub repos, and synchronises states with the test results. |
 
 ### The three layers
 
@@ -39,11 +39,15 @@ The tool operates across three kinds of repository, kept deliberately distinct:
 | ----- | ---------- | ------- |
 | **@issues** | `tom_issues` (public) | Problem intake — reporters (or Copilot) file issues here. |
 | **@tests** | `tom_tests` (private) | Test entries with project/module metadata, consolidated baselines, regression tracking, snapshots. |
-| **@code** | project repos | The actual code and the `test()` calls (Dart tests) that exercise the reported behaviour. |
+| **@code** | project repos | The actual code and the tests, in any language testkit runs, that exercise the reported behaviour. |
 
-A **convention-based link** ties the three together: a Dart test whose ID
-encodes an issue number is discovered by `issuekit :scan`, so traceability comes
-from naming, not from a brittle external mapping.
+A **convention-based link** ties the three together: a test whose ID encodes an
+issue number is discovered by `issuekit :scan`, so traceability comes from
+naming, not from a brittle external mapping. The ID starts the test's name where
+the framework takes free text (`test('D4-42-PAR-7: ...')`), else it stands in a
+marker comment above the test (`// test-id: D4-42-PAR-7` above
+`func TestParse`, `#` in Python); the forms per language are in
+[Test IDs in Every Language](doc/issue_tracking.md#test-ids-in-every-language).
 
 ---
 
@@ -65,7 +69,7 @@ A short shell alias keeps day-to-day use terse:
 alias ik=issuekit
 ```
 
-**SDK requirement:** Dart `^3.10.4`. **Dependencies:** `tom_build_base: ^2.6.25`
+**SDK requirement:** Dart `^3.10.4`. **Dependencies:** `tom_build_base: ^2.55.0`
 (hosted, the v2 CLI framework) and `tom_github_api` (the GitHub REST client).
 
 ### Configuration
@@ -125,7 +129,7 @@ errors and skips are reported consistently across the kits.
 | Location | What it shows |
 | -------- | ------------- |
 | [`bin/issuekit.dart`](bin/issuekit.dart) | The CLI entry point — config load, token/issue-tracking validation, v2 `ToolRunner` wiring. |
-| [`test/`](test/) | 383 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client. |
+| [`test/`](test/) | 377 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client, and a fixture project per language (`test/integration/language_fixtures_test.dart`). |
 | `../tom_devops_samples/tom_issue_kit_sample/` | A worked issue-lifecycle walkthrough — see the [samples learning path](../README.md). *(forward reference — added later in this quest.)* |
 
 ---
@@ -138,7 +142,7 @@ detail. Commands fall into four groups.
 
 ### Global options
 
-```
+```text
 issuekit --help            # show all commands
 issuekit --version         # version string
 issuekit help <command>    # detailed help for one command
@@ -152,7 +156,7 @@ Most query/export commands accept `--output <format>` where `<format>` is
 
 These commands drive an issue through its states:
 
-```
+```text
 NEW ──analyze──▶ ANALYZED ──assign──▶ ASSIGNED ──testing──▶ TESTING
                                                                 │
                                                              verify
@@ -233,8 +237,10 @@ issuekit :init --repo both
 
 Commands that work against code — `:testing`, `:verify`, `:show`, `:scan`,
 `:promote`, `:validate`, `:sync`, `:aggregate` — support project traversal
-(`worksWithNatures: {DartProjectFolder}`): point `issuekit` at the workspace and
-it walks the Dart projects, applying the command per project. The remaining
+(`worksWithNatures: testedNatures`, the natures testkit runs tests in): point
+`issuekit` at the workspace and it walks the Dart, Flutter, Go, Rust, Python,
+Java, Kotlin, Scala, JavaScript, TypeScript, C and C++ projects, applying the
+command per project. The remaining
 commands act directly on the GitHub trackers and do not traverse.
 
 ### Library use
@@ -265,7 +271,7 @@ try {
 
 ## Architecture
 
-```
+```text
         bin/issuekit.dart
               │ loads IssueKitConfig, resolves token, builds IssueService
               ▼
@@ -303,7 +309,7 @@ per-command executors.
 
 ## Ecosystem
 
-```
+```text
                        issuekit  (this package)
                     ┌──────┴───────┐
                     ▼              ▼
@@ -347,12 +353,12 @@ GitHub trackers through `tom_github_api`.
 
 - **Version:** 1.0.0 (`publish_to: none` — workspace-internal)
 - **SDK:** Dart `^3.10.4`
-- **Dependencies:** `tom_build_base: ^2.6.25` (hosted), `tom_github_api`
+- **Dependencies:** `tom_build_base: ^2.55.0` (hosted), `tom_github_api`
   (workspace), `path`.
 - **Binary:** `issuekit`.
 - **Commands:** 24 (`:new … :run-tests`) across issue management, discovery,
   test management and workflow integration.
-- **Tests:** 383.
+- **Tests:** 377.
 
 ---
 

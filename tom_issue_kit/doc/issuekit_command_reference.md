@@ -4,7 +4,7 @@ Complete command reference for the `issuekit` CLI. Each command includes options
 
 For the underlying concepts, architecture, and design principles, see [Issue Tracking — Concept and Workflow](issue_tracking.md).
 
-**Terminology:** This document uses `@issues` for entries in `tom_issues`, `@tests` for test entries in `tom_tests`, and `@code` for dart tests in project source code. See [Terminology](issue_tracking.md#terminology) for full definitions.
+**Terminology:** This document uses `@issues` for entries in `tom_issues`, `@tests` for test entries in `tom_tests`, and `@code` for tests in project source code. See [Terminology](issue_tracking.md#terminology) for full definitions.
 
 ---
 
@@ -66,9 +66,9 @@ graph TB
     end
 
     subgraph "Project Repositories (public or private)"
-        P1["tom_module_d4rt<br/>Code + dart tests (@code)"]
-        P2["tom_module_basics<br/>Code + dart tests (@code)"]
-        P3["tom_module_crypto<br/>Code + dart tests (@code)"]
+        P1["tom_module_d4rt<br/>Code + tests (@code)"]
+        P2["tom_module_basics<br/>Code + tests (@code)"]
+        P3["tom_module_crypto<br/>Code + tests (@code)"]
         PN["... other repos"]
     end
 
@@ -79,9 +79,9 @@ graph TB
 
     TI <-->|"GitHub API<br/>read/update @issues"| IK
     TT <-->|"GitHub API<br/>read/update @tests"| IK
-    IK -->|"scan for dart tests @code"| P1
-    IK -->|"scan for dart tests @code"| P2
-    IK -->|"scan for dart tests @code"| P3
+    IK -->|"scan for tests @code"| P1
+    IK -->|"scan for tests @code"| P2
+    IK -->|"scan for tests @code"| P3
     IK -->|aggregate results + snapshots| TT
 
     GA["GitHub Action<br/>in tom_tests"] -->|"checkout all repos<br/>run testkit"| P1
@@ -95,7 +95,7 @@ graph TB
 |------------|-----------|---------|
 | **`tom_issues`** | Public | External issue intake (@issues) — reporters file issues here |
 | **`tom_tests`** | Private | Test entries (@tests) as GitHub Issues — project/module metadata, consolidated baselines, snapshots |
-| **Project repos** | Public or private | Contain the actual code and dart tests (@code) |
+| **Project repos** | Public or private | Contain the actual code and tests (@code) |
 
 ### Key Actors
 
@@ -103,16 +103,16 @@ graph TB
 |-------|------|
 | **Reporter** | Files an issue (@issues) in `tom_issues` (human or Copilot) |
 | **Triage** | Analyzes root cause, assigns to project, creates test entry @tests (`:analyze`, `:assign`) |
-| **Developer / Copilot** | Creates dart test (@code), fixes bug, verifies |
-| **issuekit** | Orchestrates lifecycle, scans dart tests, syncs state |
-| **testkit** | Runs dart tests (@code), tracks baselines, detects pass/fail changes |
+| **Developer / Copilot** | Creates test (@code), fixes bug, verifies |
+| **issuekit** | Orchestrates lifecycle, scans tests, syncs state |
+| **testkit** | Runs tests (@code), tracks baselines, detects pass/fail changes |
 | **GitHub Actions** | Off on the fleet's repositories apart from a few exceptions; a test workflow on a repository that enables it is dispatched by `:run-tests --github` |
 
 ### ID Scheme
 
 Every entity in the system is identified by a short, scannable ID:
 
-**Project IDs** — 2–4 uppercase characters, declared as `project_id` in the project's `buildkit.yaml`:
+**Project IDs** — 2 to 8 upper-case letters and digits, starting with a letter (the shared rule of `tom_build_base`), declared as `project_id` in the project's `buildkit.yaml`:
 
 | Project | ID |
 |---------|---|
@@ -144,7 +144,7 @@ graph LR
         I3["Project-specific: PAR-7"] --> I
     end
 
-    subgraph "Stub (needs dart test)"
+    subgraph "Stub (needs test)"
         S["D4-42"]
         S1["Project: D4"] --> S
         S2["Issue @issues: #42"] --> S
@@ -155,7 +155,7 @@ graph LR
 |------|--------|---------|------|
 | Regular | `<PROJECT_ID>-<project-specific>` | `D4-PAR-15` | Normal development |
 | Issue-linked | `<PROJECT_ID>-<issue>-<project-specific>` | `D4-42-PAR-7` | Linked to an issue @issues |
-| Stub | `<PROJECT_ID>-<issue>` | `D4-42` | Issue assigned, no dart test @code yet |
+| Stub | `<PROJECT_ID>-<issue>` | `D4-42` | Issue assigned, no test @code yet |
 
 **Promotion**: `D4-PAR-15` → `D4-42-PAR-15` (insert issue number; project-specific part stays the same).
 
@@ -175,7 +175,7 @@ stateDiagram-v2
 
     ANALYZED --> ASSIGNED : assign
 
-    ASSIGNED --> TESTING : testing (dart test created)
+    ASSIGNED --> TESTING : testing (test created)
     ASSIGNED --> BLOCKED : external blocker
 
     TESTING --> VERIFYING : verify (all pass)
@@ -198,8 +198,8 @@ stateDiagram-v2
 | → NEW | `:new` | Issue @issues created in `tom_issues` via API |
 | → ANALYZED | `:analyze` | Root cause recorded, comment added |
 | → ASSIGNED | `:assign` | Project identified, test entry @tests created in `tom_tests` with stub ID, labels updated |
-| → TESTING | `:testing` | Full dart test @code verified (not just stub), label updated |
-| → VERIFYING | `:verify` | All linked dart tests @code pass, label updated |
+| → TESTING | `:testing` | Full test @code verified (not just stub), label updated |
+| → VERIFYING | `:verify` | All linked tests @code pass, label updated |
 | → RESOLVED | `:resolve` | Fix confirmed by reporter, label updated |
 | → CLOSED | `:close` | Issue @issues closed via API |
 | → NEW (reopen) | `:sync` / `:reopen` | Regression detected or manual reopen |
@@ -212,19 +212,19 @@ The complete issue-to-resolution flow, showing which commands drive each step:
 graph TB
     A["1. :new<br/>Issue @issues reported in tom_issues (#42)"] --> B["2. :analyze<br/>Root cause identified"]
     B --> B2["3. :assign --project tom_d4rt<br/>Test entry @tests created in tom_tests<br/>Stub D4-42, labels: project:D4"]
-    B2 --> C["4. :scan --missing-tests<br/>Detects stub without dart test"]
-    C --> C2["5. Developer creates dart test @code<br/>D4-42-PAR-7 (FAIL)"]
-    C2 --> C3["6. :testing 42<br/>Confirms dart test exists"]
+    B2 --> C["4. :scan --missing-tests<br/>Detects stub without test"]
+    C --> C2["5. Developer creates test @code<br/>D4-42-PAR-7 (FAIL)"]
+    C2 --> C3["6. :testing 42<br/>Confirms test exists"]
     C3 --> D["7. Developer fixes bug"]
     D --> E["8. testkit :test<br/>D4-42-PAR-7: OK/X"]
-    E --> F["9. :verify 42<br/>All dart tests pass → VERIFYING"]
+    E --> F["9. :verify 42<br/>All tests pass → VERIFYING"]
     F --> G["10. Reporter confirms<br/>(human verification)"]
     G --> H["11. :resolve 42 + :close 42<br/>Updates @issues via API"]
-    H --> I["12. Dart test D4-42-PAR-7<br/>permanent regression guard"]
+    H --> I["12. Test D4-42-PAR-7<br/>permanent regression guard"]
     I --> J{"Regression?"}
-    J -->|"dart test fails later"| K[":sync detects<br/>reopens #42"]
+    J -->|"test fails later"| K[":sync detects<br/>reopens #42"]
     K --> C2
-    J -->|"dart test keeps passing"| L["Issue @issues stays closed"]
+    J -->|"test keeps passing"| L["Issue @issues stays closed"]
 ```
 
 ### Copilot Cross-Project Issue Reporting
@@ -249,26 +249,26 @@ sequenceDiagram
 
     Note over C3: Working on tom_crypto,<br/>checks for assigned issues @issues
     C3->>GH2: :scan --missing-tests
-    Note over C3: Sees CR-103 stub (no dart test yet)
-    C3->>C3: Creates dart test @code CR-103-ENC-4
+    Note over C3: Sees CR-103 stub (no test yet)
+    C3->>C3: Creates test @code CR-103-ENC-4
     C3->>GH1: :testing 103
-    Note over C3: Fixes bug, dart test passes
+    Note over C3: Fixes bug, test passes
     C3->>GH1: :verify 103
 ```
 
 ### Convention-Based Test Linking
 
-The mechanism that connects issues (@issues) to dart tests (@code) without a database:
+The mechanism that connects issues (@issues) to tests (@code) without a database:
 
 ```mermaid
 graph TB
     subgraph "Linking Mechanism"
         A["1. :assign 42 --project tom_d4rt<br/>Creates test entry @tests D4-42 in tom_tests"]
-        B["2. Developer writes dart test @code<br/>D4-42-PAR-7 in source"]
-        C["3. :scan 42<br/>Scans test/ dirs for 'D4-42-'"]
-        D["4. testkit tracks it<br/>as normal dart test"]
+        B["2. Developer writes test @code<br/>D4-42-PAR-7 in source"]
+        C["3. :scan 42<br/>Scans test sources for 'D4-42-'"]
+        D["4. testkit tracks it<br/>as normal test"]
         E["5. :verify reads baselines<br/>checks pass/fail"]
-        F["6. :sync updates @issues<br/>based on dart test results"]
+        F["6. :sync updates @issues<br/>based on test results"]
     end
 
     A --> B --> C --> D --> E --> F
@@ -276,15 +276,15 @@ graph TB
 
 | What | How |
 |------|-----|
-| Find all dart tests for issue #42 | Scan `test/` dirs for `<PROJECT_ID>-42-` in descriptions |
+| Find all tests for issue #42 | Scan the projects' test sources for `<PROJECT_ID>-42-` in test names and `test-id:` marker comments |
 | Find which project owns issue #42 | Query `tom_tests` for test entries with `42` in ID, read `project:` label |
-| Check dart test status | Read testkit `doc/baseline_*.csv` |
-| Detect missing dart tests | Look for stubs (`D4-42`) without project-specific parts |
+| Check test status | Read the latest testkit baseline, `testlog/baseline_*.csv` (else `doc/`), by ID or by the name the runner reports |
+| Detect missing tests | Look for stubs (`D4-42`) without project-specific parts |
 | Detect regressions | Compare baselines: `OK → X` = regression |
 
 ### Project Traversal Options
 
-Commands that scan the workspace (`:scan`, `:verify`, `:sync`, `:validate`, `:aggregate`) support these options:
+The eight commands that scan the workspace (`:scan`, `:testing`, `:verify`, `:show`, `:promote`, `:validate`, `:sync`, `:aggregate`) visit the projects testkit runs tests in — Dart and Flutter, Go, Rust, Python, Java and Kotlin (Maven or Gradle), Scala, JavaScript, TypeScript, C and C++ — and support these options:
 
 | Option | Description |
 |--------|-------------|
@@ -296,7 +296,7 @@ Commands that scan the workspace (`:scan`, `:verify`, `:sync`, `:validate`, `:ag
 | `-o, --exclude=<pattern>` | Exclude matching projects |
 | `-l, --list` | List projects that would be processed |
 
-API-based commands (`:new`, `:edit`, `:list`, `:show`, `:search`, `:close`, `:reopen`, `:resolve`) operate via GitHub API and don't need traversal.
+API-based commands (`:new`, `:edit`, `:list`, `:search`, `:close`, `:reopen`, `:resolve`) operate via GitHub API and don't need traversal; `:show` without traversal shows the issue itself.
 
 [TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands)
 
@@ -308,7 +308,7 @@ API-based commands (`:new`, `:edit`, `:list`, `:show`, `:search`, `:close`, `:re
 
 #### Options
 
-```
+```text
 issuekit :aggregate
 ```
 
@@ -328,16 +328,16 @@ Merges testkit baselines from all projects into a consolidated CSV in `tom_tests
 
 #### Use Case
 
-In a multi-project workspace, each project has its own testkit baselines in `doc/baseline_*.csv`. These show test results over time — but only for that one project. When tracking issues that span multiple projects, or when looking at the overall health of the workspace, you need a unified view.
+In a multi-project workspace, each project has its own testkit baselines in `testlog/baseline_*.csv` (`doc/` in older testkit versions). These show test results over time — but only for that one project. When tracking issues that span multiple projects, or when looking at the overall health of the workspace, you need a unified view.
 
 `:aggregate` solves this by traversing all projects, reading their most recent baselines, and merging them into a single CSV in the `tom_tests` repository:
 
 ```mermaid
 graph LR
     subgraph "Project Baselines"
-        B1["tom_d4rt<br/>doc/baseline_0211.csv"]
-        B2["tom_build_kit<br/>doc/baseline_0211.csv"]
-        B3["tom_crypto<br/>doc/baseline_0211.csv"]
+        B1["tom_d4rt<br/>testlog/baseline_0211.csv"]
+        B2["tom_build_kit<br/>testlog/baseline_0211.csv"]
+        B3["tom_crypto<br/>testlog/baseline_0211.csv"]
     end
 
     AGG[":aggregate"]
@@ -380,7 +380,7 @@ issuekit :aggregate --output=json:tom_tests/reports/latest.json
 issuekit :aggregate -l
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#summary-1) | [Use Case](#use-case-1) | [Examples](#examples-1) — [:analyze](#analyze) | [:verify](#verify)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#summary) | [Use Case](#use-case) | [Examples](#examples) — [:analyze](#analyze) | [:verify](#verify)
 
 ---
 
@@ -388,7 +388,7 @@ issuekit :aggregate -l
 
 #### Options
 
-```
+```text
 issuekit :analyze <issue-number> [options]
 ```
 
@@ -436,12 +436,13 @@ graph LR
 ```
 
 The analysis comment on the issue @issues includes:
+
 - Root cause explanation
 - Target project and module (if identified)
 - Additional notes
 - Timestamp and analyst identity
 
-This information helps the developer who later creates the dart test @code understand what to test and where to look.
+This information helps the developer who later creates the test @code understand what to test and where to look.
 
 #### Examples
 
@@ -462,7 +463,7 @@ issuekit :analyze 103 \
   --project tom_crypto
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :analyze: [Summary](#summary-2) | [Use Case](#use-case-2) | [Examples](#examples-2) — [:aggregate](#aggregate) | [:assign](#assign)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :analyze: [Summary](#summary-1) | [Use Case](#use-case-1) | [Examples](#examples-1) — [:aggregate](#aggregate) | [:assign](#assign)
 
 ---
 
@@ -470,7 +471,7 @@ issuekit :analyze 103 \
 
 #### Options
 
-```
+```text
 issuekit :assign <issue-number> --project=<name> [options]
 ```
 
@@ -507,7 +508,7 @@ graph TB
     end
 
     subgraph "Detectable by"
-        S1[":scan --missing-tests<br/>Shows D4-42 as 'needs dart test @code'"]
+        S1[":scan --missing-tests<br/>Shows D4-42 as 'needs test @code'"]
         S2[":list --project tom_d4rt<br/>Issue appears in project list"]
     end
 
@@ -517,7 +518,7 @@ graph TB
     I2 --> S2
 ```
 
-The stub test entry `D4-42` is critical: it signals to `:scan --missing-tests` that this issue is assigned but has no dart test @code yet. This drives the next step — dart test creation.
+The stub test entry `D4-42` is critical: it signals to `:scan --missing-tests` that this issue is assigned but has no test @code yet. This drives the next step — test creation.
 
 If the target project is already known at filing time, `:new --project tom_d4rt` can skip the `:analyze` / `:assign` steps entirely.
 
@@ -534,7 +535,7 @@ issuekit :assign 42 --project tom_d4rt --module parser --assignee alexis
 issuekit :assign 103 --project tom_crypto --module cipher
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :assign: [Summary](#summary-3) | [Use Case](#use-case-3) | [Examples](#examples-3) — [:analyze](#analyze) | [:close](#close)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :assign: [Summary](#summary-2) | [Use Case](#use-case-2) | [Examples](#examples-2) — [:analyze](#analyze) | [:close](#close)
 
 ---
 
@@ -542,7 +543,7 @@ issuekit :assign 103 --project tom_crypto --module cipher
 
 #### Options
 
-```
+```text
 issuekit :close <issue-number>
 ```
 
@@ -550,7 +551,7 @@ No additional options. The issue @issues must be in `RESOLVED` state.
 
 #### Summary
 
-Closes a resolved issue @issues via the GitHub API. Adds a resolution summary comment and closes the issue. The linked dart tests @code remain in the codebase permanently as regression guards.
+Closes a resolved issue @issues via the GitHub API. Adds a resolution summary comment and closes the issue. The linked tests @code remain in the codebase permanently as regression guards.
 
 #### Use Case
 
@@ -558,20 +559,21 @@ Closes a resolved issue @issues via the GitHub API. Adds a resolution summary co
 
 ```mermaid
 graph LR
-    V[":verify 42<br/>All dart tests @code pass"] --> R[":resolve 42<br/>Reporter confirms"]
+    V[":verify 42<br/>All tests @code pass"] --> R[":resolve 42<br/>Reporter confirms"]
     R --> C[":close 42<br/>Archive issue @issues"]
-    C --> G["Dart test @code D4-42-PAR-7<br/>stays as regression guard"]
+    C --> G["Test @code D4-42-PAR-7<br/>stays as regression guard"]
     G --> SY{":sync"}
-    SY -->|"dart test still passes"| OK["Issue @issues stays closed"]
-    SY -->|"dart test fails"| RE["Issue @issues reopened automatically"]
+    SY -->|"test still passes"| OK["Issue @issues stays closed"]
+    SY -->|"test fails"| RE["Issue @issues reopened automatically"]
 ```
 
 The issue @issues is closed via the GitHub API. A summary comment is added listing:
-- All linked dart test @code IDs and their final status
+
+- All linked test @code IDs and their final status
 - The fix description (from `:resolve`)
 - Closure timestamp
 
-Closing an issue does NOT delete anything — the dart test @code remains, the issue @issues remains accessible in GitHub, and `:sync` continues to monitor it for regressions. If a linked dart test ever fails again, `:sync` will automatically reopen the issue @issues.
+Closing an issue does NOT delete anything — the test @code remains, the issue @issues remains accessible in GitHub, and `:sync` continues to monitor it for regressions. If a linked test ever fails again, `:sync` will automatically reopen the issue @issues.
 
 #### Examples
 
@@ -585,7 +587,7 @@ issuekit :resolve 42 --fix "Added empty check"  # → RESOLVED
 issuekit :close 42     # → CLOSED
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :close: [Summary](#summary-4) | [Use Case](#use-case-4) | [Examples](#examples-4) — [:assign](#assign) | [:edit](#edit)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :close: [Summary](#summary-3) | [Use Case](#use-case-3) | [Examples](#examples-3) — [:assign](#assign) | [:edit](#edit)
 
 ---
 
@@ -593,7 +595,7 @@ issuekit :close 42     # → CLOSED
 
 #### Options
 
-```
+```text
 issuekit :edit <issue-number> [field options]
 ```
 
@@ -642,7 +644,7 @@ graph LR
     A["Test @tests D4-42<br/>Labels: project:D4"] -->|":edit 42 --project tom_basics"| B["Test @tests BA-42<br/>Labels: project:BA"]
 ```
 
-Note: if dart tests @code already exist with the old project ID (`D4-42-PAR-7`), they must be manually renamed — `:edit` does not rewrite test source files. It only updates the test entry @tests in tom_tests.
+Note: if tests @code already exist with the old project ID (`D4-42-PAR-7`), they must be manually renamed — `:edit` does not rewrite test source files. It only updates the test entry @tests in tom_tests.
 
 #### Examples
 
@@ -660,7 +662,7 @@ issuekit :edit 42 --project tom_basics --module collections
 issuekit :edit 42 --tags "parser,regression,critical"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :edit: [Summary](#summary-5) | [Use Case](#use-case-5) | [Examples](#examples-5) — [:close](#close) | [:export](#export)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :edit: [Summary](#summary-4) | [Use Case](#use-case-4) | [Examples](#examples-4) — [:close](#close) | [:export](#export)
 
 ---
 
@@ -668,7 +670,7 @@ issuekit :edit 42 --tags "parser,regression,critical"
 
 #### Options
 
-```
+```text
 issuekit :export [filters] --output=<spec>
 ```
 
@@ -721,7 +723,7 @@ issuekit :export --project tom_d4rt --output=csv:d4rt_issues.csv
 issuekit :export --repo tests --output=json:all_tests.json
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#summary-6) | [Use Case](#use-case-6) | [Examples](#examples-6) — [:edit](#edit) | [:import](#import)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#summary-5) | [Use Case](#use-case-5) | [Examples](#examples-5) — [:edit](#edit) | [:import](#import)
 
 ---
 
@@ -729,7 +731,7 @@ issuekit :export --repo tests --output=json:all_tests.json
 
 #### Options
 
-```
+```text
 issuekit :import <file>
 ```
 
@@ -772,7 +774,7 @@ issuekit :import audit_findings.csv --dry-run
 issuekit :import tests_backup.json --repo tests
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#summary-7) | [Use Case](#use-case-7) | [Examples](#examples-7) — [:export](#export) | [:init](#init)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#summary-6) | [Use Case](#use-case-6) | [Examples](#examples-6) — [:export](#export) | [:init](#init)
 
 ---
 
@@ -780,7 +782,7 @@ issuekit :import tests_backup.json --repo tests
 
 #### Options
 
-```
+```text
 issuekit :init [options]
 ```
 
@@ -845,8 +847,8 @@ graph TB
 | `new` | blue | Issue just filed |
 | `analyzed` | purple | Root cause identified |
 | `assigned` | yellow | Assigned to a project |
-| `testing` | orange | Dart test @code exists |
-| `verifying` | cyan | Dart tests pass, awaiting confirmation |
+| `testing` | orange | Test @code exists |
+| `verifying` | cyan | Tests pass, awaiting confirmation |
 | `resolved` | green | Fix confirmed |
 | `blocked` | red | Waiting on external factor |
 | `duplicate` | gray | Duplicate of another issue |
@@ -863,10 +865,10 @@ graph TB
 |-------|-------|---------|
 | `project:<ID>` | varies | Project ownership (e.g., `project:D4`) |
 | `module:<ID>` | gray | Module within project (e.g., `module:parser`) |
-| `stub` | yellow | Test entry exists but no dart test @code yet |
-| `has-tests` | green | At least one dart test @code exists |
-| `all-pass` | green | All linked dart tests pass |
-| `some-fail` | red | At least one linked dart test fails |
+| `stub` | yellow | Test entry exists but no test @code yet |
+| `has-tests` | green | At least one test @code exists |
+| `all-pass` | green | All linked tests pass |
+| `some-fail` | red | At least one linked test fails |
 
 #### Examples
 
@@ -884,7 +886,7 @@ issuekit :init --repo tests
 issuekit :init --force
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#summary-8) | [Use Case](#use-case-8) | [Examples](#examples-8) — [:import](#import) | [:link](#link)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#summary-7) | [Use Case](#use-case-7) | [Examples](#examples-7) — [:import](#import) | [:link](#link)
 
 ---
 
@@ -892,37 +894,37 @@ issuekit :init --force
 
 #### Options
 
-```
+```text
 issuekit :link <issue-number> --test-id=<id> [options]
 ```
 
 | Option | Description |
 |--------|-------------|
-| `--test-id=<id>` | The dart test @code ID to link (required) |
+| `--test-id=<id>` | The test @code ID to link (required) |
 | `--test-file=<path>` | Path to the test file (optional, for non-standard locations) |
 | `--note=<text>` | Reason for the explicit link |
 
 #### Summary
 
-Explicitly links a dart test @code to an issue @issues as an override for non-standard IDs. Normally, issuekit discovers issue-test links by scanning for the `<PROJECT_ID>-<issue>-` pattern. `:link` handles cases where a dart test doesn't follow the convention but is still relevant.
+Explicitly links a test @code to an issue @issues as an override for non-standard IDs. Normally, issuekit discovers issue-test links by scanning for the `<PROJECT_ID>-<issue>-` pattern. `:link` handles cases where a test doesn't follow the convention but is still relevant.
 
 #### Use Case
 
 Most test linking happens automatically via the ID convention. But there are edge cases:
 
-- A dart test was written before the convention was established
-- A dart test covers multiple issues and the ID can only encode one
+- A test was written before the convention was established
+- A test covers multiple issues and the ID can only encode one
 - A third-party test or integration test doesn't follow the naming scheme
 
 ```mermaid
 graph TB
     subgraph "Normal (automatic)"
-        T1["Dart test @code D4-42-PAR-7<br/>(convention-based)"]
+        T1["Test @code D4-42-PAR-7<br/>(convention-based)"]
         SC[":scan 42"] -->|"discovers"| T1
     end
 
     subgraph "Override (explicit)"
-        T2["Dart test @code legacy_parser_test<br/>(no convention ID)"]
+        T2["Test @code legacy_parser_test<br/>(no convention ID)"]
         LK[":link 42 --test-id legacy_parser_test"] -->|"registers"| T2
     end
 ```
@@ -932,17 +934,17 @@ Explicit links are stored as comments on the issue @issues and are also checked 
 #### Examples
 
 ```bash
-# Link a legacy dart test
+# Link a legacy test
 issuekit :link 42 --test-id "legacy_parser_empty_array" \
   --test-file "test/legacy/parser_test.dart" \
   --note "Pre-convention test, still relevant"
 
-# Link a dart test that covers multiple issues
+# Link a test that covers multiple issues
 issuekit :link 103 --test-id "D4-42-PAR-7" \
-  --note "This dart test also exercises the cipher bug path"
+  --note "This test also exercises the cipher bug path"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :link: [Summary](#summary-9) | [Use Case](#use-case-9) | [Examples](#examples-9) — [:init](#init) | [:list](#list)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :link: [Summary](#summary-8) | [Use Case](#use-case-8) | [Examples](#examples-8) — [:init](#init) | [:list](#list)
 
 ---
 
@@ -950,7 +952,7 @@ issuekit :link 103 --test-id "D4-42-PAR-7" \
 
 #### Options
 
-```
+```text
 issuekit :list [filters]
 ```
 
@@ -999,7 +1001,7 @@ graph TB
 
 Output example (plain format):
 
-```
+```text
 #42  [HIGH]     D4    TESTING    Array parser crashes on empty arrays
 #56  [NORMAL]   BK    ASSIGNED   Build fails on Windows with spaces in path
 #78  [LOW]      CR    NEW        Cipher documentation typo in example
@@ -1033,11 +1035,11 @@ issuekit :list --project tom_crypto --severity high --state assigned
 # List all test entries @tests for a project
 issuekit :list --repo tests --project tom_d4rt
 
-# List test entries @tests that are stubs (no dart test yet)
+# List test entries @tests that are stubs (no test yet)
 issuekit :list --repo tests --tags stub
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#summary-10) | [Use Case](#use-case-10) | [Examples](#examples-10) — [:link](#link) | [:new](#new)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#summary-9) | [Use Case](#use-case-9) | [Examples](#examples-9) — [:link](#link) | [:new](#new)
 
 ---
 
@@ -1045,7 +1047,7 @@ issuekit :list --repo tests --tags stub
 
 #### Options
 
-```
+```text
 issuekit :new "<title>" [options]
 ```
 
@@ -1085,7 +1087,7 @@ graph TB
     subgraph "With --project"
         S3["State: ASSIGNED"]
         S4["Test entry @tests D4-42<br/>created in tom_tests"]
-        S5["Next: create dart test @code"]
+        S5["Next: create test @code"]
         GH --> S3 --> S4 --> S5
     end
 ```
@@ -1104,6 +1106,7 @@ sequenceDiagram
 ```
 
 The issue captures:
+
 - **Title**: Brief problem description
 - **Severity**: How urgent (affects triage priority)
 - **Context**: Where/how discovered (helps reproduction)
@@ -1141,7 +1144,7 @@ issuekit :new "Build output missing on Windows" \
   --project tom_build_kit
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :new: [Summary](#summary-11) | [Use Case](#use-case-11) | [Examples](#examples-11) — [:list](#list) | [:promote](#promote)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :new: [Summary](#summary-10) | [Use Case](#use-case-10) | [Examples](#examples-10) — [:list](#list) | [:promote](#promote)
 
 ---
 
@@ -1149,68 +1152,75 @@ issuekit :new "Build output missing on Windows" \
 
 #### Options
 
-```
+```text
 issuekit :promote <test-id> --issue <issue-number>
 ```
 
 | Option | Description |
 |--------|-------------|
-| `<test-id>` | Current dart test @code ID (regular format, e.g., `D4-PAR-15`) (required) |
+| `<test-id>` | Current test @code ID (regular format, e.g., `D4-PAR-15`) (required) |
 | `--issue <number>` | Issue @issues number to link to (required) |
 | `--dry-run` | Show what would change without modifying files |
 
 #### Summary
 
-Promotes a regular dart test @code to an issue-linked dart test by inserting the issue number into the ID. The project-specific part stays the same, preserving the test's identity. The source file is modified in-place.
+Promotes a regular test @code to an issue-linked test by inserting the issue number into the ID. The project-specific part stays the same, preserving the test's identity. The source file is modified in-place.
 
 #### Use Case
 
-Sometimes a dart test that was written for a feature turns out to be relevant to a reported issue @issues. Instead of creating a duplicate dart test, the existing one can be promoted:
+Sometimes a test that was written for a feature turns out to be relevant to a reported issue @issues. Instead of creating a duplicate test, the existing one can be promoted:
 
 ```mermaid
 graph TB
     subgraph "Before :promote"
-        T1["D4-PAR-15<br/>Regular dart test @code — no issue link<br/>test('D4-PAR-15: Parser handles nested...']"]
+        T1["D4-PAR-15<br/>Regular test @code — no issue link<br/>test('D4-PAR-15: Parser handles nested...']"]
     end
 
     P[":promote D4-PAR-15 --issue 42"]
 
     subgraph "After :promote"
-        T2["D4-42-PAR-15<br/>Issue-linked dart test @code<br/>test('D4-42-PAR-15: Parser handles nested...']"]
+        T2["D4-42-PAR-15<br/>Issue-linked test @code<br/>test('D4-42-PAR-15: Parser handles nested...']"]
     end
 
     T1 --> P --> T2
 
     subgraph "What stays the same"
         S1["Project-specific ID: PAR-15"]
-        S2["Dart test logic unchanged"]
+        S2["Test logic unchanged"]
         S3["testkit baseline tracks the rename"]
     end
 ```
 
 The promotion:
-1. **Scans** the workspace for the dart test ID in test descriptions
-2. **Renames** the ID in the source file: `D4-PAR-15` → `D4-42-PAR-15`
-3. **Preserves** the project-specific part (`PAR-15`) — this is the stable identity
-4. **Updates** the test entry @tests in tom_tests (if one exists) to mark it as linked
-5. **Records** the rename in a comment for testkit baseline tracking
 
-Since the uniqueness rule says `D4-PAR-15` and `D4-42-PAR-15` refer to the same conceptual dart test, they should not both exist. Promotion replaces the old ID.
+1. **Scans** each project for the test ID, in every language issuekit reads (the test's name or its `test-id:` marker comment)
+2. **Renames** the ID in the source file: `D4-PAR-15` → `D4-42-PAR-15`, only on the lines that spell it (the name, or the marker and a declaration below it that names it too) and only as a whole ID: `D4-PAR-150` is left alone
+3. **Preserves** the project-specific part (`PAR-15`) — this is the stable identity
+
+It touches neither the test entry @tests in tom_tests nor the baselines: a test whose ID is in its name appears under the new ID in the next testkit run; a test with a marker comment keeps its baseline row, which is found by its name.
+
+```go
+// before                         // after :promote GO-PAR-15 --issue 42
+// test-id: GO-PAR-15             // test-id: GO-42-PAR-15
+func TestNested(t *testing.T) {}  func TestNested(t *testing.T) {}
+```
+
+Since the uniqueness rule says `D4-PAR-15` and `D4-42-PAR-15` refer to the same conceptual test, they should not both exist. Promotion replaces the old ID.
 
 #### Examples
 
 ```bash
-# Promote a dart test to link to issue #42
+# Promote a test to link to issue #42
 issuekit :promote D4-PAR-15 --issue 42
 
 # Preview the change without modifying
 issuekit :promote BK-BLD-3 --issue 56 --dry-run
 
-# Promote a crypto dart test
+# Promote a crypto test
 issuekit :promote CR-ENC-7 --issue 103
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#summary-12) | [Use Case](#use-case-12) | [Examples](#examples-12) — [:new](#new) | [:reopen](#reopen)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#summary-11) | [Use Case](#use-case-11) | [Examples](#examples-11) — [:new](#new) | [:reopen](#reopen)
 
 ---
 
@@ -1218,7 +1228,7 @@ issuekit :promote CR-ENC-7 --issue 103
 
 #### Options
 
-```
+```text
 issuekit :reopen <issue-number> [options]
 ```
 
@@ -1237,7 +1247,7 @@ There are two paths to reopening:
 ```mermaid
 graph TB
     subgraph "Automatic (via :sync)"
-        SY[":sync detects regression<br/>Dart test @code D4-42-PAR-7: OK → X"]
+        SY[":sync detects regression<br/>Test @code D4-42-PAR-7: OK → X"]
         SY --> AR["Automatically reopens issue @issues #42<br/>Comment: 'Regression detected'"]
     end
 
@@ -1250,9 +1260,9 @@ graph TB
     MR --> NEW
 ```
 
-`:sync` handles automatic reopening for regressions detected by dart test failures. `:reopen` handles the manual case — when someone realizes the fix was incomplete or a new aspect of the same problem surfaces.
+`:sync` handles automatic reopening for regressions detected by test failures. `:reopen` handles the manual case — when someone realizes the fix was incomplete or a new aspect of the same problem surfaces.
 
-After reopening, the issue @issues restarts the lifecycle at NEW. The existing dart tests @code remain and new ones can be added.
+After reopening, the issue @issues restarts the lifecycle at NEW. The existing tests @code remain and new ones can be added.
 
 #### Examples
 
@@ -1267,7 +1277,7 @@ issuekit :reopen 103 --note "Reporter still sees the issue in production"
 issuekit :reopen 56
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reopen: [Summary](#summary-13) | [Use Case](#use-case-13) | [Examples](#examples-13) — [:promote](#promote) | [:resolve](#resolve)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reopen: [Summary](#summary-12) | [Use Case](#use-case-12) | [Examples](#examples-12) — [:promote](#promote) | [:resolve](#resolve)
 
 ---
 
@@ -1275,7 +1285,7 @@ issuekit :reopen 56
 
 #### Options
 
-```
+```text
 issuekit :resolve <issue-number> [options]
 ```
 
@@ -1286,34 +1296,34 @@ issuekit :resolve <issue-number> [options]
 
 #### Summary
 
-Confirms that the fix addresses the original issue @issues. Requires the issue to be in `VERIFYING` state (all dart tests @code pass). This is the human confirmation step — the reporter or reviewer confirms the original symptom is gone.
+Confirms that the fix addresses the original issue @issues. Requires the issue to be in `VERIFYING` state (all tests @code pass). This is the human confirmation step — the reporter or reviewer confirms the original symptom is gone.
 
 #### Use Case
 
-`:verify` checks that dart tests pass (machine verification). `:resolve` is the **human confirmation** that the original problem is actually solved.
+`:verify` checks that tests pass (machine verification). `:resolve` is the **human confirmation** that the original problem is actually solved.
 
 ```mermaid
 graph TB
     subgraph "Machine Verification"
         V[":verify 42"]
-        V --> CHK{"All dart tests @code pass?"}
-        CHK -->|"Yes"| VER["State: VERIFYING<br/>'The dart tests pass'"]
-        CHK -->|"No"| FAIL["Stay in TESTING<br/>Report failing dart tests"]
+        V --> CHK{"All tests @code pass?"}
+        CHK -->|"Yes"| VER["State: VERIFYING<br/>'The tests pass'"]
+        CHK -->|"No"| FAIL["Stay in TESTING<br/>Report failing tests"]
     end
 
     subgraph "Human Verification"
         R[":resolve 42"]
         Q{"Does the original<br/>problem still occur?"}
         Q -->|"No — it's fixed"| RES["State: RESOLVED<br/>'The problem is gone'"]
-        Q -->|"Yes — dart test too narrow"| BACK["Back to TESTING<br/>Need better dart test"]
+        Q -->|"Yes — test too narrow"| BACK["Back to TESTING<br/>Need better test"]
     end
 
     VER --> Q
 ```
 
-**Why two steps?** A reproduction dart test might be too narrow. The dart test passes, but the original problem still occurs under different conditions. `:resolve` is the checkpoint where a human confirms the fix actually works from the reporter's perspective.
+**Why two steps?** A reproduction test might be too narrow. The test passes, but the original problem still occurs under different conditions. `:resolve` is the checkpoint where a human confirms the fix actually works from the reporter's perspective.
 
-The developer also updates the dart test expectation at this point — removing `(FAIL)` from the test description since the dart test now represents expected behavior:
+The developer also updates the test expectation at this point — removing `(FAIL)` from the test description since the test now represents expected behavior:
 
 ```dart
 // Before resolve:
@@ -1337,7 +1347,7 @@ issuekit :resolve 103 --fix "Guard clause for empty input" \
 issuekit :resolve 56
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :resolve: [Summary](#summary-14) | [Use Case](#use-case-14) | [Examples](#examples-14) — [:reopen](#reopen) | [:run-tests](#run-tests)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :resolve: [Summary](#summary-13) | [Use Case](#use-case-13) | [Examples](#examples-13) — [:reopen](#reopen) | [:run-tests](#run-tests)
 
 ---
 
@@ -1345,7 +1355,7 @@ issuekit :resolve 56
 
 #### Options
 
-```
+```text
 issuekit :run-tests [options]
 ```
 
@@ -1387,7 +1397,7 @@ issuekit :run-tests --github --wait
 issuekit :run-tests --github --workflow smoke.yml --ref dev
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :run-tests: [Summary](#summary-15) | [Use Case](#use-case-15) | [Examples](#examples-15) — [:resolve](#resolve) | [:scan](#scan)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :run-tests: [Summary](#summary-14) | [Use Case](#use-case-14) | [Examples](#examples-14) — [:resolve](#resolve) | [:scan](#scan)
 
 ---
 
@@ -1395,16 +1405,16 @@ issuekit :run-tests --github --workflow smoke.yml --ref dev
 
 #### Options
 
-```
+```text
 issuekit :scan [<issue-number>] [options]
 ```
 
 | Option | Description |
 |--------|-------------|
-| `<issue-number>` | Scan for a specific issue's dart tests @code (optional) |
+| `<issue-number>` | Scan for a specific issue's tests @code (optional) |
 | `--project=<name>` | Only scan within a specific project |
 | `--state=<state>` | Only scan for issues in a specific state |
-| `--missing-tests` | Show issues that have only stub test entries @tests (no dart test @code yet) |
+| `--missing-tests` | Show issues that have only stub test entries @tests (no test @code yet) |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
@@ -1415,7 +1425,7 @@ issuekit :scan [<issue-number>] [options]
 
 #### Summary
 
-Scans the workspace for dart tests @code linked to issues @issues via the ID convention. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` patterns in test descriptions across `test/` directories. Can also detect stubs (assigned issues with test entries @tests but no dart tests @code).
+Scans the workspace for tests @code linked to issues @issues via the ID convention. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` IDs in the test sources of every language testkit runs (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C, C++): at the start of a test's free-text name (`test('D4-42-PAR-7: ...')`), or in a marker comment above a test whose name is an identifier (`// test-id: D4-42-PAR-7` above `func TestParse`, `# test-id: ...` in Python). Which forms each language takes: [Test IDs in Every Language](issue_tracking.md#test-ids-in-every-language). Can also detect stubs (assigned issues with test entries @tests but no tests @code).
 
 #### Use Case
 
@@ -1424,18 +1434,18 @@ Scans the workspace for dart tests @code linked to issues @issues via the ID con
 ```mermaid
 graph TB
     subgraph "Questions :scan Answers"
-        Q1["What dart tests @code exist for issue #42?"]
-        Q2["Which projects have dart tests for #42?"]
-        Q3["Which issues @issues have no dart tests yet?"]
-        Q4["What's the dart test coverage for all issues?"]
+        Q1["What tests @code exist for issue #42?"]
+        Q2["Which projects have tests for #42?"]
+        Q3["Which issues @issues have no tests yet?"]
+        Q4["What's the test coverage for all issues?"]
     end
 
     SC[":scan"]
 
     subgraph "How It Works"
-        S1["Traverse project test/ dirs"]
-        S2["Regex match: PROJECT_ID-ISSUE-"]
-        S3["Read testkit baselines"]
+        S1["Traverse each project's test sources"]
+        S2["Match PROJECT_ID-ISSUE- in test names and test-id: markers"]
+        S3["Note file and line"]
         S4["Report results"]
     end
 
@@ -1444,10 +1454,10 @@ graph TB
 
 **Scanning for a specific issue:**
 
-```
+```text
 issuekit :scan 42
 
-Dart tests @code for issue #42 (tom_issues):
+Tests @code for issue #42 (tom_issues):
 
 Project       Test ID         File                                    Line  Status
 -----------   -------------   ------------------------------------    ----  ------
@@ -1456,22 +1466,22 @@ tom_d4rt      D4-42-PAR-8     test/parser/array_null_test.dart        12    FAIL
 tom_build_kit BK-42-BLD-12    test/build/edge_cases_test.dart         88    PASS
 ```
 
-**Detecting missing dart tests:**
+**Detecting missing tests:**
 
 ```mermaid
 graph LR
-    STUB["Test entry @tests D4-42<br/>(stub — no dart test @code)"]
-    FULL["Dart test @code D4-42-PAR-7<br/>(full test ID)"]
+    STUB["Test entry @tests D4-42<br/>(stub — no test @code)"]
+    FULL["Test @code D4-42-PAR-7<br/>(full test ID)"]
 
     SC[":scan --missing-tests"]
     SC -->|"detects"| STUB
     SC -->|"does NOT flag"| FULL
 ```
 
-```
+```text
 issuekit :scan --missing-tests
 
-Issues @issues with missing dart tests @code:
+Issues @issues with missing tests @code:
 
 Issue   Project   Stub ID   State      Title
 ------  --------  --------  ---------  -----
@@ -1479,24 +1489,24 @@ Issue   Project   Stub ID   State      Title
 #103    CR        CR-103    ASSIGNED   Cipher fails on empty input
 ```
 
-This is the signal that drives dart test creation — Copilot or a developer sees which issues need reproduction tests.
+This is the signal that drives test creation — Copilot or a developer sees which issues need reproduction tests.
 
 #### Examples
 
 ```bash
-# Scan for all dart tests @code linked to issue #42
+# Scan for all tests @code linked to issue #42
 issuekit :scan 42
 
-# Scan all issue-linked dart tests across the workspace
+# Scan all issue-linked tests across the workspace
 issuekit :scan
 
 # Only scan tom_d4rt
 issuekit :scan --project tom_d4rt
 
-# Find issues with only stub test entries (no dart test @code)
+# Find issues with only stub test entries (no test @code)
 issuekit :scan --missing-tests
 
-# Find missing dart tests in one project
+# Find missing tests in one project
 issuekit :scan --missing-tests --project tom_crypto
 
 # Only scan issues in TESTING state
@@ -1506,7 +1516,7 @@ issuekit :scan --state testing
 issuekit :scan --output=csv:scan_results.csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :scan: [Summary](#summary-16) | [Use Case](#use-case-16) | [Examples](#examples-16) — [:run-tests](#run-tests) | [:search](#search)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :scan: [Summary](#summary-15) | [Use Case](#use-case-15) | [Examples](#examples-15) — [:run-tests](#run-tests) | [:search](#search)
 
 ---
 
@@ -1514,7 +1524,7 @@ issuekit :scan --output=csv:scan_results.csv
 
 #### Options
 
-```
+```text
 issuekit :search "<query>" [options]
 ```
 
@@ -1558,7 +1568,7 @@ issuekit :search "empty input"
 issuekit :search "parser" --repo tests
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :search: [Summary](#summary-17) | [Use Case](#use-case-17) | [Examples](#examples-17) — [:scan](#scan) | [:show](#show)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :search: [Summary](#summary-16) | [Use Case](#use-case-16) | [Examples](#examples-16) — [:scan](#scan) | [:show](#show)
 
 ---
 
@@ -1566,7 +1576,7 @@ issuekit :search "parser" --repo tests
 
 #### Options
 
-```
+```text
 issuekit :show <issue-number>
 ```
 
@@ -1574,11 +1584,11 @@ No additional options. Shows all available information for the issue @issues.
 
 #### Summary
 
-Displays full details of a single issue @issues — GitHub Issue fields, analysis comments, linked dart tests @code (via workspace scan), and current test status from testkit baselines. This is the single-issue deep dive.
+Displays full details of a single issue @issues — GitHub Issue fields, analysis comments, linked tests @code (via workspace scan), and current test status from testkit baselines. This is the single-issue deep dive.
 
 #### Use Case
 
-`:show` combines data from three sources: the issue @issues in tom_issues (metadata, comments, labels), the test entry @tests in tom_tests (project, module, stub status), and the workspace (linked dart tests @code, test status). It's the command to run before starting work on an issue.
+`:show` combines data from three sources: the issue @issues in tom_issues (metadata, comments, labels), the test entry @tests in tom_tests (project, module, stub status), and the workspace (linked tests @code, test status). It's the command to run before starting work on an issue.
 
 ```mermaid
 graph TB
@@ -1598,7 +1608,7 @@ graph TB
     end
 
     subgraph "From Workspace Scan (@code)"
-        W1["Linked dart tests: D4-42-PAR-7, D4-42-PAR-8"]
+        W1["Linked tests: D4-42-PAR-7, D4-42-PAR-8"]
         W2["Test files and line numbers"]
         W3["Pass/fail from baseline"]
     end
@@ -1608,7 +1618,7 @@ graph TB
     SH --> W1 & W2 & W3
 
     subgraph "Combined Output"
-        O["Issue @issues #42 — Array parser crashes on empty arrays<br/>State: TESTING | Severity: HIGH | Project: D4<br/>...<br/>Dart tests @code:<br/>  D4-42-PAR-7  FAIL  test/parser/array_parser_test.dart:45<br/>  D4-42-PAR-8  FAIL  test/parser/array_null_test.dart:12"]
+        O["Issue @issues #42 — Array parser crashes on empty arrays<br/>State: TESTING | Severity: HIGH | Project: D4<br/>...<br/>Tests @code:<br/>  D4-42-PAR-7  FAIL  test/parser/array_parser_test.dart:45<br/>  D4-42-PAR-8  FAIL  test/parser/array_null_test.dart:12"]
     end
 
     G1 & T1 & W1 --> O
@@ -1624,7 +1634,7 @@ issuekit :show 42
 issuekit :show 103
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :show: [Summary](#summary-18) | [Use Case](#use-case-18) | [Examples](#examples-18) — [:search](#search) | [:snapshot](#snapshot)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :show: [Summary](#summary-17) | [Use Case](#use-case-17) | [Examples](#examples-17) — [:search](#search) | [:snapshot](#snapshot)
 
 ---
 
@@ -1632,7 +1642,7 @@ issuekit :show 103
 
 #### Options
 
-```
+```text
 issuekit :snapshot [options]
 ```
 
@@ -1747,7 +1757,7 @@ issuekit :snapshot && \
   git commit -m "Snapshot $(date +%Y-%m-%d)"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#summary-19) | [Use Case](#use-case-19) | [Examples](#examples-19) — [:show](#show) | [:summary](#summary-cmd)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#summary-18) | [Use Case](#use-case-18) | [Examples](#examples-18) — [:show](#show) | [:summary](#summary-cmd)
 
 ---
 
@@ -1757,7 +1767,7 @@ issuekit :snapshot && \
 
 #### Options
 
-```
+```text
 issuekit :summary [options]
 ```
 
@@ -1767,7 +1777,7 @@ issuekit :summary [options]
 
 #### Summary
 
-Displays a dashboard overview of all issues @issues — counts by state, severity, and project. Highlights issues needing attention: missing dart tests @code, awaiting verification, Copilot-filed issues pending triage.
+Displays a dashboard overview of all issues @issues — counts by state, severity, and project. Highlights issues needing attention: missing tests @code, awaiting verification, Copilot-filed issues pending triage.
 
 #### Use Case
 
@@ -1781,14 +1791,15 @@ graph TB
         S1["By State<br/>NEW: 3 | ASSIGNED: 5 | TESTING: 8<br/>VERIFYING: 2 | RESOLVED: 1"]
         S2["By Severity<br/>CRITICAL: 1 | HIGH: 4 | NORMAL: 10 | LOW: 4"]
         S3["By Project<br/>D4: 7 | BK: 3 | CR: 5 | BA: 2"]
-        S4["Attention Needed<br/>Missing dart tests: 3 | Awaiting verify: 2<br/>Copilot unreviewed: 1"]
+        S4["Attention Needed<br/>Missing tests: 3 | Awaiting verify: 2<br/>Copilot unreviewed: 1"]
     end
 
     SUM --> S1 & S2 & S3 & S4
 ```
 
 Output (plain format):
-```
+
+```text
 Issue Tracking Summary
 ======================
 
@@ -1814,7 +1825,7 @@ By Project:
   BA           2
 
 Attention:
-  Missing dart tests (stubs only):  3   → run :scan --missing-tests
+  Missing tests (stubs only):  3   → run :scan --missing-tests
   Awaiting verification:            2   → run :verify on each
   Copilot-filed, unreviewed:        1   → run :list --reporter copilot --state new
 ```
@@ -1829,7 +1840,7 @@ issuekit :summary
 issuekit :summary --output=md:summary.md
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :summary: [Summary](#summary-20) | [Use Case](#use-case-20) | [Examples](#examples-20) — [:snapshot](#snapshot) | [:sync](#sync)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :summary: [Summary](#summary-20) | [Use Case](#use-case-19) | [Examples](#examples-19) — [:snapshot](#snapshot) | [:sync](#sync)
 
 ---
 
@@ -1837,7 +1848,7 @@ issuekit :summary --output=md:summary.md
 
 #### Options
 
-```
+```text
 issuekit :sync [options]
 ```
 
@@ -1855,19 +1866,19 @@ issuekit :sync [options]
 
 #### Summary
 
-Synchronizes issue @issues states with dart test @code results across the workspace. Detects fixes (dart tests now pass), regressions (dart tests now fail), and missing tests. Can automatically apply state transitions and reopen issues @issues on regression. This is the automation backbone — run after each test run.
+Synchronizes issue @issues states with test @code results across the workspace. Detects fixes (tests now pass), regressions (tests now fail), and missing tests. Can automatically apply state transitions and reopen issues @issues on regression. This is the automation backbone — run after each test run.
 
 #### Use Case
 
-`:sync` is the command that closes the feedback loop. It cross-references every issue @issues in `tom_issues` with the actual dart test @code results in the codebase:
+`:sync` is the command that closes the feedback loop. It cross-references every issue @issues in `tom_issues` with the actual test @code results in the codebase:
 
 ```mermaid
 graph TB
     SY[":sync"]
 
     subgraph "For ASSIGNED Issues @issues"
-        A1["Scan for full dart tests @code"]
-        A2{"Full dart test found?"}
+        A1["Scan for full tests @code"]
+        A2{"Full test found?"}
         A3["Suggest → TESTING"]
         A4["No change"]
         A1 --> A2
@@ -1876,10 +1887,10 @@ graph TB
     end
 
     subgraph "For TESTING Issues @issues"
-        T1["Check dart test results"]
-        T2{"All dart tests pass?"}
+        T1["Check test results"]
+        T2{"All tests pass?"}
         T3["Suggest → VERIFYING"]
-        T4["Report failing dart tests"]
+        T4["Report failing tests"]
         T1 --> T2
         T2 -->|"Yes"| T3
         T2 -->|"No"| T4
@@ -1887,7 +1898,7 @@ graph TB
 
     subgraph "For RESOLVED/CLOSED Issues @issues"
         R1["Check for regressions"]
-        R2{"Any dart test fails?"}
+        R2{"Any test fails?"}
         R3["REOPEN issue @issues<br/>Add regression comment"]
         R4["All clear"]
         R1 --> R2
@@ -1902,9 +1913,9 @@ graph TB
 
 ```mermaid
 graph LR
-    FIX["Bug fixed<br/>dart test passes"] --> CLOSE["Issue @issues closed"]
+    FIX["Bug fixed<br/>test passes"] --> CLOSE["Issue @issues closed"]
     CLOSE --> NIGHT["Later :sync"]
-    NIGHT --> CHK{"Dart test still passes?"}
+    NIGHT --> CHK{"Test still passes?"}
     CHK -->|"OK"| CLOSE
     CHK -->|"FAIL"| REOPEN["Issue @issues reopened<br/>Comment: 'Regression in D4-42-PAR-7'"]
     REOPEN --> FIX
@@ -1913,14 +1924,15 @@ graph LR
 Without `--auto`, `:sync` reports suggested changes but doesn't apply them. With `--auto`, it applies transitions and reopens automatically — what a test workflow runs after the tests.
 
 Output (dry-run):
-```
+
+```text
 Sync Report
 ===========
 
 Issue   Current     Suggested   Reason
 ------  ----------  ----------  ------
-#42     ASSIGNED    → TESTING   Full dart test D4-42-PAR-7 found
-#56     TESTING     → VERIFYING All 2 dart tests pass
+#42     ASSIGNED    → TESTING   Full test D4-42-PAR-7 found
+#56     TESTING     → VERIFYING All 2 tests pass
 #78     CLOSED      → NEW       Regression: CR-78-ENC-2 now fails (was OK)
 
 Run with --auto to apply changes.
@@ -1945,7 +1957,7 @@ issuekit :sync
 issuekit :sync --auto
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :sync: [Summary](#summary-21) | [Use Case](#use-case-21) | [Examples](#examples-21) — [:summary](#summary-cmd) | [:testing](#testing)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :sync: [Summary](#summary-21) | [Use Case](#use-case-20) | [Examples](#examples-20) — [:summary](#summary-cmd) | [:testing](#testing)
 
 ---
 
@@ -1953,7 +1965,7 @@ issuekit :sync --auto
 
 #### Options
 
-```
+```text
 issuekit :testing <issue-number>
 ```
 
@@ -1961,32 +1973,32 @@ No additional options. The issue @issues must be in `ASSIGNED` state.
 
 #### Summary
 
-Marks that a reproduction dart test @code has been created for an issue @issues. Verifies that at least one **full** test ID (not just a stub) matching the issue exists in the workspace, then updates the issue @issues label to `testing` and updates the test entry @tests in tom_tests to remove the `stub` label and add `has-tests`.
+Marks that a reproduction test @code has been created for an issue @issues. Verifies that at least one **full** test ID (not just a stub) matching the issue exists in the workspace, then updates the issue @issues label to `testing` and updates the test entry @tests in tom_tests to remove the `stub` label and add `has-tests`.
 
 #### Use Case
 
-After an issue @issues is assigned (`:assign`), someone creates a reproduction dart test @code. `:testing` is the confirmation step — it verifies the dart test actually exists before transitioning the issue:
+After an issue @issues is assigned (`:assign`), someone creates a reproduction test @code. `:testing` is the confirmation step — it verifies the test actually exists before transitioning the issue:
 
 ```mermaid
 graph TB
     subgraph "Before :testing"
         I1["Issue @issues #42<br/>State: ASSIGNED"]
         T1["Test entry @tests D4-42<br/>Labels: project:D4, stub"]
-        C1["Developer created:<br/>dart test @code<br/>test('D4-42-PAR-7: ...') in source"]
+        C1["Developer created:<br/>test @code<br/>test('D4-42-PAR-7: ...') in source"]
     end
 
     TE[":testing 42"]
 
     subgraph ":testing checks"
         C2["Scan workspace for D4-42-*"]
-        C3{"Full dart test @code found?<br/>(not just stub D4-42)"}
+        C3{"Full test @code found?<br/>(not just stub D4-42)"}
         C4["D4-42-PAR-7 ✓"]
-        C5["Error: no full dart test found"]
+        C5["Error: no full test found"]
     end
 
     subgraph "After :testing"
         I2["Issue @issues #42<br/>State: TESTING<br/>Label: testing"]
-        T2["Test entry @tests D4-42<br/>Labels: project:D4, has-tests<br/>Comment: 'Dart test D4-42-PAR-7 found'"]
+        T2["Test entry @tests D4-42<br/>Labels: project:D4, has-tests<br/>Comment: 'Test D4-42-PAR-7 found'"]
     end
 
     I1 --> TE --> C2 --> C3
@@ -1996,19 +2008,19 @@ graph TB
     C3 -->|"No"| C5
 ```
 
-The distinction between a **stub test entry @tests** and a **full dart test @code**:
+The distinction between a **stub test entry @tests** and a **full test @code**:
 
 | ID | Type | Has project-specific part? | `:testing` accepts? |
 |----|------|---------------------------|---------------------|
 | `D4-42` | Stub (test entry @tests) | No | No |
-| `D4-42-PAR-7` | Full dart test @code | Yes (`PAR-7`) | Yes |
+| `D4-42-PAR-7` | Full test @code | Yes (`PAR-7`) | Yes |
 
-`:testing` refuses to proceed if only a stub exists. This ensures that the issue has an actual reproduction dart test, not just an assignment marker.
+`:testing` refuses to proceed if only a stub exists. This ensures that the issue has an actual reproduction test, not just an assignment marker.
 
 #### Examples
 
 ```bash
-# Mark that a dart test exists for issue #42
+# Mark that a test exists for issue #42
 issuekit :testing 42
 
 # After creating the test in source:
@@ -2018,7 +2030,7 @@ issuekit :testing 42
 # → Issue #42 updated to TESTING
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#summary-22) | [Use Case](#use-case-22) | [Examples](#examples-22) — [:sync](#sync) | [:validate](#validate)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#summary-22) | [Use Case](#use-case-21) | [Examples](#examples-21) — [:sync](#sync) | [:validate](#validate)
 
 ---
 
@@ -2026,7 +2038,7 @@ issuekit :testing 42
 
 #### Options
 
-```
+```text
 issuekit :validate [options]
 ```
 
@@ -2043,7 +2055,7 @@ issuekit :validate [options]
 
 #### Summary
 
-Checks dart test @code ID uniqueness across the workspace. Ensures no duplicate project-specific IDs within a project, no conflicts between regular and promoted IDs, and that all issue numbers in test IDs reference existing issues @issues in tom_issues.
+Checks test @code ID uniqueness across the workspace. Ensures no duplicate project-specific IDs within a project, no conflicts between regular and promoted IDs, and that all issue numbers in test IDs reference existing issues @issues in tom_issues.
 
 #### Use Case
 
@@ -2054,7 +2066,7 @@ graph TB
     VA[":validate"]
 
     subgraph "Check 1: Duplicate project-specific IDs"
-        C1["Dart test @code D4-PAR-15 in parser_test.dart<br/>Dart test @code D4-PAR-15 in other_test.dart"]
+        C1["Test @code D4-PAR-15 in parser_test.dart<br/>Test @code D4-PAR-15 in other_test.dart"]
         C1R["ERROR: Duplicate PAR-15 in D4"]
     end
 
@@ -2074,7 +2086,8 @@ graph TB
 ```
 
 Output:
-```
+
+```text
 Validation Report
 =================
 
@@ -2085,7 +2098,7 @@ Errors (must fix):
 Warnings:
   D4  D4-999-PAR-7    Issue @issues #999 not found in tom_issues
 
-Summary: 2 errors, 1 warning across 47 dart tests in 8 projects
+Summary: 2 errors, 1 warning across 47 tests in 8 projects
 ```
 
 Run `:validate` after bulk promotions, imports, or test reorganizations to ensure the ID scheme is consistent.
@@ -2103,7 +2116,7 @@ issuekit :validate --project tom_d4rt
 issuekit :validate --fix
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :validate: [Summary](#summary-23) | [Use Case](#use-case-23) | [Examples](#examples-23) — [:testing](#testing) | [:verify](#verify)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :validate: [Summary](#summary-23) | [Use Case](#use-case-22) | [Examples](#examples-22) — [:testing](#testing) | [:verify](#verify)
 
 ---
 
@@ -2111,7 +2124,7 @@ issuekit :validate --fix
 
 #### Options
 
-```
+```text
 issuekit :verify <issue-number> [options]
 ```
 
@@ -2126,11 +2139,18 @@ issuekit :verify <issue-number> [options]
 
 #### Summary
 
-Checks whether all reproduction dart tests @code for an issue @issues now pass. Scans the workspace for linked dart tests, reads testkit baselines, and if **all pass**, transitions the issue to VERIFYING and updates the test entry @tests labels in tom_tests. If any still fail, reports which ones. This is the machine verification step.
+Checks whether all reproduction tests @code for an issue @issues now pass. Scans each project for the linked tests, reads the project's latest testkit baseline, and if **all pass**, transitions the issue to VERIFYING (its `verifying` label). If any still fail or did not run, reports which ones. This is the machine verification step.
+
+The baseline is `testlog/baseline_*.csv`, where testkit writes it, else `doc/baseline_*.csv` (older testkit versions); the latest by name is read, its last result column taken. A test's rows are found the way its runner reports it:
+
+- **By ID:** the row whose ID column holds the test ID — a test whose ID starts its name (Dart, Flutter, JavaScript, TypeScript, Scala, Kotlin backtick names, Catch2 and doctest, ...).
+- **By name:** a test with a `test-id:` marker comment has no ID in its row; its rows are those whose name is the declaration below the marker as its runner reports it: `TestParse` and its subtests `TestParse/...` (Go), `module::tests::parse` (Rust), `test_parse[...]` per parameter (pytest), `parseEmpty()` (JUnit), `Parses` in the group `Calc` (Google Test's `TEST(Calc, Parses)`), the function name (Unity, Check, CppUnit).
+
+A test with several rows (subtests, parameters) passes only when all of them pass.
 
 #### Use Case
 
-After the developer fixes the bug and testkit shows the dart test passing (`OK/X`), `:verify` confirms this across all linked dart tests — potentially in multiple projects:
+After the developer fixes the bug and testkit shows the test passing (`OK/X`), `:verify` confirms this across all linked tests — potentially in multiple projects:
 
 ```mermaid
 graph TB
@@ -2143,10 +2163,10 @@ graph TB
 
     subgraph ":verify process"
         S1["1. Scan workspace for D4-42-*, BK-42-*, ..."]
-        S2["2. Find dart tests @code: D4-42-PAR-7, D4-42-PAR-8, BK-42-BLD-12"]
+        S2["2. Find tests @code: D4-42-PAR-7, D4-42-PAR-8, BK-42-BLD-12"]
         S3["3. Read testkit baselines for each project"]
         S4{"4. All pass?"}
-        S5["→ VERIFYING<br/>Update issue @issues label<br/>Update test entry @tests: all-pass"]
+        S5["→ VERIFYING<br/>Update issue @issues label"]
         S6["Report failures:<br/>BK-42-BLD-12: still FAIL"]
     end
 
@@ -2155,11 +2175,11 @@ graph TB
     S4 -->|"Some fail"| S6
 ```
 
-`:verify` checks ALL linked dart tests @code, not just ones in the developer's project. An issue in `tom_d4rt` might also have dart tests in `tom_build_kit` — all must pass for verification.
+`:verify` checks ALL linked tests @code, not just ones in the developer's project. An issue in `tom_d4rt` might also have tests in `tom_build_kit` — all must pass for verification.
 
 ```mermaid
 graph LR
-    subgraph "Issue @issues #42 dart tests @code"
+    subgraph "Issue @issues #42 tests @code"
         T1["D4-42-PAR-7  ✓ OK"]
         T2["D4-42-PAR-8  ✓ OK"]
         T3["BK-42-BLD-12  ✗ FAIL"]
@@ -2169,23 +2189,22 @@ graph LR
     VE --> R["NOT VERIFIED<br/>BK-42-BLD-12 still fails<br/>in tom_build_kit"]
 ```
 
-Only when ALL linked dart tests pass does the issue @issues move to VERIFYING:
+Only when ALL linked tests pass does the issue @issues move to VERIFYING:
 
-```
+```text
 issuekit :verify 42
 
 Verifying issue @issues #42: Array parser crashes on empty arrays
 
-Dart tests @code found:
+Tests @code found:
   D4-42-PAR-7   tom_d4rt       OK   ✓
   D4-42-PAR-8   tom_d4rt       OK   ✓
   BK-42-BLD-12  tom_build_kit  OK   ✓
 
-All 3 dart tests pass. Issue @issues #42 → VERIFYING
-Test entry @tests D4-42 → all-pass
+All 3 tests pass. Issue @issues #42 → VERIFYING
 ```
 
-If testkit hasn't been run recently, `:verify` reports `NOT RUN` for those dart tests.
+If testkit hasn't been run recently, `:verify` reports `NOT RUN` for those tests.
 
 #### Examples
 
@@ -2200,7 +2219,7 @@ issuekit :verify 103
 issuekit :verify 42 -i "tom_d4rt" -i "tom_build_kit"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :verify: [Summary](#summary-24) | [Use Case](#use-case-24) | [Examples](#examples-24) — [:validate](#validate) | [:aggregate](#aggregate)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :verify: [Summary](#summary-24) | [Use Case](#use-case-23) | [Examples](#examples-23) — [:validate](#validate) | [:aggregate](#aggregate)
 
 ---
 

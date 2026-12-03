@@ -38,15 +38,15 @@ The tool operates across three GitHub repositories and any number of project rep
 |------------|-----------|---------|
 | **`tom_issues`** | Public | External issue (@issues) intake — reporters file issues here |
 | **`tom_tests`** | Private | Test entries (@tests) as GitHub Issues — project/module metadata, consolidated baselines, regression tracking, snapshots |
-| **Project repos** | Public or private | Contain the actual code and dart tests (@code) |
+| **Project repos** | Public or private | Contain the actual code and tests (@code) |
 
 Tom Issue Kit fills the space that neither `testkit` nor `buildkit` covers:
 
 | Tool | Scope |
 |------|-------|
-| **testkit** | Runs dart tests (@code), tracks test results over time, detects regressions |
+| **testkit** | Runs tests (@code), tracks test results over time, detects regressions |
 | **buildkit** | Builds, analyzes, and manages projects |
-| **issuekit** | Records discovered problems (@issues), tracks them as test entries (@tests), orchestrates their lifecycle across GitHub repos, and synchronizes states with dart test results (@code) |
+| **issuekit** | Records discovered problems (@issues), tracks them as test entries (@tests), orchestrates their lifecycle across GitHub repos, and synchronizes states with test results (@code) |
 
 `testkit` tells you _what_ failed. `issuekit` tells you _why_ it matters, _where_ it belongs, _what_ to do about it, and — critically — **whether the fix actually resolved the original problem**.
 
@@ -59,8 +59,8 @@ This document uses precise terminology to distinguish three different concepts t
 | Term | Annotation | Definition |
 |------|-----------|------------|
 | **Issue** | @issues | An entry in the GitHub Issue tracker of `tom_issues`. Represents a discovered problem — filed by a reporter or Copilot. |
-| **Test** (GitHub) | @tests | An entry in the GitHub Issue tracker of `tom_tests`. Represents the test tracking side of a problem — may or may not yet have a corresponding dart test in code. Contains project/module metadata via labels. |
-| **Dart test** | @code | An actual `test()` call in source code that exercises the behavior described by an issue (@issues). Lives in project `test/` directories. |
+| **Test** (GitHub) | @tests | An entry in the GitHub Issue tracker of `tom_tests`. Represents the test tracking side of a problem — may or may not yet have a corresponding test in code. Contains project/module metadata via labels. |
+| **Test** (code) | @code | An actual test in a project's source code, in any language testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)), that exercises the behavior described by an issue (@issues). |
 
 ### The Three Layers
 
@@ -88,11 +88,11 @@ graph TB
 |-------------|----------------|---------------|
 | Problem description, severity, symptoms | @issues (`tom_issues`) | @tests, @code |
 | Project assignment, module | @tests (`tom_tests`) labels | @issues |
-| Dart test implementation | @code (project `test/` dirs) | @issues, @tests |
+| Test implementation | @code (the projects' test sources) | @issues, @tests |
 | Test results (pass/fail) | @code via testkit baselines | @issues, @tests (derived) |
 | Issue-to-test links | ID convention (scanned, not stored) | — |
 
-**Key rule**: Adding a second dart test (@code) for an issue (@issues) is done by simply creating a test with a corresponding ID (e.g., `D4-42-PAR-8`). issuekit discovers it automatically by scanning. There are no link records to maintain — the codebase IS the link.
+**Key rule**: Adding a second test (@code) for an issue (@issues) is done by simply creating a test with a corresponding ID (e.g., `D4-42-PAR-8`). issuekit discovers it automatically by scanning. There are no link records to maintain — the codebase IS the link.
 
 ---
 
@@ -130,9 +130,9 @@ graph TB
     end
 
     subgraph "Project Repositories (public or private)"
-        P1["tom_module_d4rt<br/>Code + dart tests (@code)"]
-        P2["tom_module_basics<br/>Code + dart tests (@code)"]
-        P3["tom_module_crypto<br/>Code + dart tests (@code)"]
+        P1["tom_module_d4rt<br/>Code + tests (@code)"]
+        P2["tom_module_basics<br/>Code + tests (@code)"]
+        P3["tom_module_crypto<br/>Code + tests (@code)"]
         PN["... other repos"]
     end
 
@@ -143,9 +143,9 @@ graph TB
 
     TI <-->|"GitHub API<br/>read/update issues @issues"| IK
     TT <-->|"GitHub API<br/>read/update tests @tests"| IK
-    IK -->|"scan for dart tests @code"| P1
-    IK -->|"scan for dart tests @code"| P2
-    IK -->|"scan for dart tests @code"| P3
+    IK -->|"scan for tests @code"| P1
+    IK -->|"scan for tests @code"| P2
+    IK -->|"scan for tests @code"| P3
     IK -->|aggregate baselines + snapshots| TT
 
     GA["GitHub Action<br/>in tom_tests"] -->|"checkout all repos<br/>run testkit"| P1
@@ -173,7 +173,7 @@ graph TB
 
 - Each test entry is a GitHub Issue in `tom_tests`. It represents one tracked test — linked to an issue (@issues) via the ID convention.
 - **Labels carry the metadata:** `project:<ID>` (e.g., `project:D4`), `module:<name>` (e.g., `module:parser`), and state labels mirroring the issue lifecycle.
-- A test entry (@tests) may or may not yet have a corresponding dart test (@code). When an issue (@issues) is assigned to a project, a **stub** test entry is created in `tom_tests` (e.g., `D4-42`). Once a developer writes the dart test (@code), the test entry is updated to a full ID (e.g., `D4-42-PAR-7`).
+- A test entry (@tests) may or may not yet have a corresponding test (@code). When an issue (@issues) is assigned to a project, a **stub** test entry is created in `tom_tests` (e.g., `D4-42`). Once a developer writes the test (@code), the test entry is updated to a full ID (e.g., `D4-42-PAR-7`).
 - **This is the single source of truth for project and module assignment.** To find which project owns issue #42, query `tom_tests` for test entries with `42` in the ID and read their `project:` labels.
 
 **As a file repository:**
@@ -182,9 +182,9 @@ graph TB
 - **Snapshots:** JSON exports of all issues (@issues) and test entries (@tests) for backup and versioning.
 - **Reports:** Regression reports, issue-to-test mapping.
 
-**No dart test code.** Dart tests (@code) live in their respective project repositories.
+**No test code.** Tests (@code) live in their respective project repositories.
 
-```
+```text
 tom_tests/
 ├── baselines/
 │   ├── consolidated_0211_0800.csv
@@ -207,21 +207,21 @@ tom_tests/
 
 ### Project Repositories (@code)
 
-- **Contain:** The actual code and the dart tests (@code) linked to issues via IDs.
-- **Dart tests (@code) use the `<PROJECT_ID>-<issue-number>-<project-specific-ids>` naming convention** in test descriptions to link back to issues (@issues).
+- **Contain:** The actual code and the tests (@code) linked to issues via IDs.
+- **Tests (@code) use the `<PROJECT_ID>-<issue-number>-<project-specific-ids>` naming convention** in test descriptions to link back to issues (@issues).
 - **Issue trackers on project repos are for internal use only.** On public repos, Issues can be disabled or gated to collaborators.
-- **Projects are identified by Project ID**, not by repository. When a project moves between repos, its dart tests (@code) and Project ID move with it. The consolidated view in `tom_tests` remains valid.
+- **Projects are identified by Project ID**, not by repository. When a project moves between repos, its tests (@code) and Project ID move with it. The consolidated view in `tom_tests` remains valid.
 
 ### Why This Separation Matters
 
-The Project ID is the stable anchor — not the repository path. If `tom_d4rt` moves from `tom_module_d4rt` to its own repo, the dart test (@code) `D4-42-PAR-7` still has the same ID. The test entry (@tests) in `tom_tests` doesn't break because it references the Project ID, not the repo. The issue (@issues) doesn't need updating at all — it never stored project information.
+The Project ID is the stable anchor — not the repository path. If `tom_d4rt` moves from `tom_module_d4rt` to its own repo, the test (@code) `D4-42-PAR-7` still has the same ID. The test entry (@tests) in `tom_tests` doesn't break because it references the Project ID, not the repo. The issue (@issues) doesn't need updating at all — it never stored project information.
 
 ```mermaid
 graph LR
     subgraph "Stable (ID-based)"
         ISS["tom_issues #42<br/>(@issues)"]
         TEST["tom_tests: D4-42-PAR-7<br/>(@tests)<br/>labels: project:D4, module:parser"]
-        CODE["Dart test in code<br/>(@code)<br/>D4-42-PAR-7"]
+        CODE["Test in code<br/>(@code)<br/>D4-42-PAR-7"]
         RESULT["tom_tests baseline<br/>D4-42-PAR-7: OK"]
     end
 
@@ -244,6 +244,7 @@ graph LR
 ### 1. GitHub as the Database — Two Issue Trackers
 
 Issues (@issues) are stored as GitHub Issues in `tom_issues`. Test entries (@tests) are stored as GitHub Issues in `tom_tests`. There is no local database. This gives us:
+
 - A web UI for free (GitHub Issues interface) — for both repos
 - API access for automation (REST and GraphQL)
 - Notifications, @mentions, cross-repo references
@@ -253,13 +254,13 @@ Issues (@issues) are stored as GitHub Issues in `tom_issues`. Test entries (@tes
 
 ### 2. Codebase as Source of Truth for Test Linking
 
-The primary linking mechanism between issues (@issues) and dart tests (@code) is the **test description in source code**, not a database. By embedding the issue number in the test ID using a naming convention, we can **scan the codebase** to discover all dart tests (@code) related to any issue — across all projects and repositories.
+The primary linking mechanism between issues (@issues) and tests (@code) is the **test description in source code**, not a database. By embedding the issue number in the test ID using a naming convention, we can **scan the codebase** to discover all tests (@code) related to any issue — across all projects and repositories.
 
-This eliminates synchronization problems: there is no link record that can get out of date. The dart test code IS the link.
+This eliminates synchronization problems: there is no link record that can get out of date. The test code IS the link.
 
 ### 3. Convention Over Configuration
 
-Issue-to-test linking works through ID conventions, not explicit registration. When a developer writes a dart test (@code) with the correct ID format, issuekit can discover it automatically. Adding a second dart test for an issue is simply creating another test with a matching ID — no metadata updates needed.
+Issue-to-test linking works through ID conventions, not explicit registration. When a developer writes a test (@code) with the correct ID format, issuekit can discover it automatically. Adding a second test for an issue is simply creating another test with a matching ID — no metadata updates needed.
 
 ### 4. One Source of Truth — No Duplication
 
@@ -269,14 +270,14 @@ Each piece of information has exactly one authoritative location:
 |-------------|----------------|
 | Problem description, severity, symptoms | @issues (`tom_issues`) |
 | Project assignment, module | @tests (`tom_tests`) labels |
-| Dart test implementation | @code (project `test/` dirs) |
+| Test implementation | @code (the projects' test sources) |
 | Test results (pass/fail) | @code via testkit baselines |
 
 Project and module are stored **only** on test entries (@tests) in `tom_tests`, never on issues (@issues) in `tom_issues`. This avoids sync issues — when a project assignment changes, it changes in one place only.
 
 ### 5. Verified Resolution
 
-An issue (@issues) is not resolved just because someone says "I fixed it." Resolution requires **proof**: the dart test (@code) must pass. And the issue is not closed until the original reporter or a reviewer confirms that the fix addresses the **original symptom**, not just the test case.
+An issue (@issues) is not resolved just because someone says "I fixed it." Resolution requires **proof**: the test (@code) must pass. And the issue is not closed until the original reporter or a reviewer confirms that the fix addresses the **original symptom**, not just the test case.
 
 ### 6. Repository-Independent Tracking
 
@@ -284,7 +285,7 @@ Issues (@issues) are tracked by Project ID, not by repository path. Projects can
 
 ### 7. Every Issue Has a Test
 
-Every issue (@issues) in a project MUST have an associated dart test (@code), even if it starts as a symbolic stub. An issue assigned to a project IS always also a test entry (@tests). This ensures that every issue is machine-scannable and that verification can be automated.
+Every issue (@issues) in a project MUST have an associated test (@code), even if it starts as a symbolic stub. An issue assigned to a project IS always also a test entry (@tests). This ensures that every issue is machine-scannable and that verification can be automated.
 
 ---
 
@@ -307,7 +308,7 @@ Each project in the workspace has a short unique prefix, defined as `project_id`
 | `tom_crypto` | `CR` |
 | `tom_basics` | `BA` |
 
-Project IDs are uppercase, 2–4 characters. They must be unique across the workspace. Each project declares its ID:
+A Project ID is 2 to 8 upper-case letters and digits, starting with a letter (`D4`, `TODOM`, `BLDBAS`): the shared rule of `tom_build_base` (`projectIdError`), which `buildkit :projects --check-ids` checks as well. IDs must be unique across the workspace. Each project declares its ID:
 
 ```yaml
 # buildkit.yaml
@@ -318,7 +319,7 @@ project_id: D4
 
 Issues are GitHub Issues in `tom_issues`. Their number is their ID — no prefix, no padding:
 
-```
+```text
 #1, #2, ..., #42, #156
 ```
 
@@ -337,7 +338,7 @@ Test IDs follow a unified convention with two forms: **issue-linked** and **regu
 
 Tests created during normal development — for new features, examples, refactoring — use the existing convention:
 
-```
+```text
 <PROJECT_ID>-<project-specific-ids>
 ```
 
@@ -345,7 +346,7 @@ The `<project-specific-ids>` part is project-defined and free-form, typically us
 
 **Examples:**
 
-```
+```text
 D4-PAR-15          → tom_d4rt, parser test 15
 D4-INT-GLOB-43     → tom_d4rt, integration / globals test 43
 BK-BLD-3           → tom_build_kit, build test 3
@@ -361,7 +362,7 @@ test('BK-BLD-3: Build with missing pubspec fails gracefully [2026-01-20 09:00]',
 
 Tests linked to a `tom_issues` issue embed the issue number between the Project ID and the project-specific part:
 
-```
+```text
 <PROJECT_ID>-<issue-number>-<project-specific-ids>
 ```
 
@@ -373,7 +374,7 @@ Tests linked to a `tom_issues` issue embed the issue number between the Project 
 
 **Examples:**
 
-```
+```text
 D4-42-PAR-7        → tom_d4rt, issue #42, parser test 7
 D4-42-PAR-8        → tom_d4rt, issue #42, parser test 8
 BK-42-BLD-3        → tom_build_kit, issue #42, build test 3
@@ -391,7 +392,7 @@ test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL
 
 A regular test can be **promoted** to an issue-linked test by inserting the issue number. Since the project-specific part is unique within the project, the test retains its identity:
 
-```
+```text
 D4-PAR-15              → regular test (no issue)
 D4-42-PAR-15           → promoted: now linked to issue #42
 ```
@@ -402,13 +403,13 @@ This is useful when a test that was written for a feature turns out to be releva
 
 When an issue is first assigned to a project during triage, an initial stub is created with just the Project ID and issue number:
 
-```
+```text
 D4-42                  → stub: issue #42 assigned to tom_d4rt, no test yet
 ```
 
 This stub has no project-specific part. issuekit detects this as a "test missing" state — the issue is assigned but no reproduction test has been created yet. During test creation, the ID is promoted:
 
-```
+```text
 D4-42                  → stub (detected as "needs test")
 D4-42-PAR-7            → test created (stub promoted to full test ID)
 ```
@@ -419,11 +420,44 @@ D4-42-PAR-7            → test created (stub promoted to full test ID)
 - `D4-PAR-15` and `D4-42-PAR-15` refer to the same conceptual test (PAR-15 in D4) — one is just issue-linked. They should not both exist simultaneously; promotion replaces the old ID.
 - issuekit provides a `:validate` command to check test ID uniqueness across the workspace.
 
+### Test IDs in Every Language
+
+issuekit links tests in every language testkit runs: **Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C and C++**. A test carries its ID in one of two places:
+
+- **At the start of the test's name**, where the framework takes free text: `<ID>: <description>`. testkit reads the ID from that name and writes it into the baseline's ID column.
+- **In a marker comment on the line above the test's declaration**, where the test's name is an identifier: `// test-id: D4-42-PAR-7` (`# test-id: ...` in Python). Annotations, attributes, decorators and comments may stand between the marker and the declaration. testkit lists such a test under the name its runner reports; issuekit takes that name from the declaration below the marker.
+
+| Language | Files scanned | ID in the name | Marker above |
+|----------|---------------|----------------|--------------|
+| Dart, Flutter | `*_test.dart` | `test('D4-42-PAR-7: ...')`, `group(...)`, `testWidgets(...)` | — |
+| Go | `*_test.go` | — (`t.Run` names lose their spaces) | `func TestParse(t *testing.T)` |
+| Rust | `*.rs` | — | `#[test] fn parses_empty()` |
+| Python | `*.py` | — | `def test_parse(...)` (pytest, unittest) |
+| Java | `*.java` | `@DisplayName("D4-42-PAR-7: ...")` | `@Test void parsesEmpty()` |
+| Kotlin | `*.kt` | ``fun `D4-42-PAR-7: ...`()``, `@DisplayName`, Kotest `test("...")`, `"...": { }` | `@Test fun parsesEmpty()` |
+| Scala | `*.scala` | `test("D4-42-PAR-7: ...")`, `"D4-42-PAR-7: ..." in { }`, `it`, `describe` | `def parsesEmpty()` |
+| JavaScript, TypeScript | `*.js`, `*.mjs`, `*.cjs`, `*.jsx`, `*.ts`, `*.tsx`, `*.mts`, `*.cts` | `test(...)`, `it(...)`, `describe(...)`, `suite`, `context`, `specify`, also `it.skip(...)`, `test.each([...])(...)` | — |
+| C | `*.c` | — | `void test_parse(void)` (Unity, CUnit), `START_TEST(parse)` (Check) |
+| C++ | `*.cc`, `*.cpp`, `*.cxx`, `*.c++` | `TEST_CASE("D4-42-PAR-7: ...")`, `SCENARIO`, `SECTION`, `SUBCASE` (Catch2, doctest) | `TEST(Calc, Parses)` (Google Test: `Calc.Parses`), `BOOST_AUTO_TEST_CASE(parses)`, `void testParse()` (CppUnit) |
+
+```go
+// test-id: D4-42-PAR-7
+func TestParseEmptyArray(t *testing.T) { ... }
+```
+
+```python
+# test-id: D4-42-PAR-7
+@pytest.mark.parametrize("text", ["[]", "[ ]"])
+def test_parse_empty_array(text): ...
+```
+
+The scan walks the whole project folder; it does not enter hidden folders, folders with `@` in their name, dependencies and build output (`node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `vendor`, `venv`, `__pycache__`, `testlog`) or a nested project (a folder with its own `pubspec.yaml`, `package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, `setup.py`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `build.sbt` or `buildkit.yaml`), which is scanned as a project of its own.
+
 ### Why This Matters
 
-Given issue `#42`, we can find **every reproduction test in the entire workspace** by scanning test files for the pattern `<PROJECT_ID>-42-` in test descriptions:
+Given issue `#42`, we can find **every reproduction test in the entire workspace** by scanning the test sources for the pattern `<PROJECT_ID>-42-` in test names and marker comments:
 
-```
+```text
 tom_d4rt/test/parser/array_parser_test.dart       → D4-42-PAR-7
 tom_d4rt/test/parser/array_null_test.dart          → D4-42-PAR-8
 tom_build_kit/test/build/edge_cases_test.dart      → BK-42-BLD-3
@@ -500,18 +534,18 @@ This is the complete workflow from problem discovery to confirmed resolution.
 graph TB
     A["1. Issue (@issues) reported<br/>in tom_issues (#42)"] --> B["2. Triage<br/>(analyze + assign to project)"]
     B --> B2["2b. Test entry (@tests) created<br/>in tom_tests: D4-42 stub<br/>labels: project:D4, module:parser"]
-    B2 --> C["3. issuekit detects missing dart test<br/>(stub has no project-specific ID)"]
-    C --> C2["3b. Developer creates dart test (@code)<br/>D4-42-PAR-7 (FAIL)"]
+    B2 --> C["3. issuekit detects missing test<br/>(stub has no project-specific ID)"]
+    C --> C2["3b. Developer creates test (@code)<br/>D4-42-PAR-7 (FAIL)"]
     C2 --> D["4. Developer fixes bug"]
-    D --> E["5. testkit detects dart test passes<br/>(OK/X in baseline)"]
-    E --> F["6. issuekit :verify 42<br/>scans workspace, confirms all dart tests pass"]
+    D --> E["5. testkit detects test passes<br/>(OK/X in baseline)"]
+    E --> F["6. issuekit :verify 42<br/>scans workspace, confirms all tests pass"]
     F --> G["7. Reporter confirms fix<br/>(human verification)"]
     G --> H["8. issuekit :resolve + :close<br/>updates issue @issues via API"]
-    H --> I["9. Dart test D4-42-PAR-7 remains<br/>as permanent regression guard"]
+    H --> I["9. Test D4-42-PAR-7 remains<br/>as permanent regression guard"]
     I --> J{"Regression?"}
-    J -->|"dart test fails later"| K["issuekit :sync detects<br/>reopens issue @issues #42"]
+    J -->|"test fails later"| K["issuekit :sync detects<br/>reopens issue @issues #42"]
     K --> C2
-    J -->|"dart test keeps passing"| L["Issue @issues stays closed"]
+    J -->|"test keeps passing"| L["Issue @issues stays closed"]
 ```
 
 ### Step 1: Record the Issue (→ NEW)
@@ -541,24 +575,25 @@ issuekit :analyze 42 \
 
 When the issue (@issues) is assigned to a project, issuekit creates a **test entry (@tests)** in `tom_tests` as a GitHub Issue with the stub ID and project/module labels:
 
-```
+```text
 D4-42    → test entry (@tests) in tom_tests
            labels: project:D4, module:parser
 ```
 
 issuekit updates the issue (@issues) in `tom_issues` with the `assigned` state label and adds a comment with the analysis. The project and module are stored **only** on the test entry (@tests) in `tom_tests` — not on the issue (@issues).
 
-### Step 3: Detect Missing Dart Test and Create Reproduction Test (→ TESTING)
+### Step 3: Detect Missing Test and Create Reproduction Test (→ TESTING)
 
-issuekit can detect issues (@issues) that are assigned but have no dart test (@code) yet — test entries (@tests) without a project-specific part (stubs):
+issuekit can detect issues (@issues) that are assigned but have no test (@code) yet — test entries (@tests) without a project-specific part (stubs):
 
 ```bash
 issuekit :scan --missing-tests
 ```
 
 Output:
-```
-Issues with missing dart tests:
+
+```text
+Issues with missing tests:
 
 Issue   Project   Stub ID   State      Title
 ------  --------  --------  ---------  -----
@@ -566,7 +601,7 @@ Issue   Project   Stub ID   State      Title
 #103    CR        CR-103    ASSIGNED   Cipher fails on empty input
 ```
 
-The developer (or Copilot) creates a dart test (@code) in the target project, promoting the stub to a full test ID:
+The developer (or Copilot) creates a test (@code) in the target project, promoting the stub to a full test ID:
 
 ```dart
 test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', () {
@@ -575,15 +610,15 @@ test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL
 });
 ```
 
-The issue (@issues) transitions to `TESTING` when issuekit detects a dart test (@code) matching issue #42 in the codebase:
+The issue (@issues) transitions to `TESTING` when issuekit detects a test (@code) matching issue #42 in the codebase:
 
 ```bash
 issuekit :testing 42
 ```
 
-issuekit verifies that a full test ID (not just a stub) exists as a dart test (@code), updates the issue (@issues) label to `testing`, and adds a comment noting which dart tests were found.
+issuekit verifies that a full test ID (not just a stub) exists as a test (@code), updates the issue (@issues) label to `testing`, and adds a comment noting which tests were found.
 
-**Multiple dart tests per issue:** One issue (@issues) can spawn multiple dart tests (@code), potentially across projects:
+**Multiple tests per issue:** One issue (@issues) can spawn multiple tests (@code), potentially across projects:
 
 ```dart
 // In tom_d4rt — tests the parser directly (@code)
@@ -606,7 +641,7 @@ The developer fixes the bug in the target project:
 testkit :test -c "fixed empty array parsing"
 ```
 
-If the dart test (@code) now passes, testkit shows it as `OK/X` (passed unexpectedly — progress!).
+If the test (@code) now passes, testkit shows it as `OK/X` (passed unexpectedly — progress!).
 
 ### Step 5: Verify the Fix (→ VERIFYING)
 
@@ -615,10 +650,11 @@ issuekit :verify 42
 ```
 
 The `:verify` command:
-1. Scans the workspace for all dart tests (@code) linked to issue (@issues) `#42`
+
+1. Scans the workspace for all tests (@code) linked to issue (@issues) `#42`
 2. Checks testkit baselines in each relevant project
 3. If **all pass**, updates the issue (@issues) label to `verifying`
-4. If any dart test still fails, reports which ones
+4. If any test still fails, reports which ones
 
 ### Step 6: Confirm Resolution (→ RESOLVED)
 
@@ -628,13 +664,13 @@ Once the reporter or reviewer confirms the fix:
 issuekit :resolve 42 --fix "Added empty check in ArrayParser._parseArrayElements()"
 ```
 
-The developer updates the dart test (@code) expectation from `(FAIL)` to `(PASS)` or removes it:
+The developer updates the test (@code) expectation from `(FAIL)` to `(PASS)` or removes it:
 
 ```dart
 test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00]', ...);
 ```
 
-Now testkit tracks it as `OK/OK` — a healthy dart test. Any future regression will show as `X/OK`.
+Now testkit tracks it as `OK/OK` — a healthy test. Any future regression will show as `X/OK`.
 
 ### Step 7: Close the Issue (→ CLOSED)
 
@@ -642,34 +678,35 @@ Now testkit tracks it as `OK/OK` — a healthy dart test. Any future regression 
 issuekit :close 42
 ```
 
-issuekit closes the issue (@issues) via the GitHub API and adds a resolution summary comment. The dart test (@code) **remains in the codebase permanently** as a regression guard.
+issuekit closes the issue (@issues) via the GitHub API and adds a resolution summary comment. The test (@code) **remains in the codebase permanently** as a regression guard.
 
 ---
 
 ## Convention-Based Test Linking
 
-This is the key mechanism that connects issues (@issues) to dart tests (@code) without maintaining a database of links.
+This is the key mechanism that connects issues (@issues) to tests (@code) without maintaining a database of links.
 
 ### How It Works
 
 1. **Assign an issue (@issues)** to a project → issuekit creates a test entry (@tests) in `tom_tests` with the stub ID (`D4-42`) and project/module labels
-2. **Create the dart test (@code)** with an issue-linked ID: `D4-42-PAR-7`
-3. **issuekit discovers it** by scanning `test/` directories across the workspace for `<PROJECT_ID>-<issue-number>-` patterns in test descriptions
-4. **testkit tracks it** as a normal dart test — the ID format is transparent to testkit
-5. **issuekit reads testkit baselines** to check if linked dart tests pass or fail
-6. **issuekit updates the issue (@issues)** in `tom_issues` based on dart test results
+2. **Create the test (@code)** with an issue-linked ID: `D4-42-PAR-7`
+3. **issuekit discovers it** by scanning the test sources of every project testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)) for `<PROJECT_ID>-<issue-number>-` in test names and marker comments
+4. **testkit tracks it** as a normal test — the ID format is transparent to testkit
+5. **issuekit reads testkit baselines** to check if linked tests pass or fail
+6. **issuekit updates the issue (@issues)** in `tom_issues` based on test results
 
 ### Scanning
 
-The `:scan` command discovers all dart tests (@code) for an issue (@issues):
+The `:scan` command discovers all tests (@code) for an issue (@issues):
 
 ```bash
 issuekit :scan 42
 ```
 
 Output:
-```
-Dart tests for issue #42 (@issues):
+
+```text
+Tests for issue #42 (@issues):
 
 Project       Test ID         File                                    Line  Status
 -----------   -------------   ------------------------------------    ----  ------
@@ -681,21 +718,21 @@ tom_build_kit BK-42-BLD-12    test/build/edge_cases_test.dart         88    PASS
 Other scanning modes:
 
 ```bash
-issuekit :scan                         # All issue-linked dart tests
+issuekit :scan                         # All issue-linked tests
 issuekit :scan --project tom_d4rt      # Only in tom_d4rt
 issuekit :scan --state testing         # Only for issues in TESTING state
-issuekit :scan --missing-tests         # Issues assigned but without dart tests
+issuekit :scan --missing-tests         # Issues assigned but without tests
 ```
 
 ### Test Promotion
 
-Existing dart tests (@code) can be promoted to issue-linked tests when a connection is discovered:
+Existing tests (@code) can be promoted to issue-linked tests when a connection is discovered:
 
 ```bash
 issuekit :promote D4-PAR-15 --issue 42
 ```
 
-This renames the test ID from `D4-PAR-15` to `D4-42-PAR-15` in the source file. The project-specific part (`PAR-15`) stays the same, preserving the dart test's identity in testkit baselines.
+This renames the test ID from `D4-PAR-15` to `D4-42-PAR-15` in the source file, in any language: on the line that spells it (the test's name, or its marker comment and a declaration below it that names it too), where it stands as a whole ID — `D4-PAR-15` is not touched inside `D4-PAR-150`. The project-specific part (`PAR-15`) stays the same, preserving the test's identity in testkit baselines.
 
 ### Why Not a Database?
 
@@ -703,11 +740,11 @@ A database approach (stored link records) has synchronization problems:
 
 | Problem | Database approach | Convention approach |
 |---------|-------------------|---------------------|
-| Dart test renamed/moved | Database out of date | Scan finds it wherever it is |
-| Dart test deleted | Stale reference | Scan finds nothing — clear signal |
-| New dart test added | Must run re-registration | Scan discovers it automatically |
-| Dart test in wrong project | Reference to wrong location | ID prefix makes project clear |
-| Multiple dart tests per issue | Must register each one | All discovered automatically |
+| Test renamed/moved | Database out of date | Scan finds it wherever it is |
+| Test deleted | Stale reference | Scan finds nothing — clear signal |
+| New test added | Must run re-registration | Scan discovers it automatically |
+| Test in wrong project | Reference to wrong location | ID prefix makes project clear |
+| Multiple tests per issue | Must register each one | All discovered automatically |
 | Project moves to new repo | Links break | Project ID goes with the project |
 
 ---
@@ -739,10 +776,10 @@ sequenceDiagram
 
     Note over C3: Working on tom_crypto,<br/>checks for assigned issues
     C3->>GH2: issuekit :scan --missing-tests
-    Note over C3: Sees CR-103 stub (no dart test yet)
-    C3->>C3: Creates dart test CR-103-ENC-4 (@code)
+    Note over C3: Sees CR-103 stub (no test yet)
+    C3->>C3: Creates test CR-103-ENC-4 (@code)
     C3->>GH1: issuekit :testing 103
-    Note over C3: Fixes bug, dart test passes
+    Note over C3: Fixes bug, test passes
     C3->>GH1: issuekit :verify 103
 ```
 
@@ -778,17 +815,17 @@ When Copilot starts working on a project, it checks for work:
 issuekit :scan --missing-tests --project tom_crypto
 ```
 
-This reveals issues (@issues) assigned to `tom_crypto` that still have only stub IDs (no dart test @code). Copilot can then:
+This reveals issues (@issues) assigned to `tom_crypto` that still have only stub IDs (no test @code). Copilot can then:
 
 1. Read the issue (@issues) details (symptom, context, expected behavior)
 2. Investigate the bug
-3. Create a dart test (@code): `CR-103-ENC-4` (promoting the stub)
+3. Create a test (@code): `CR-103-ENC-4` (promoting the stub)
 4. Fix the bug
 5. Verify: `issuekit :verify 103`
 
-### Issues Without Dart Tests
+### Issues Without Tests
 
-When an issue (@issues) is first filed, it has no dart test (@code). At `ASSIGNED`, a stub test entry (@tests) exists (`CR-103`) but no project-specific dart test. The rule **every issue must have a dart test** applies at the transition to `TESTING` — issuekit requires at least one full test ID (not just a stub) as a dart test (@code) before allowing the transition.
+When an issue (@issues) is first filed, it has no test (@code). At `ASSIGNED`, a stub test entry (@tests) exists (`CR-103`) but no project-specific test. The rule **every issue must have a test** applies at the transition to `TESTING` — issuekit requires at least one full test ID (not just a stub) as a test (@code) before allowing the transition.
 
 ---
 
@@ -801,7 +838,7 @@ When an issue (@issues) is first filed, it has no dart test (@code). At `ASSIGNE
 1. **Issue tracker for test entries (@tests)** — each test entry is a GitHub Issue with project/module labels
 2. **File repository for baselines and snapshots** — aggregated results, exports
 
-```
+```text
 tom_tests/
 ├── baselines/
 │   ├── consolidated_0211_0800.csv    # Full workspace baseline from Feb 11, 08:00
@@ -833,7 +870,7 @@ Each test entry (@tests) is stored as a GitHub Issue in `tom_tests`. This provid
 
 When an issue (@issues) is assigned to a project, a test entry (@tests) is created:
 
-```
+```text
 Issue (tom_tests #15):
   Title: D4-42 — Array parser crashes on empty arrays
   Labels: project:D4, module:parser, testing
@@ -852,13 +889,13 @@ BK,BK-42-BLD-12,Build recovers from parser crash,OK,OK
 CR,CR-103-ENC-4,Cipher fails on empty input,X,X
 ```
 
-This gives a single-file view of every issue's dart test (@code) status across the entire workspace, with history.
+This gives a single-file view of every issue's test (@code) status across the entire workspace, with history.
 
 ### Regression Detection
 
 By comparing consecutive baselines, regressions are immediately visible:
 
-```
+```text
 D4-42-PAR-7:  OK → X   ← REGRESSION (was fixed, now broken again)
 CR-103-ENC-4: X → OK   ← FIX (was broken, now passing)
 ```
@@ -875,20 +912,20 @@ graph LR
     B --> C{"Regression?"}
     C -->|"OK → X"| D["issuekit :sync detects<br/>regression"]
     D --> E["Reopen issue @issues<br/>via GitHub API"]
-    E --> F["Add comment:<br/>'Regression detected —<br/>dart test D4-42-PAR-7 now fails'"]
+    E --> F["Add comment:<br/>'Regression detected —<br/>test D4-42-PAR-7 now fails'"]
     C -->|"No change"| G["All clear"]
     C -->|"X → OK"| H["Issue @issues may be<br/>ready to verify"]
 ```
 
 ### How `:sync` Works
 
-The `:sync` command cross-references issues (@issues) in `tom_issues` with dart test (@code) results:
+The `:sync` command cross-references issues (@issues) in `tom_issues` with test (@code) results:
 
-1. For issues in `ASSIGNED` state: scans for matching dart tests. If a full dart test (not just stub) is found, suggests `→ TESTING`.
-2. For issues in `TESTING` state: checks if all dart tests pass. If so, suggests `→ VERIFYING`.
-3. For issues in `RESOLVED` or `CLOSED` state: checks for regressions. If a linked dart test (@code) fails, **reopens the issue (@issues)** with a comment explaining which dart test regressed.
+1. For issues in `ASSIGNED` state: scans for matching tests. If a full test (not just stub) is found, suggests `→ TESTING`.
+2. For issues in `TESTING` state: checks if all tests pass. If so, suggests `→ VERIFYING`.
+3. For issues in `RESOLVED` or `CLOSED` state: checks for regressions. If a linked test (@code) fails, **reopens the issue (@issues)** with a comment explaining which test regressed.
 
-This creates a fully automated feedback loop: fix a bug → dart test passes → issue resolves. Bug reappears → dart test fails → issue reopens. No manual tracking required.
+This creates a fully automated feedback loop: fix a bug → test passes → issue resolves. Bug reappears → test fails → issue reopens. No manual tracking required.
 
 ---
 
@@ -976,7 +1013,7 @@ graph TB
 
 | Question | Answer from scanning |
 |----------|---------------------|
-| "What tests exist for issue #42?" | Scan `test/` dirs for `<PROJECT_ID>-42-` in test descriptions |
+| "What tests exist for issue #42?" | Scan the projects' test sources for `<PROJECT_ID>-42-` in test names and marker comments |
 | "Do those tests pass?" | Check testkit baselines in the corresponding projects |
 | "Which project has tests for this issue?" | The Project ID prefix (e.g., `D4-`) |
 | "Does this issue have a full test yet?" | Check if any match has a project-specific part beyond the stub |
@@ -985,7 +1022,12 @@ graph TB
 
 ### Testkit Baseline Cross-Reference
 
-`:verify` and `:sync` read testkit's `doc/baseline_*.csv` files to check test status. They look for the test ID in the baseline's ID column and read the latest result.
+`:verify`, `:sync`, `:show` and `:aggregate` read the project's latest testkit baseline, `testlog/baseline_*.csv` (where testkit writes it), else `doc/baseline_*.csv` (where older testkit versions wrote it), and take each test's latest result. A test's rows are found per runner:
+
+- **By ID:** the row whose ID column holds the test ID — every test whose ID is in its name.
+- **By name:** for a test with a marker comment, the rows without an ID whose name is the declaration's name as its runner reports it: `TestParse` and its subtests `TestParse/...` (Go), `module::tests::parse` (Rust), `test_parse[...]` per parameter (pytest), `parseEmpty()` (JUnit), `Parses` in the group `Calc` (Google Test's `Calc.Parses`).
+
+When several rows belong to a test (subtests, parameters), it passes only when all of them pass.
 
 If testkit hasn't been run recently, `:verify` will report `NOT RUN`.
 
@@ -1006,6 +1048,7 @@ GitHub Actions is off on the fleet's repositories, with a few exceptions. A repo
 ### Why the tests repository?
 
 A workflow there runs from `tom_tests` (private) because:
+
 - The full repository list stays hidden (workflow YAML is not public)
 - Test results stay private
 - The PAT (Personal Access Token) is stored in a private repo's secrets
@@ -1093,6 +1136,7 @@ issuekit :run-tests --github --wait    # the workflow on the tests repository
 ### Why Backup?
 
 GitHub Issues are durable, but having a local, versioned copy provides:
+
 - **Disaster recovery**: If GitHub loses data or an account is compromised
 - **Audit trail**: Git history shows how issues and tests evolved over time
 - **Offline access**: Query the JSON files without API calls
@@ -1113,6 +1157,7 @@ graph LR
 ```
 
 Each snapshot captures:
+
 - All issues/test entries (open and closed)
 - Title, body, labels, comments
 - Creation and update timestamps
@@ -1120,7 +1165,7 @@ Each snapshot captures:
 
 ### Storage Format
 
-```
+```text
 tom_tests/snapshots/
 ├── issues/
 │   ├── snapshot_20260211.json    # All @issues on Feb 11
@@ -1183,7 +1228,8 @@ issuekit :snapshot --tests-only       # Export only tom_tests test entries
 
 ## Initial Setup from Existing Codebase
 
-When adopting issuekit in a codebase that already has dart tests (@code), you need to:
+When adopting issuekit in a codebase that already has tests (@code), you need to:
+
 1. Scan existing tests for IDs
 2. Decide which tests should be linked to issues
 3. Create the initial test entries (@tests) in `tom_tests`
@@ -1199,10 +1245,10 @@ issuekit :scan                        # List all issue-linked tests (those with 
 
 ```mermaid
 graph TB
-    A["1. :scan existing dart tests (@code)"] --> B["2. Identify tests that represent issues"]
+    A["1. :scan existing tests (@code)"] --> B["2. Identify tests that represent issues"]
     B --> C["3. For each: file matching issue @issues"]
     C --> D["4. :assign creates test entry @tests"]
-    D --> E["5. :testing links dart test to issue"]
+    D --> E["5. :testing links test to issue"]
 ```
 
 For a codebase with many existing tests:
@@ -1224,10 +1270,11 @@ issuekit :assign --bulk annotated_tests.csv
 
 ### Test Result Storage
 
-Dart test (@code) results are stored in testkit baselines (per-project) and aggregated to consolidated baselines (in tom_tests). The storage structure:
+Test (@code) results are stored in testkit baselines (per-project) and aggregated to consolidated baselines (in tom_tests). The storage structure:
 
 **Per-project (in each project repo):**
-```
+
+```text
 tom_d4rt/doc/
 ├── baseline_0211_0800.csv
 ├── baseline_0212_0800.csv
@@ -1235,7 +1282,8 @@ tom_d4rt/doc/
 ```
 
 **Consolidated (in tom_tests):**
-```
+
+```text
 tom_tests/baselines/
 ├── consolidated_0211_0800.csv
 ├── consolidated_0212_0800.csv
@@ -1288,8 +1336,8 @@ Labels are split between the two issue trackers to maintain the one-source-of-tr
 | `new` | blue | Issue just filed |
 | `analyzed` | purple | Root cause identified |
 | `assigned` | yellow | Assigned to a project |
-| `testing` | orange | Reproduction dart test exists |
-| `verifying` | cyan | Dart tests pass, awaiting confirmation |
+| `testing` | orange | Reproduction test exists |
+| `verifying` | cyan | Tests pass, awaiting confirmation |
 | `resolved` | green | Fix confirmed |
 | `blocked` | red | Waiting on external factor |
 | `duplicate` | gray | Duplicate of another issue |
@@ -1308,10 +1356,10 @@ Labels are split between the two issue trackers to maintain the one-source-of-tr
 |-------|-------|---------|
 | `project:<ID>` | varies | Project assignment (e.g., `project:D4`) |
 | `module:<name>` | varies | Module assignment (e.g., `module:parser`) |
-| `stub` | yellow | Test entry created, no dart test yet |
-| `has-tests` | green | At least one dart test exists |
-| `all-pass` | green | All linked dart tests pass |
-| `some-fail` | red | At least one dart test fails |
+| `stub` | yellow | Test entry created, no test yet |
+| `has-tests` | green | At least one test exists |
+| `all-pass` | green | All linked tests pass |
+| `some-fail` | red | At least one test fails |
 
 To find which project owns issue #42, query `tom_tests` for issues with `D4-42` or `*-42-*` in the title.
 
@@ -1331,7 +1379,7 @@ issuekit uses the same navigation system as testkit and buildkit for workspace s
 | `-o, --exclude=<pattern>` | Exclude matching projects |
 | `-l, --list` | List projects that would be processed |
 
-These options apply to `:scan`, `:verify`, `:sync`, `:validate`, and `:aggregate` commands.
+These options apply to the eight traversal commands: `:scan`, `:testing`, `:verify`, `:show`, `:promote`, `:validate`, `:sync` and `:aggregate`. They visit the projects testkit runs tests in — Dart and Flutter, Go, Rust, Python, Java and Kotlin (Maven or Gradle), Scala, JavaScript, TypeScript, C and C++ — and no other folder.
 
 Issue management commands (`:new`, `:edit`, `:list`, etc.) operate via the GitHub API and don't need project traversal.
 
@@ -1342,4 +1390,3 @@ Issue management commands (`:new`, `:edit`, `:list`, etc.) operate via the GitHu
 - [Test Tracking — Concept and Workflow](../../tom_test_kit/doc/test_tracking.md) — Testkit workflow and commands
 - [CLI Tools Navigation Guide](../../../basics/tom_build_base/doc/cli_tools_navigation.md) — Standard navigation options
 - [Build Base User Guide](../../../basics/tom_build_base/doc/build_base_user_guide.md) — Configuration and project discovery
-

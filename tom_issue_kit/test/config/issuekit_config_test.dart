@@ -93,15 +93,19 @@ void main() {
       expect(ProjectConfig.tryParse({'name': 'Test'}), isNull);
     });
 
-    test('IK-CFG-8: Validate project ID format', () {
+    test('IK-CFG-8: Validate project ID format: the shared rule of '
+        'tom_build_base, 2 to 8 upper-case letters and digits [2026-12-03]', () {
       expect(ProjectConfig(projectId: 'D4').isValidProjectId, isTrue);
       expect(ProjectConfig(projectId: 'ABC').isValidProjectId, isTrue);
       expect(ProjectConfig(projectId: 'ABCD').isValidProjectId, isTrue);
       expect(ProjectConfig(projectId: 'D4G').isValidProjectId, isTrue);
+      expect(ProjectConfig(projectId: 'BLDBAS').isValidProjectId, isTrue);
+      expect(ProjectConfig(projectId: 'ABCDEFGH').isValidProjectId, isTrue);
 
-      // Invalid: too short, too long, lowercase
+      // Invalid: too short, too long, lowercase, digit first
       expect(ProjectConfig(projectId: 'A').isValidProjectId, isFalse);
-      expect(ProjectConfig(projectId: 'ABCDE').isValidProjectId, isFalse);
+      expect(ProjectConfig(projectId: 'ABCDEFGHI').isValidProjectId, isFalse);
+      expect(ProjectConfig(projectId: '4D').isValidProjectId, isFalse);
       expect(ProjectConfig(projectId: 'd4').isValidProjectId, isFalse);
       expect(ProjectConfig(projectId: 'D-4').isValidProjectId, isFalse);
     });

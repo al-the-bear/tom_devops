@@ -7,6 +7,24 @@ import 'package:tom_build_base/tom_build_base_v2.dart';
 
 import '../version.versioner.dart';
 
+/// The natures the traversal commands (`:scan`, `:testing`, `:verify`,
+/// `:show`, `:promote`, `:validate`, `:sync`, `:aggregate`) visit: the
+/// projects testkit runs tests in (testkit's `testedNatures`). Kotlin builds
+/// with Gradle or Maven, so it is a [JavaFolder]; Flutter is a
+/// [DartProjectFolder].
+const testedNatures = <Type>{
+  DartProjectFolder,
+  GoFolder,
+  RustFolder,
+  ScalaFolder,
+  PythonFolder,
+  JavaFolder,
+  JavaScriptFolder,
+  TypeScriptFolder,
+  CFolder,
+  CppFolder,
+};
+
 // =============================================================================
 // Common Options
 // =============================================================================
@@ -517,7 +535,7 @@ const testingCommand = CommandDefinition(
   name: 'testing',
   description: 'Mark that a reproduction test has been created',
   options: [],
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: ['issuekit :testing 42'],
 );
@@ -526,7 +544,7 @@ const verifyCommand = CommandDefinition(
   name: 'verify',
   description: 'Check if linked tests pass — move to VERIFYING if all pass',
   options: [],
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: ['issuekit :verify 42'],
 );
@@ -576,7 +594,7 @@ const showCommand = CommandDefinition(
   name: 'show',
   description: 'Show full details of one issue',
   options: [],
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: ['issuekit :show 42'],
 );
@@ -597,7 +615,7 @@ const scanCommand = CommandDefinition(
   name: 'scan',
   description: 'Scan workspace for tests linked to issues via ID convention',
   options: scanOptions,
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: [
     'issuekit :scan 42',
@@ -620,7 +638,7 @@ const promoteCommand = CommandDefinition(
   name: 'promote',
   description: 'Promote a regular test to issue-linked (insert issue number)',
   options: promoteOptions,
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: [
     'issuekit :promote D4-PAR-15 --issue 42',
@@ -632,7 +650,7 @@ const validateCommand = CommandDefinition(
   name: 'validate',
   description: 'Check test ID uniqueness across the workspace',
   options: validateOptions,
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: ['issuekit :validate', 'issuekit :validate --project tom_d4rt'],
 );
@@ -651,7 +669,7 @@ const syncCommand = CommandDefinition(
   name: 'sync',
   description: 'Sync issue states with test results — detect fixes/regressions',
   options: syncOptions,
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: [
     'issuekit :sync --dry-run',
@@ -664,7 +682,7 @@ const aggregateCommand = CommandDefinition(
   name: 'aggregate',
   description: 'Aggregate testkit baselines into tom_tests consolidated view',
   options: aggregateOptions,
-  worksWithNatures: {DartProjectFolder},
+  worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: [
     'issuekit :aggregate',

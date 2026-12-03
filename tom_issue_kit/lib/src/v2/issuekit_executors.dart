@@ -439,7 +439,7 @@ class TestingExecutor extends CommandExecutor {
         name: context.name,
         error:
             'Only stub(s) found for #$issueNumber: $stubIds '
-            '— create a full dart test with project-specific ID',
+            '— create a full test with project-specific ID',
       );
     }
 
@@ -512,7 +512,7 @@ class VerifyExecutor extends CommandExecutor {
     var allPass = true;
 
     for (final match in matches) {
-      final status = statuses[match.testId];
+      final status = baselineStatus(match, statuses);
       if (status == null) {
         results.add('${match.testId}: NOT RUN');
         allPass = false;
@@ -878,7 +878,7 @@ class ShowExecutor extends CommandExecutor {
     final lines = matches
         .map((m) {
           final file = m.filePath.replaceFirst('${context.path}/', '');
-          final status = statuses[m.testId] ?? 'NOT RUN';
+          final status = baselineStatus(m, statuses) ?? 'NOT RUN';
           return '${m.testId.padRight(16)} ${status.padRight(8)} $file:${m.line}';
         })
         .join('\n');
@@ -1128,6 +1128,20 @@ class SummaryExecutor extends CommandExecutor {
 // Test Management Executors
 // =============================================================================
 
+/// [content] with the test ID [from] replaced by [to] on [lines] (1-based),
+/// where it stands as a whole ID: `D4-PAR-1` is not part of `D4-PAR-15`.
+String rewriteTestId(String content, List<int> lines, String from, String to) {
+  final whole = RegExp(
+    '(?<![A-Za-z0-9_-])${RegExp.escape(from)}(?![A-Za-z0-9_-])',
+  );
+  final split = content.split('\n');
+  for (final line in lines) {
+    if (line < 1 || line > split.length) continue;
+    split[line - 1] = split[line - 1].replaceAll(whole, to);
+  }
+  return split.join('\n');
+}
+
 /// Executor for :promote command.
 ///
 /// Promotes a regular test to an issue-linked test by inserting the issue
@@ -1148,7 +1162,11 @@ class PromoteExecutor extends CommandExecutor {
       );
     }
     final testId = args.positionalArgs.first;
-    final issueNumber = args.optionsFor('promote')['issue'] as int?;
+    // The command line gives the option as text.
+    final issueOption = args.optionsFor('promote')['issue'];
+    final issueNumber = issueOption is int
+        ? issueOption
+        : int.tryParse('${issueOption ?? ''}');
     if (issueNumber == null) {
       return ItemResult.failure(
         path: context.path,
@@ -1183,11 +1201,12 @@ class PromoteExecutor extends CommandExecutor {
       );
     }
 
-    // Apply the rename in the source file
+    // Apply the rename on the lines that spell the ID (the test's name, or
+    // its marker comment and the declaration below it), in any language.
     final file = File(m.filePath);
-    final content = file.readAsStringSync();
-    final updated = content.replaceAll(testId, newId);
-    file.writeAsStringSync(updated);
+    file.writeAsStringSync(
+      rewriteTestId(file.readAsStringSync(), m.lines, testId, newId),
+    );
 
     return ItemResult.success(
       path: context.path,
@@ -1356,9 +1375,10 @@ class ValidateExecutor extends CommandExecutor {
       // Check if this line contains the test definition
       if (!line.contains(match.testId)) return null;
 
-      // Comment out the line with a note about why
+      // Comment out the line with a note about why, in the test's language.
       lines[lineIndex] =
-          '// REMOVED by :validate --fix (promoted version exists): $line';
+          '${match.commentPrefix} REMOVED by :validate --fix '
+          '(promoted version exists): $line';
 
       final newContent = lines.join('\n');
       file.writeAsStringSync(newContent);
@@ -1513,7 +1533,7 @@ class SyncExecutor extends CommandExecutor {
       final fullTests = entry.value.where((t) => !t.isStub).toList();
 
       for (final test in fullTests) {
-        final status = statuses[test.testId];
+        final status = baselineStatus(test, statuses);
         if (status == null) {
           notRun.add(test.testId);
           issueAllPass = false;
@@ -1543,7 +1563,7 @@ class SyncExecutor extends CommandExecutor {
         final issueNum = entry.key;
         final fullTests = entry.value.where((t) => !t.isStub).toList();
         final hasRegression = fullTests.any((t) {
-          final s = statuses[t.testId];
+          final s = baselineStatus(t, statuses);
           if (s == null || !s.contains('/')) return false;
           final parts = s.split('/');
           return parts.length == 2 &&
@@ -1632,7 +1652,7 @@ class AggregateExecutor extends CommandExecutor {
     final fixes = <String>[];
 
     for (final t in allTests) {
-      final status = statuses[t.testId] ?? 'NOT RUN';
+      final status = baselineStatus(t, statuses) ?? 'NOT RUN';
       lines.add(
         '${t.projectId},${t.testId},${t.description},#${t.issueNumber},$status',
       );
