@@ -298,6 +298,8 @@ The eight commands that scan the workspace (`:scan`, `:testing`, `:verify`, `:sh
 
 API-based commands (`:new`, `:edit`, `:list`, `:search`, `:close`, `:reopen`, `:resolve`) operate via GitHub API and don't need traversal; `:show` without traversal shows the issue itself.
 
+`:scan`, `:promote` and `:aggregate` touch only the workspace, as `:run-tests` without `--github` does: they run without a GitHub token and without the `issuekit: issue_tracking:` section. Every other command needs both.
+
 [TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands)
 
 ---

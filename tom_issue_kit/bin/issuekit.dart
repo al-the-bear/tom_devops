@@ -25,6 +25,10 @@ void main(List<String> args) async {
   await runWithConsoleMarkdown(() => _runCli(normalizedArgs));
 }
 
+/// The commands that touch neither tracker: `:scan` and `:promote` read and
+/// rewrite test sources, `:aggregate` reads baselines and writes a CSV.
+const _workspaceOnlyCommands = {'scan', 'promote', 'aggregate'};
+
 /// Run the issuekit CLI flow through the v2 [ToolRunner].
 Future<void> _runCli(List<String> normalizedArgs) async {
   final preParser = CliArgParser(toolDefinition: issuekitTool);
@@ -62,12 +66,17 @@ Future<void> _runCli(List<String> normalizedArgs) async {
   );
   final config = await IssueKitConfig.load(workspaceRoot);
 
-  // `:run-tests` alone, without --github, runs testkit locally: it needs
+  // Commands that only read and write the workspace (the test sources and
+  // baselines; `:run-tests` without --github runs testkit locally) need
   // neither a GitHub token nor the issue tracking configuration.
   final localRunTests =
-      preArgs.commands.length == 1 &&
-      preArgs.commands.single == 'run-tests' &&
-      preArgs.optionsFor('run-tests')['github'] != true;
+      preArgs.commands.isNotEmpty &&
+      preArgs.commands.every(
+        (c) =>
+            _workspaceOnlyCommands.contains(c) ||
+            (c == 'run-tests' &&
+                preArgs.optionsFor('run-tests')['github'] != true),
+      );
 
   // Resolve GitHub token
   final token = config.token ?? (localRunTests ? '' : null);

@@ -11,7 +11,7 @@ coverage and stable regression checks. It mirrors the coverage documents for
 > test files whose bodies contain their own `test('<ID>: …')` declarations
 > (e.g. `TA-*`, `VA-*`, `PR-*`). Those are scanner input data, **not** registered
 > issuekit tests, so the per-test-ID tables below list only the real `IK-*`
-> tests (377 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
+> tests (379 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
 > embed their own `<P>-7-LNK-1`-style tests as scanner input in the same way.
 
 ## Status Legend
@@ -27,7 +27,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**377 passing**) is the count reported by
+The authoritative total below (**379 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `IK-<AREA>-<n>` convention (e.g. `IK-EXE-ANZ-1`), which is the stable
 handle for regression tracking.
@@ -46,12 +46,12 @@ handle for regression tracking.
 | 6 | [v2 command executors](#6-v2-command-executors) | 112 | 112✅ | `v2/executor_test.dart` | `IK-EXE-*` |
 | 7 | [v2 CLI tool wiring](#7-v2-cli-tool-wiring) | 12 | 12✅ | `v2/issuekit_tool_test.dart` | `IK-CLI` |
 | 8 | [v2 traversal executors](#8-v2-traversal-executors) | 73 | 73✅ | `v2/traversal_executor_test.dart` | `IK-EXE-*` |
-| 9 | [:run-tests CLI](#9-run-tests-cli) | 2 | 2✅ | `v2/run_tests_cli_test.dart` | `IK-RTCLI` |
+| 9 | [:run-tests CLI](#9-run-tests-cli) | 4 | 4✅ | `v2/run_tests_cli_test.dart` | `IK-RTCLI` |
 | 10 | [Frozen lock guard](#10-frozen-lock-guard) | 4 | 4✅ | `frozen_lock_guard_test.dart` | `FL` |
 | 11 | [Option position](#11-option-position) | 4 | 4✅ | `v2/option_position_test.dart` | `F-SCF13` |
 | 12 | [Result printing](#12-result-printing) | 5 | 5✅ | `v2/result_printing_test.dart` | `IK-OUT` |
 | 13 | [Language fixtures](#13-language-fixtures) | 36 | 36✅ | `integration/language_fixtures_test.dart` | `IK-LANG` |
-| — | **Total** | **377** | **377✅** | | |
+| — | **Total** | **379** | **379✅** | | |
 
 ---
 
@@ -499,6 +499,8 @@ Traversal-mode executors that operate across scanned projects: aggregation
 |----|-------------|--------|-----|
 | IK-RTCLI-1 | a local `:run-tests` needs no token and no `issuekit:` section | ✅ | `dart test --name 'IK-RTCLI-1'` |
 | IK-RTCLI-2 | `:run-tests --github` still needs the token | ✅ | `dart test --name 'IK-RTCLI-2'` |
+| IK-RTCLI-3 | `:scan` and `:promote` need no token and no `issuekit:` section | ✅ | `dart test --name 'IK-RTCLI-3'` |
+| IK-RTCLI-4 | a command that reaches a tracker still needs the token, also beside a workspace-only one | ✅ | `dart test --name 'IK-RTCLI-4'` |
 
 ---
 

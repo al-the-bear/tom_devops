@@ -1,3 +1,11 @@
+## 1.6.1
+
+### Changed — the workspace-only commands need no GitHub token
+
+`:scan`, `:promote` and `:aggregate` read and write only the workspace; like
+`:run-tests` without `--github`, they now run without a GitHub token and
+without the `issuekit: issue_tracking:` section.
+
 ## 1.6.0
 
 ### Added — issuekit links tests in every language testkit runs

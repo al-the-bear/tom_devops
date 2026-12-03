@@ -94,9 +94,11 @@ project_id: D4
 ```
 
 The GitHub token is resolved (via `tom_github_api`) from `github_auth`, the
-`GITHUB_TOKEN` environment variable, or `~/.tom/github_token`. Help and version
-run without a token; every other command requires one and a valid
-`issue_tracking` block.
+`GITHUB_TOKEN` environment variable, or `~/.tom/github_token`. Help and
+version run without a token, and so do the commands that touch only the
+workspace: `:scan`, `:promote`, `:aggregate` and `:run-tests` without
+`--github`. Every other command requires one and a valid `issue_tracking`
+block.
 
 ---
 
@@ -129,7 +131,7 @@ errors and skips are reported consistently across the kits.
 | Location | What it shows |
 | -------- | ------------- |
 | [`bin/issuekit.dart`](bin/issuekit.dart) | The CLI entry point — config load, token/issue-tracking validation, v2 `ToolRunner` wiring. |
-| [`test/`](test/) | 377 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client, and a fixture project per language (`test/integration/language_fixtures_test.dart`). |
+| [`test/`](test/) | 379 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client, and a fixture project per language (`test/integration/language_fixtures_test.dart`). |
 | `../tom_devops_samples/tom_issue_kit_sample/` | A worked issue-lifecycle walkthrough — see the [samples learning path](../README.md). *(forward reference — added later in this quest.)* |
 
 ---
@@ -358,7 +360,7 @@ GitHub trackers through `tom_github_api`.
 - **Binary:** `issuekit`.
 - **Commands:** 24 (`:new … :run-tests`) across issue management, discovery,
   test management and workflow integration.
-- **Tests:** 377.
+- **Tests:** 379.
 
 ---
 
