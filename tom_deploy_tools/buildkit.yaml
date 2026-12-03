@@ -2,7 +2,7 @@
 # buildkit configuration of tom_deploy_tools
 
 project_id: DK
-name: deploykit
+natures: [tom-framework]
 description: >-
   Deployment CLI tools
 license: BSD-3-Clause

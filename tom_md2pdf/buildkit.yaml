@@ -2,7 +2,7 @@
 # Tom Md2Pdf configuration
 
 project_id: MD2PDF
-name: md2pdf
+natures: [tom-framework]
 description: >-
   Markdown to PDF converter in pure Dart (htmltopdfwidgets); renders the
   combined API reference of `buildkit :apireference`.

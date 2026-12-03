@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../../../../../../../.tom/json-schema/buildkit/buildkit.schema.json
 # buildkit configuration of tom_deploy
 
-project_id: DP
-name: deploy
+project_id: DEPLOY
+natures: [tom-framework]
 description: >-
   Deployment tool library
 license: BSD-3-Clause

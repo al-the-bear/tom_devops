@@ -2,7 +2,7 @@
 # Tom Build Configuration for tom_issue_kit
 
 project_id: IK
-name: issuekit
+natures: [tom-framework]
 description: >-
   Issue tracking tool.
 license: BSD-3-Clause

@@ -2,7 +2,7 @@
 # Tom Test Kit configuration
 
 project_id: TK
-name: testkit
+natures: [tom-framework]
 description: >-
   Test result tracking for Dart, Flutter, Go, Rust, Python, Java, JavaScript,
   TypeScript, C and C++ projects.
