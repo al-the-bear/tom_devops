@@ -37,7 +37,7 @@ handle for regression tracking.
 ## Overview
 
 | # | Feature Area | Tests | Status | Test File | ID Prefix |
-|---|-------------|-------|--------|-----------|-----------|
+| --- | --- | --- | --- | --- | --- |
 | 1 | [Configuration](#1-configuration) | 24 | 24✅ | `config/issuekit_config_test.dart` | `IK-CFG` |
 | 2 | [Executor integration](#2-executor-integration) | 17 | 17✅ | `integration/executor_integration_test.dart` | `IK-INT` |
 | 3 | [Issue service](#3-issue-service) | 44 | 44✅ | `services/issue_service_test.dart` | `IK-ANZ`/`IK-ASN`/… |
@@ -52,7 +52,7 @@ handle for regression tracking.
 | 12 | [Result printing](#12-result-printing) | 5 | 5✅ | `v2/result_printing_test.dart` | `IK-OUT` |
 | 13 | [Language fixtures](#13-language-fixtures) | 36 | 36✅ | `integration/language_fixtures_test.dart` | `IK-LANG` |
 | 14 | [:sync, :aggregate, :snapshot](#14-sync-aggregate-snapshot) | 13 | 13✅ | `v2/sync_aggregate_test.dart` | `IK-SYN`, `IK-AGG`, `IK-SNP` |
-| — | **Total** | **377** | **377✅** | | |
+| — | **Total** | **377** | **377✅** | — | — |
 
 ---
 
@@ -66,7 +66,7 @@ sourcing, defaults, and validation of required fields.
 **How to test:** `dart test test/config/issuekit_config_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-CFG-1 | Parse valid config | ✅ | `dart test --name 'IK-CFG-1'` |
 | IK-CFG-2 | Parse config with defaults | ✅ | `dart test --name 'IK-CFG-2'` |
 | IK-CFG-3 | Return null for missing required fields | ✅ | `dart test --name 'IK-CFG-3'` |
@@ -104,7 +104,7 @@ End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 **How to test:** `dart test test/integration/executor_integration_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-INT-SCN-1 | scans real test files for issue-linked tests | ✅ | `dart test --name 'IK-INT-SCN-1'` |
 | IK-INT-SCN-2 | filters by issue number | ✅ | `dart test --name 'IK-INT-SCN-2'` |
 | IK-INT-SCN-3 | handles tests across multiple files | ✅ | `dart test --name 'IK-INT-SCN-3'` |
@@ -134,7 +134,7 @@ export, import, and test-link operations against the GitHub issue tracker.
 **How to test:** `dart test test/services/issue_service_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-NEW-1 | creates issue with title only | ✅ | `dart test --name 'IK-NEW-1'` |
 | IK-NEW-2 | creates issue with severity | ✅ | `dart test --name 'IK-NEW-2'` |
 | IK-NEW-3 | creates issue with context and expected | ✅ | `dart test --name 'IK-NEW-3'` |
@@ -193,7 +193,7 @@ parses it (`-PB`) and finds a test's status in it by ID or runner name
 **How to test:** `dart test test/services/test_scanner_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-SCN-1 | finds issue-linked test IDs in test files | ✅ | `dart test --name 'IK-SCN-1'` |
 | IK-SCN-2 | finds regular (non-issue-linked) test IDs | ✅ | `dart test --name 'IK-SCN-2'` |
 | IK-SCN-3 | returns empty when no test directory exists | ✅ | `dart test --name 'IK-SCN-3'` |
@@ -229,7 +229,7 @@ per-format rendering. See the cross-tool
 **How to test:** `dart test test/util/output_formatter_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-FMT-1 | Parse format without filename | ✅ | `dart test --name 'IK-FMT-1'` |
 | IK-FMT-2 | Parse format with filename | ✅ | `dart test --name 'IK-FMT-2'` |
 | IK-FMT-3 | Parse all format types | ✅ | `dart test --name 'IK-FMT-3'` |
@@ -267,7 +267,7 @@ wiring, argument handling, and `ItemResult` outcomes.
 **How to test:** `dart test test/v2/executor_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-EXE-NEW-1 | creates issue with title only | ✅ | `dart test --name 'IK-EXE-NEW-1'` |
 | IK-EXE-NEW-2 | creates issue with all options | ✅ | `dart test --name 'IK-EXE-NEW-2'` |
 | IK-EXE-NEW-3 | fails when title is missing | ✅ | `dart test --name 'IK-EXE-NEW-3'` |
@@ -393,7 +393,7 @@ cases (`IK-CLI-NEG`).
 **How to test:** `dart test test/v2/issuekit_tool_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-CLI-1 | Tool has correct name and version | ✅ | `dart test --name 'IK-CLI-1'` |
 | IK-CLI-2 | Tool has all required commands | ✅ | `dart test --name 'IK-CLI-2'` |
 | IK-CLI-3 | All commands have descriptions | ✅ | `dart test --name 'IK-CLI-3'` |
@@ -420,7 +420,7 @@ test-linkage (`IK-EXE-TST`), verification (`IK-EXE-VRF`) and validation
 **How to test:** `dart test test/v2/traversal_executor_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-EXE-SCN-1 | finds issue-linked tests in project | ✅ | `dart test --name 'IK-EXE-SCN-1'` |
 | IK-EXE-SCN-2 | filters by issue number | ✅ | `dart test --name 'IK-EXE-SCN-2'` |
 | IK-EXE-SCN-3 | returns empty when no issue-linked tests | ✅ | `dart test --name 'IK-EXE-SCN-3'` |
@@ -483,7 +483,7 @@ test-linkage (`IK-EXE-TST`), verification (`IK-EXE-VRF`) and validation
 **Test file:** `test/v2/run_tests_cli_test.dart` (runs `bin/issuekit.dart` in a temporary workspace without a GitHub token)
 
 | ID | Description | Status | Run |
-|----|-------------|--------|-----|
+| --- | --- | --- | --- |
 | IK-RTCLI-1 | a local `:run-tests` needs no token and no `issuekit:` section | ✅ | `dart test --name 'IK-RTCLI-1'` |
 | IK-RTCLI-2 | `:run-tests --github` still needs the token | ✅ | `dart test --name 'IK-RTCLI-2'` |
 | IK-RTCLI-3 | `:scan` and `:promote` need no token and no `issuekit:` section | ✅ | `dart test --name 'IK-RTCLI-3'` |
@@ -500,7 +500,7 @@ path resolution, no lock behind a version already in the pub cache, every
 exception and held-back range still needed.
 
 | ID | Test | Status | Command |
-|----|------|--------|---------|
+| --- | --- | --- | --- |
 | FL-1 | no undeclared path resolution | ✅ | `dart test --name 'FL-1'` |
 | FL-2 | no lock is behind a version already in the pub cache | ✅ | `dart test --name 'FL-2'` |
 | FL-3 | every exception is still load-bearing | ✅ | `dart test --name 'FL-3'` |
@@ -529,7 +529,7 @@ command visits.
 **How to test:** `dart test test/integration/language_fixtures_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-LANG-DART-1 | Dart: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-DART-1'` |
 | IK-LANG-DART-2 | Dart: `:verify` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-DART-2'` |
 | IK-LANG-DART-3 | Dart: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-DART-3'` |
@@ -578,7 +578,7 @@ each command run through issuekit's ToolRunner traversal.
 **How to test:** `dart test test/v2/sync_aggregate_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | IK-SYN-1 | the Sync Report suggests only the changes the tests call for | ✅ | `dart test --name 'IK-SYN-1'` |
 | IK-SYN-2 | an issue in TESTING whose reproduction test still fails is left alone, also with --auto | ✅ | `dart test --name 'IK-SYN-2'` |
 | IK-SYN-3 | --auto applies the changes: a regression is reopened, the others take their new state | ✅ | `dart test --name 'IK-SYN-3'` |

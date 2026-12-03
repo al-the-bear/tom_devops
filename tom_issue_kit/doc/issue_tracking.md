@@ -35,7 +35,7 @@ This document defines the issue tracking process supported by Tom Issue Kit's `i
 The tool operates across three GitHub repositories and any number of project repositories:
 
 | Repository | Visibility | Purpose |
-|------------|-----------|---------|
+| --- | --- | --- |
 | **`tom_issues`** | Public | External issue (@issues) intake — reporters file issues here |
 | **`tom_tests`** | Private | Test entries (@tests) as GitHub Issues — project/module metadata, consolidated baselines, regression tracking, snapshots |
 | **Project repos** | Public or private | Contain the actual code and tests (@code) |
@@ -43,7 +43,7 @@ The tool operates across three GitHub repositories and any number of project rep
 Tom Issue Kit fills the space that neither `testkit` nor `buildkit` covers:
 
 | Tool | Scope |
-|------|-------|
+| --- | --- |
 | **testkit** | Runs tests (@code), tracks test results over time, detects regressions |
 | **buildkit** | Builds, analyzes, and manages projects |
 | **issuekit** | Records discovered problems (@issues), tracks them as test entries (@tests), orchestrates their lifecycle across GitHub repos, and synchronizes states with test results (@code) |
@@ -57,7 +57,7 @@ Tom Issue Kit fills the space that neither `testkit` nor `buildkit` covers:
 This document uses precise terminology to distinguish three different concepts that all relate to "issues" and "tests." Every occurrence is annotated with **@issues**, **@tests**, or **@code** to avoid ambiguity.
 
 | Term | Annotation | Definition |
-|------|-----------|------------|
+| --- | --- | --- |
 | **Issue** | @issues | An entry in the GitHub Issue tracker of `tom_issues`. Represents a discovered problem — filed by a reporter or Copilot. |
 | **Test** (GitHub) | @tests | An entry in the GitHub Issue tracker of `tom_tests`. Represents the test tracking side of a problem — may or may not yet have a corresponding test in code. Contains project/module metadata via labels. |
 | **Test** (code) | @code | An actual test in a project's source code, in any language testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)), that exercises the behavior described by an issue (@issues). |
@@ -85,7 +85,7 @@ graph TB
 ### Source of Truth Rules
 
 | Information | Source of Truth | NOT stored in |
-|-------------|----------------|---------------|
+| --- | --- | --- |
 | Problem description, severity, symptoms | @issues (`tom_issues`) | @tests, @code |
 | Project assignment, module | @tests (`tom_tests`) labels | @issues |
 | Test implementation | @code (the projects' test sources) | @issues, @tests |
@@ -267,7 +267,7 @@ Issue-to-test linking works through ID conventions, not explicit registration. W
 Each piece of information has exactly one authoritative location:
 
 | Information | Source of Truth |
-|-------------|----------------|
+| --- | --- |
 | Problem description, severity, symptoms | @issues (`tom_issues`) |
 | Project assignment, module | @tests (`tom_tests`) labels |
 | Test implementation | @code (the projects' test sources) |
@@ -298,7 +298,7 @@ The ID scheme creates a globally unique, scannable connection between issues, pr
 Each project in the workspace has a short unique prefix, defined as `project_id` in the project's `buildkit.yaml`. Project IDs should be **as short as possible** while remaining unique and easy to remember:
 
 | Project | Project ID |
-|---------|-----------|
+| --- | --- |
 | `tom_d4rt` | `D4` |
 | `tom_d4rt_generator` | `D4G` |
 | `tom_d4rt_dcli` | `D4D` |
@@ -367,7 +367,7 @@ Tests linked to a `tom_issues` issue embed the issue number between the Project 
 ```
 
 | Component | Description |
-|-----------|-------------|
+| --- | --- |
 | `<PROJECT_ID>` | Project prefix (e.g., `D4`, `BK`) |
 | `<issue-number>` | The GitHub issue number from `tom_issues` |
 | `<project-specific-ids>` | Project-defined test identifier — must be unique within the project |
@@ -428,7 +428,7 @@ issuekit links tests in every language testkit runs: **Dart, Flutter, Go, Rust, 
 - **In a marker comment on the line above the test's declaration**, where the test's name is an identifier: `// test-id: D4-42-PAR-7` (`# test-id: ...` in Python). Annotations, attributes, decorators and comments may stand between the marker and the declaration. testkit lists such a test under the name its runner reports; issuekit takes that name from the declaration below the marker.
 
 | Language | Files scanned | ID in the name | Marker above |
-|----------|---------------|----------------|--------------|
+| --- | --- | --- | --- |
 | Dart, Flutter | `*_test.dart` | `test('D4-42-PAR-7: ...')`, `group(...)`, `testWidgets(...)` | — |
 | Go | `*_test.go` | — (`t.Run` names lose their spaces) | `func TestParse(t *testing.T)` |
 | Rust | `*.rs` | — | `#[test] fn parses_empty()` |
@@ -502,7 +502,7 @@ stateDiagram-v2
 ### States
 
 | State | Meaning | Entry Condition | Exit Criteria |
-|-------|---------|-----------------|---------------|
+| --- | --- | --- | --- |
 | **NEW** | Issue discovered and recorded in `tom_issues` | Issue filed (by reporter or Copilot) | Symptom and context provided |
 | **ANALYZED** | Root cause identified or narrowed down | Root cause determined | Affected project identified |
 | **ASSIGNED** | Ownership clear — belongs to a specific project. Stub test ID (`D4-42`) generated. | Project identified | Developer can act on it |
@@ -519,7 +519,7 @@ stateDiagram-v2
 ### Additional States
 
 | State | Meaning |
-|-------|---------|
+| --- | --- |
 | **BLOCKED** | Cannot proceed — waiting on external factor (dependency, information, decision) |
 | **DUPLICATE** | Same root cause as another issue — linked to original |
 | **WONTFIX** | Intentional behavior or out of scope — documented and closed |
@@ -750,7 +750,7 @@ This renames the test ID from `D4-PAR-15` to `D4-42-PAR-15` in the source file, 
 A database approach (stored link records) has synchronization problems:
 
 | Problem | Database approach | Convention approach |
-|---------|-------------------|---------------------|
+| --- | --- | --- |
 | Test renamed/moved | Database out of date | Scan finds it wherever it is |
 | Test deleted | Stale reference | Scan finds nothing — clear signal |
 | New test added | Must run re-registration | Scan discovers it automatically |
@@ -987,7 +987,7 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 #### Issue Management
 
 | Command | Description |
-|---------|-------------|
+| --- | --- |
 | `:new` | Create a new issue in `tom_issues` via GitHub API |
 | `:edit` | Edit an existing issue's fields |
 | `:analyze` | Record analysis results (root cause, affected project) |
@@ -1001,7 +1001,7 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 ### Discovery and Querying
 
 | Command | Description |
-|---------|-------------|
+| --- | --- |
 | `:list` | List issues with filtering and sorting |
 | `:show` | Show full details of one issue |
 | `:search` | Full-text search across all issues |
@@ -1011,14 +1011,14 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 ### Test Management
 
 | Command | Description |
-|---------|-------------|
+| --- | --- |
 | `:promote` | Promote a regular test to issue-linked (insert issue number) |
 | `:validate` | Check test ID uniqueness across the workspace |
 
 ### Workflow Integration
 
 | Command | Description |
-|---------|-------------|
+| --- | --- |
 | `:sync` | Sync issue states with test results — detect fixes and regressions |
 | `:aggregate` | Aggregate testkit baselines into `tom_tests` consolidated view |
 | `:link` | Explicitly link a test to an issue (override for non-standard IDs) |
@@ -1061,7 +1061,7 @@ graph TB
 ### How Scanning Connects the Dots
 
 | Question | Answer from scanning |
-|----------|---------------------|
+| --- | --- |
 | "What tests exist for issue #42?" | Scan the projects' test sources for `<PROJECT_ID>-42-` in test names and marker comments |
 | "Do those tests pass?" | Check testkit baselines in the corresponding projects |
 | "Which project has tests for this issue?" | The Project ID prefix (e.g., `D4-`) |
@@ -1392,7 +1392,7 @@ Labels are split between the two issue trackers to maintain the one-source-of-tr
 **tom_issues labels (@issues)** — created by `:init --repo tom_issues`:
 
 | Label | Color | Purpose |
-|-------|-------|---------|
+| --- | --- | --- |
 | `new` | blue | Issue just filed |
 | `analyzed` | purple | Root cause identified |
 | `assigned` | yellow | Assigned to a project |
@@ -1413,7 +1413,7 @@ Labels are split between the two issue trackers to maintain the one-source-of-tr
 **tom_tests labels (@tests)** — created by `:init --repo tom_tests`:
 
 | Label | Color | Purpose |
-|-------|-------|---------|
+| --- | --- | --- |
 | `project:<ID>` | varies | Project assignment (e.g., `project:D4`) |
 | `module:<name>` | varies | Module assignment (e.g., `module:parser`) |
 | `stub` | yellow | Test entry created, no test yet |
@@ -1430,7 +1430,7 @@ To find which project owns issue #42, query `tom_tests` for issues with `D4-42` 
 issuekit uses the same navigation system as testkit and buildkit for workspace scanning:
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-R, --root[=<path>]` | Workspace mode: detect or specify workspace root |
 | `-s, --scan=<path>` | Scan a specific directory for projects |
 | `-r, --recursive` | Also scan inside projects for nested projects (e.g. `test/` fixtures); folders without a `pubspec.yaml` are always scanned |

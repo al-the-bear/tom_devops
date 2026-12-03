@@ -18,30 +18,30 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [Convention-Based Test Linking](#convention-based-test-linking)
    - [Project Traversal Options](#project-traversal-options)
 2. [Commands](#commands)
-   - [:aggregate](#aggregate)
-   - [:analyze](#analyze)
-   - [:assign](#assign)
-   - [:close](#close)
-   - [:edit](#edit)
-   - [:export](#export)
-   - [:import](#import)
-   - [:init](#init)
-   - [:link](#link)
-   - [:list](#list)
-   - [:new](#new)
-   - [:promote](#promote)
-   - [:reopen](#reopen)
-   - [:resolve](#resolve)
-   - [:run-tests](#run-tests)
-   - [:scan](#scan)
-   - [:search](#search)
-   - [:show](#show)
-   - [:snapshot](#snapshot)
-   - [:summary](#summary)
-   - [:sync](#sync)
-   - [:testing](#testing)
-   - [:validate](#validate)
-   - [:verify](#verify)
+   - [`:aggregate`](#aggregate)
+   - [`:analyze`](#analyze)
+   - [`:assign`](#assign)
+   - [`:close`](#close)
+   - [`:edit`](#edit)
+   - [`:export`](#export)
+   - [`:import`](#import)
+   - [`:init`](#init)
+   - [`:link`](#link)
+   - [`:list`](#list)
+   - [`:new`](#new)
+   - [`:promote`](#promote)
+   - [`:reopen`](#reopen)
+   - [`:resolve`](#resolve)
+   - [`:run-tests`](#run-tests)
+   - [`:scan`](#scan)
+   - [`:search`](#search)
+   - [`:show`](#show)
+   - [`:snapshot`](#snapshot)
+   - [`:summary`](#summary)
+   - [`:sync`](#sync)
+   - [`:testing`](#testing)
+   - [`:validate`](#validate)
+   - [`:verify`](#verify)
 
 ---
 
@@ -92,7 +92,7 @@ graph TB
 ```
 
 | Repository | Visibility | Purpose |
-|------------|-----------|---------|
+| --- | --- | --- |
 | **`tom_issues`** | Public | External issue intake (@issues) — reporters file issues here |
 | **`tom_tests`** | Private | Test entries (@tests) as GitHub Issues — project/module metadata, consolidated baselines, snapshots |
 | **Project repos** | Public or private | Contain the actual code and tests (@code) |
@@ -100,7 +100,7 @@ graph TB
 ### Key Actors
 
 | Actor | Role |
-|-------|------|
+| --- | --- |
 | **Reporter** | Files an issue (@issues) in `tom_issues` (human or Copilot) |
 | **Triage** | Analyzes root cause, assigns to project, creates test entry @tests (`:analyze`, `:assign`) |
 | **Developer / Copilot** | Creates test (@code), fixes bug, verifies |
@@ -115,7 +115,7 @@ Every entity in the system is identified by a short, scannable ID:
 **Project IDs** — 2 to 8 upper-case letters and digits, starting with a letter (the shared rule of `tom_build_base`), declared as `project_id` in the project's `buildkit.yaml`:
 
 | Project | ID |
-|---------|---|
+| --- | --- |
 | `tom_d4rt` | `D4` |
 | `tom_d4rt_generator` | `D4G` |
 | `tom_d4rt_dcli` | `D4D` |
@@ -152,7 +152,7 @@ graph LR
 ```
 
 | Form | Format | Example | When |
-|------|--------|---------|------|
+| --- | --- | --- | --- |
 | Regular | `<PROJECT_ID>-<project-specific>` | `D4-PAR-15` | Normal development |
 | Issue-linked | `<PROJECT_ID>-<issue>-<project-specific>` | `D4-42-PAR-7` | Linked to an issue @issues |
 | Stub | `<PROJECT_ID>-<issue>` | `D4-42` | Issue assigned, no test @code yet |
@@ -194,7 +194,7 @@ stateDiagram-v2
 ```
 
 | State | issuekit command | What happens |
-|-------|-----------------|--------------|
+| --- | --- | --- |
 | → NEW | `:new` | Issue @issues created in `tom_issues` via API |
 | → ANALYZED | `:analyze` | Root cause recorded, comment added |
 | → ASSIGNED | `:assign` | Project identified, test entry @tests created in `tom_tests` with stub ID, labels updated |
@@ -275,7 +275,7 @@ graph TB
 ```
 
 | What | How |
-|------|-----|
+| --- | --- |
 | Find all tests for issue #42 | Scan the projects' test sources for `<PROJECT_ID>-42-` in test names and `test-id:` marker comments |
 | Find which project owns issue #42 | Query `tom_tests` for test entries with `42` in ID, read `project:` label |
 | Check test status | Read the latest testkit baseline, `testlog/baseline_*.csv` (else `doc/`), by ID or by the name the runner reports |
@@ -287,7 +287,7 @@ graph TB
 The eight commands that scan the workspace (`:scan`, `:testing`, `:verify`, `:show`, `:promote`, `:validate`, `:sync`, `:aggregate`) visit the projects testkit runs tests in — Dart and Flutter, Go, Rust, Python, Java and Kotlin (Maven or Gradle), Scala, JavaScript, TypeScript, C and C++ — and support these options:
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-R, --root[=<path>]` | Workspace mode: detect or specify workspace root |
 | `-s, --scan=<path>` | Scan a specific directory for projects |
 | `-r, --recursive` | Also scan inside projects for nested projects (e.g. `test/` fixtures); folders without a `pubspec.yaml` are always scanned |
@@ -308,14 +308,14 @@ API-based commands (`:new`, `:edit`, `:list`, `:search`, `:close`, `:reopen`, `:
 
 ### :aggregate
 
-#### Options
+#### :aggregate options
 
 ```text
 issuekit :aggregate
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | How the consolidated table is printed: `plain` (default), `csv`, `json`, `md`, or `<format>:<file>` to write it to a file |
 | `-n`, `--dry-run` | Write no file; say what would be written |
 | `-R, --root[=<path>]` | Workspace root |
@@ -332,11 +332,11 @@ issuekit:
   tests_clone: ../tom_tests
 ```
 
-#### Summary
+#### :aggregate summary
 
 Merges the testkit baselines of all projects into the consolidated baseline: one row per issue-linked test (Project, Test ID, Description, Issue) and one column per test run (`MMDD_HHMM`), each cell the run's result (`OK`, `X`, `-` skipped, empty where the project has no run then). It prints the table and the changes between each test's last two results — regressions (`OK → X`), fixes (`X → OK`), new failures (`-- → X`). With `tests_clone` set it writes the table to `<tests_clone>/baselines/consolidated_<MMDD_HHMM>.csv` and the changes to `<tests_clone>/reports/regression_report.md`; it commits nothing. This gives a single-file, cross-project view of every issue-linked test with result history. Run after a test run (`:run-tests`), by hand or in a test workflow.
 
-#### Use Case
+#### :aggregate use case
 
 In a multi-project workspace, each project has its own testkit baselines in `testlog/baseline_*.csv` (`doc/` in older testkit versions). These show test results over time — but only for that one project. When tracking issues that span multiple projects, or when looking at the overall health of the workspace, you need a unified view.
 
@@ -398,7 +398,7 @@ CR,CR-103-ENC-4,TestCipherEmptyInput,#103,X,X
 
 `:sync` reads the projects' baselines itself, not this file. The example test workflow in [issue_tracking.md](issue_tracking.md#a-test-workflow) commits it after the run.
 
-#### Examples
+#### :aggregate examples
 
 ```bash
 # Aggregate all projects in the workspace
@@ -417,30 +417,30 @@ issuekit :aggregate -n
 issuekit :aggregate -l
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#summary) | [Use Case](#use-case) | [Examples](#examples) — [:analyze](#analyze) | [:verify](#verify)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#aggregate-summary) | [Use Case](#aggregate-use-case) | [Examples](#aggregate-examples) — [`:analyze`](#analyze) | [`:verify`](#verify)
 
 ---
 
 ### :analyze
 
-#### Options
+#### :analyze options
 
 ```text
 issuekit :analyze <issue-number> [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--root-cause=<text>` | Explanation of the root cause |
 | `--project=<name>` | Identified target project (also triggers assignment + test entry creation @tests) |
 | `--module=<name>` | Identified target module within the project |
 | `--note=<text>` | Additional analysis notes |
 
-#### Summary
+#### :analyze summary
 
 Records analysis findings for an issue @issues — root cause, affected project, and module. Adds a structured comment to the GitHub Issue in tom_issues. If `--project` is provided, also assigns the issue and creates a test entry @tests (stub) in tom_tests, combining the `:analyze` and `:assign` steps.
 
-#### Use Case
+#### :analyze use case
 
 After an issue @issues is filed (`:new`), someone must investigate it: what's the root cause, and which project owns the fix? This is the triage step.
 
@@ -481,7 +481,7 @@ The analysis comment on the issue @issues includes:
 
 This information helps the developer who later creates the test @code understand what to test and where to look.
 
-#### Examples
+#### :analyze examples
 
 ```bash
 # Analyze with root cause and project (combines analyze + assign)
@@ -500,29 +500,29 @@ issuekit :analyze 103 \
   --project tom_crypto
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :analyze: [Summary](#summary-1) | [Use Case](#use-case-1) | [Examples](#examples-1) — [:aggregate](#aggregate) | [:assign](#assign)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :analyze: [Summary](#analyze-summary) | [Use Case](#analyze-use-case) | [Examples](#analyze-examples) — [`:aggregate`](#aggregate) | [`:assign`](#assign)
 
 ---
 
 ### :assign
 
-#### Options
+#### :assign options
 
 ```text
 issuekit :assign <issue-number> --project=<name> [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--project=<name>` | Target project (required) |
 | `--module=<name>` | Target module within the project |
 | `--assignee=<name>` | Person or entity responsible for the fix |
 
-#### Summary
+#### :assign summary
 
 Assigns an issue @issues to a specific project by creating a test entry @tests (stub) in tom_tests with the appropriate project label. Updates the issue @issues labels to `assigned`. This is the step that establishes ownership — after assignment, the issue belongs to a project and appears in that project's scan results.
 
-#### Use Case
+#### :assign use case
 
 Once the root cause is identified (via `:analyze` or direct knowledge), the issue @issues must be assigned to the project that owns the fix. `:assign` does three things:
 
@@ -559,7 +559,7 @@ The stub test entry `D4-42` is critical: it signals to `:scan --missing-tests` t
 
 If the target project is already known at filing time, `:new --project tom_d4rt` can skip the `:analyze` / `:assign` steps entirely.
 
-#### Examples
+#### :assign examples
 
 ```bash
 # Assign to a project
@@ -572,13 +572,13 @@ issuekit :assign 42 --project tom_d4rt --module parser --assignee alexis
 issuekit :assign 103 --project tom_crypto --module cipher
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :assign: [Summary](#summary-2) | [Use Case](#use-case-2) | [Examples](#examples-2) — [:analyze](#analyze) | [:close](#close)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :assign: [Summary](#assign-summary) | [Use Case](#assign-use-case) | [Examples](#assign-examples) — [`:analyze`](#analyze) | [`:close`](#close)
 
 ---
 
 ### :close
 
-#### Options
+#### :close options
 
 ```text
 issuekit :close <issue-number>
@@ -586,11 +586,11 @@ issuekit :close <issue-number>
 
 No additional options. The issue @issues must be in `RESOLVED` state.
 
-#### Summary
+#### :close summary
 
 Closes a resolved issue @issues via the GitHub API. Adds a resolution summary comment and closes the issue. The linked tests @code remain in the codebase permanently as regression guards.
 
-#### Use Case
+#### :close use case
 
 `:close` is the final step in the issue lifecycle. After the fix has been verified (`:verify`) and the resolution confirmed (`:resolve`), `:close` archives the issue @issues.
 
@@ -612,7 +612,7 @@ The issue @issues is closed via the GitHub API. A summary comment is added listi
 
 Closing an issue does NOT delete anything — the test @code remains, the issue @issues remains accessible in GitHub, and `:sync` continues to monitor it for regressions. If a linked test ever fails again, `:sync` will automatically reopen the issue @issues.
 
-#### Examples
+#### :close examples
 
 ```bash
 # Close a resolved issue
@@ -624,20 +624,20 @@ issuekit :resolve 42 --fix "Added empty check"  # → RESOLVED
 issuekit :close 42     # → CLOSED
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :close: [Summary](#summary-3) | [Use Case](#use-case-3) | [Examples](#examples-3) — [:assign](#assign) | [:edit](#edit)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :close: [Summary](#close-summary) | [Use Case](#close-use-case) | [Examples](#close-examples) — [`:assign`](#assign) | [`:edit`](#edit)
 
 ---
 
 ### :edit
 
-#### Options
+#### :edit options
 
 ```text
 issuekit :edit <issue-number> [field options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--title=<text>` | Update issue title |
 | `--severity=<level>` | Update severity: `critical`, `high`, `normal`, `low` |
 | `--context=<text>` | Update discovery context |
@@ -648,11 +648,11 @@ issuekit :edit <issue-number> [field options]
 | `--module=<name>` | Update module (updates test entry @tests) |
 | `--assignee=<name>` | Update assignee |
 
-#### Summary
+#### :edit summary
 
 Modifies fields on an existing issue @issues via the GitHub API. Any field can be updated independently. If `--project` changes the project assignment, the test entry @tests in tom_tests is updated accordingly with new project labels.
 
-#### Use Case
+#### :edit use case
 
 Issues @issues evolve as understanding improves. Initial reports may have the wrong severity, unclear descriptions, or need reassignment to a different project after deeper analysis.
 
@@ -683,7 +683,7 @@ graph LR
 
 Note: if tests @code already exist with the old project ID (`D4-42-PAR-7`), they must be manually renamed — `:edit` does not rewrite test source files. It only updates the test entry @tests in tom_tests.
 
-#### Examples
+#### :edit examples
 
 ```bash
 # Update severity
@@ -699,20 +699,20 @@ issuekit :edit 42 --project tom_basics --module collections
 issuekit :edit 42 --tags "parser,regression,critical"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :edit: [Summary](#summary-4) | [Use Case](#use-case-4) | [Examples](#examples-4) — [:close](#close) | [:export](#export)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :edit: [Summary](#edit-summary) | [Use Case](#edit-use-case) | [Examples](#edit-examples) — [`:close`](#close) | [`:export`](#export)
 
 ---
 
 ### :export
 
-#### Options
+#### :export options
 
 ```text
 issuekit :export [filters] --output=<spec>
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `csv`, `json`, `md` or `plain`, written to stdout; `<format>:<file>` writes the file (required) |
 | `--state=<state>` | Filter by state |
 | `--severity=<level>` | Filter by severity |
@@ -721,11 +721,11 @@ issuekit :export [filters] --output=<spec>
 | `--all` | Include closed issues |
 | `--repo=<issues\|tests>` | Which tracker to export from (default: `issues`) |
 
-#### Summary
+#### :export summary
 
 Exports entries from `tom_issues` (@issues) or `tom_tests` (@tests) to a file for offline processing, reporting, or migration. Supports CSV, JSON, and Markdown formats. Same filtering options as `:list`. Each entry is one record with the fields `number`, `title`, `state`, `labels`, `assignee`, `created`, `updated` and `url` (labels a list in JSON, `;`-joined in CSV and Markdown). Without a file the export is the command's only output, so it can be piped; with a file the command says how many entries it wrote. With `-n` it fetches the entries and names what it would write, and writes nothing. A missing or unknown `--output` is refused before anything is fetched.
 
-#### Use Case
+#### :export use case
 
 There are scenarios where you need data outside of GitHub:
 
@@ -741,7 +741,7 @@ graph LR
     GH2["tom_tests<br/>(@tests)"] -->|":export --repo tests --output json:tests.json"| JSON2["tests.json"]
 ```
 
-#### Examples
+#### :export examples
 
 ```bash
 # Export all open issues @issues as CSV
@@ -760,29 +760,29 @@ issuekit :export --project tom_d4rt --output=csv:d4rt_issues.csv
 issuekit :export --repo tests --output=json:all_tests.json
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#summary-5) | [Use Case](#use-case-5) | [Examples](#examples-5) — [:edit](#edit) | [:import](#import)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#export-summary) | [Use Case](#export-use-case) | [Examples](#export-examples) — [`:edit`](#edit) | [`:import`](#import)
 
 ---
 
 ### :import
 
-#### Options
+#### :import options
 
 ```text
 issuekit :import <file>
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `<file>` | The entries to import (required): a JSON array of objects with `title`, `body` and `labels`, a `:snapshot` file, or text with one title per line |
 | `--dry-run` | Show what would be created without actually creating |
 | `--repo=<issues\|tests>` | Which tracker to import into (default: `issues`) |
 
-#### Summary
+#### :import summary
 
 Imports entries from a file into `tom_issues` (@issues) or `tom_tests` (@tests). Useful for migration from another system, recovery from backup, or bulk-creating entries from a structured file. Each record becomes a new GitHub Issue in the respective tracker.
 
-#### Use Case
+#### :import use case
 
 When migrating from another issue tracker, recovering from a snapshot, or when a batch of entries has been collected offline (e.g., from a test audit), `:import` creates them all at once.
 
@@ -798,7 +798,7 @@ graph LR
 
 The import file follows the same schema as `:export` output — so a roundtrip is possible: export from one system, edit, re-import.
 
-#### Examples
+#### :import examples
 
 ```bash
 # Import issues @issues from a JSON file
@@ -811,28 +811,28 @@ issuekit :import audit_findings.csv --dry-run
 issuekit :import tests_backup.json --repo tests
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#summary-6) | [Use Case](#use-case-6) | [Examples](#examples-6) — [:export](#export) | [:init](#init)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#import-summary) | [Use Case](#import-use-case) | [Examples](#import-examples) — [`:export`](#export) | [`:init`](#init)
 
 ---
 
 ### :init
 
-#### Options
+#### :init options
 
 ```text
 issuekit :init [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--repo=<issues\|tests\|both>` | Which tracker(s) to initialize (default: `both`) |
 | `--force` | Overwrite existing labels and templates |
 
-#### Summary
+#### :init summary
 
 Initializes GitHub repositories for issue tracking integration. Sets up labels matching issuekit states and severities in tom_issues (@issues), creates project/module labels in tom_tests (@tests), and optionally adds issue templates and gating Actions.
 
-#### Use Case
+#### :init use case
 
 Before issuekit can manage entries in a repository, the repository needs the correct labels. `:init` creates them in one step for both trackers:
 
@@ -880,7 +880,7 @@ graph TB
 **tom_issues label mapping (@issues):**
 
 | Label | Color | Purpose |
-|-------|-------|---------|
+| --- | --- | --- |
 | `new` | blue | Issue just filed |
 | `analyzed` | purple | Root cause identified |
 | `assigned` | yellow | Assigned to a project |
@@ -899,7 +899,7 @@ graph TB
 **tom_tests label mapping (@tests):**
 
 | Label | Color | Purpose |
-|-------|-------|---------|
+| --- | --- | --- |
 | `project:<ID>` | varies | Project ownership (e.g., `project:D4`) |
 | `module:<ID>` | gray | Module within project (e.g., `module:parser`) |
 | `stub` | yellow | Test entry exists but no test @code yet |
@@ -907,7 +907,7 @@ graph TB
 | `all-pass` | green | All linked tests pass |
 | `some-fail` | red | At least one linked test fails |
 
-#### Examples
+#### :init examples
 
 ```bash
 # Initialize both tom_issues and tom_tests with standard labels
@@ -923,29 +923,29 @@ issuekit :init --repo tests
 issuekit :init --force
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#summary-7) | [Use Case](#use-case-7) | [Examples](#examples-7) — [:import](#import) | [:link](#link)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#init-summary) | [Use Case](#init-use-case) | [Examples](#init-examples) — [`:import`](#import) | [`:link`](#link)
 
 ---
 
 ### :link
 
-#### Options
+#### :link options
 
 ```text
 issuekit :link <issue-number> --test-id=<id> [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--test-id=<id>` | The test @code ID to link (required) |
 | `--test-file=<path>` | Path to the test file (optional, for non-standard locations) |
 | `--note=<text>` | Reason for the explicit link |
 
-#### Summary
+#### :link summary
 
 Explicitly links a test @code to an issue @issues as an override for non-standard IDs. Normally, issuekit discovers issue-test links by scanning for the `<PROJECT_ID>-<issue>-` pattern. `:link` handles cases where a test doesn't follow the convention but is still relevant.
 
-#### Use Case
+#### :link use case
 
 Most test linking happens automatically via the ID convention. But there are edge cases:
 
@@ -968,7 +968,7 @@ graph TB
 
 Explicit links are stored as comments on the issue @issues and are also checked by `:verify` and `:sync`.
 
-#### Examples
+#### :link examples
 
 ```bash
 # Link a legacy test
@@ -981,20 +981,20 @@ issuekit :link 103 --test-id "D4-42-PAR-7" \
   --note "This test also exercises the cipher bug path"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :link: [Summary](#summary-8) | [Use Case](#use-case-8) | [Examples](#examples-8) — [:init](#init) | [:list](#list)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :link: [Summary](#link-summary) | [Use Case](#link-use-case) | [Examples](#link-examples) — [`:init`](#init) | [`:list`](#list)
 
 ---
 
 ### :list
 
-#### Options
+#### :list options
 
 ```text
 issuekit :list [filters]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--state=<state>` | Filter by state label (`new`, `analyzed`, `assigned`, `testing`, `verifying`, `resolved`) |
 | `--severity=<level>` | Filter by severity (`critical`, `high`, `normal`, `low`) |
 | `--project=<name>` | Filter by assigned project |
@@ -1005,11 +1005,11 @@ issuekit :list [filters]
 | `--output=<spec>` | Output format: `plain` (default), `csv`, `json`, `md`, or `<format>:<file>` |
 | `--repo=<issues\|tests>` | Which tracker to list from (default: `issues`) |
 
-#### Summary
+#### :list summary
 
 Lists entries from `tom_issues` (@issues) or `tom_tests` (@tests) with filtering and sorting. The primary discovery command for finding issues by state, severity, project, or tags. Used during triage sessions to review new issues and by developers to check their project's workload.
 
-#### Use Case
+#### :list use case
 
 `:list` is the workhorse for issue discovery. Different stakeholders use it differently:
 
@@ -1048,7 +1048,7 @@ Output (plain format): one line per issue with its number, severity, project, st
 Done. No errors.
 ```
 
-#### Examples
+#### :list examples
 
 ```bash
 # All new issues @issues (triage queue)
@@ -1079,20 +1079,20 @@ issuekit :list --repo tests --project tom_d4rt
 issuekit :list --repo tests --tags stub
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#summary-9) | [Use Case](#use-case-9) | [Examples](#examples-9) — [:link](#link) | [:new](#new)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Use Case](#list-use-case) | [Examples](#list-examples) — [`:link`](#link) | [`:new`](#new)
 
 ---
 
 ### :new
 
-#### Options
+#### :new options
 
 ```text
 issuekit :new "<title>" [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--severity=<level>` | Severity: `critical`, `high`, `normal` (default), `low` |
 | `--context=<text>` | Where/how the problem was discovered |
 | `--expected=<text>` | Expected behavior |
@@ -1101,11 +1101,11 @@ issuekit :new "<title>" [options]
 | `--project=<name>` | Pre-assign to a project (skips NEW → goes directly to ASSIGNED, creates test entry @tests) |
 | `--reporter=<name>` | Reporter name (default: configured user, or `copilot` for AI sessions) |
 
-#### Summary
+#### :new summary
 
 Creates a new issue @issues in the `tom_issues` GitHub repository via the API. This is the entry point for all issues — the first step in the pipeline. If `--project` is provided, the issue skips the NEW state and goes directly to ASSIGNED with a test entry @tests (stub) created in tom_tests.
 
-#### Use Case
+#### :new use case
 
 `:new` is used whenever someone (human or Copilot) discovers a problem. The command captures enough context to act on the issue later, even if the filer doesn't have time to investigate now.
 
@@ -1153,7 +1153,7 @@ The issue captures:
 - **Expected behavior**: What should happen instead
 - **Tags**: Categorization for filtering
 
-#### Examples
+#### :new examples
 
 ```bash
 # Minimal — just a title
@@ -1184,29 +1184,29 @@ issuekit :new "Build output missing on Windows" \
   --project tom_build_kit
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :new: [Summary](#summary-10) | [Use Case](#use-case-10) | [Examples](#examples-10) — [:list](#list) | [:promote](#promote)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :new: [Summary](#new-summary) | [Use Case](#new-use-case) | [Examples](#new-examples) — [`:list`](#list) | [`:promote`](#promote)
 
 ---
 
 ### :promote
 
-#### Options
+#### :promote options
 
 ```text
 issuekit :promote <test-id> --issue <issue-number>
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `<test-id>` | Current test @code ID (regular format, e.g., `D4-PAR-15`) (required) |
 | `--issue <number>` | Issue @issues number to link to (required) |
 | `--dry-run` | Show what would change without modifying files |
 
-#### Summary
+#### :promote summary
 
 Promotes a regular test @code to an issue-linked test by inserting the issue number into the ID. The project-specific part stays the same, preserving the test's identity. The source file is modified in-place.
 
-#### Use Case
+#### :promote use case
 
 Sometimes a test that was written for a feature turns out to be relevant to a reported issue @issues. Instead of creating a duplicate test, the existing one can be promoted:
 
@@ -1261,7 +1261,7 @@ func TestNested(t *testing.T) {}  func TestNested(t *testing.T) {}
 
 Since the uniqueness rule says `D4-PAR-15` and `D4-42-PAR-15` refer to the same conceptual test, they should not both exist. Promotion replaces the old ID.
 
-#### Examples
+#### :promote examples
 
 ```bash
 # Promote a test to link to issue #42
@@ -1274,27 +1274,27 @@ issuekit :promote BK-BLD-3 --issue 56 --dry-run
 issuekit :promote CR-ENC-7 --issue 103
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#summary-11) | [Use Case](#use-case-11) | [Examples](#examples-11) — [:new](#new) | [:reopen](#reopen)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#promote-summary) | [Use Case](#promote-use-case) | [Examples](#promote-examples) — [`:new`](#new) | [`:reopen`](#reopen)
 
 ---
 
 ### :reopen
 
-#### Options
+#### :reopen options
 
 ```text
 issuekit :reopen <issue-number> [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--note=<text>` | Reason for reopening |
 
-#### Summary
+#### :reopen summary
 
 Reopens a closed or resolved issue @issues. Used when a regression is detected manually or when the original fix is found to be incomplete. Adds a comment with the reason and resets the state to NEW.
 
-#### Use Case
+#### :reopen use case
 
 There are two paths to reopening:
 
@@ -1318,7 +1318,7 @@ graph TB
 
 After reopening, the issue @issues restarts the lifecycle at NEW. The existing tests @code remain and new ones can be added.
 
-#### Examples
+#### :reopen examples
 
 ```bash
 # Manual reopen with explanation
@@ -1331,28 +1331,28 @@ issuekit :reopen 103 --note "Reporter still sees the issue in production"
 issuekit :reopen 56
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reopen: [Summary](#summary-12) | [Use Case](#use-case-12) | [Examples](#examples-12) — [:promote](#promote) | [:resolve](#resolve)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reopen: [Summary](#reopen-summary) | [Use Case](#reopen-use-case) | [Examples](#reopen-examples) — [`:promote`](#promote) | [`:resolve`](#resolve)
 
 ---
 
 ### :resolve
 
-#### Options
+#### :resolve options
 
 ```text
 issuekit :resolve <issue-number> [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--fix=<text>` | Short description of the fix applied |
 | `--note=<text>` | Additional notes |
 
-#### Summary
+#### :resolve summary
 
 Confirms that the fix addresses the original issue @issues. Requires the issue to be in `VERIFYING` state (all tests @code pass). This is the human confirmation step — the reporter or reviewer confirms the original symptom is gone.
 
-#### Use Case
+#### :resolve use case
 
 `:verify` checks that tests pass (machine verification). `:resolve` is the **human confirmation** that the original problem is actually solved.
 
@@ -1387,7 +1387,7 @@ test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL
 test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00]', ...);
 ```
 
-#### Examples
+#### :resolve examples
 
 ```bash
 # Resolve with fix description
@@ -1401,30 +1401,30 @@ issuekit :resolve 103 --fix "Guard clause for empty input" \
 issuekit :resolve 56
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :resolve: [Summary](#summary-13) | [Use Case](#use-case-13) | [Examples](#examples-13) — [:reopen](#reopen) | [:run-tests](#run-tests)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :resolve: [Summary](#resolve-summary) | [Use Case](#resolve-use-case) | [Examples](#resolve-examples) — [`:reopen`](#reopen) | [`:run-tests`](#run-tests)
 
 ---
 
 ### :run-tests
 
-#### Options
+#### :run-tests options
 
 ```text
 issuekit :run-tests [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--github` | Dispatch the test workflow on the tests repository via GitHub Actions instead of running the tests locally |
 | `--workflow <file>` | With `--github`: the workflow file (default `nightly_tests.yml`) |
 | `--ref <ref>` | With `--github`: the branch or tag the workflow runs on (default `main`) |
 | `--wait` | With `--github`: wait for the run and report its conclusion (polls its status) |
 
-#### Summary
+#### :run-tests summary
 
 Runs the tests. By default locally, as a person starts them: `testkit :test` over the workspace (`testkit -R <workspace-root> :test`), its output in the terminal; this needs no GitHub token. With `--github` it dispatches a test workflow (`workflow_dispatch`) on the tests repository instead. GitHub Actions is off on the fleet's repositories apart from a few exceptions, so before dispatching it checks the repository's Actions permission and refuses with a clear message when Actions is off there. `--workflow`, `--ref` and `--wait` apply to `--github` only.
 
-#### Use Case
+#### :run-tests use case
 
 After a fix, before a release or during a triage session: run the whole workspace's tests with testkit and record them in the baselines (then `:aggregate` and `:sync` read them). On a repository that enables Actions for it (a test repository), `--github` starts the same run there, and `--wait` reports whether it passed.
 
@@ -1438,7 +1438,7 @@ graph TB
     GA -->|"--wait"| WR["Run's conclusion"]
 ```
 
-#### Examples
+#### :run-tests examples
 
 ```bash
 # Run the workspace's tests here
@@ -1451,20 +1451,20 @@ issuekit :run-tests --github --wait
 issuekit :run-tests --github --workflow smoke.yml --ref dev
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :run-tests: [Summary](#summary-14) | [Use Case](#use-case-14) | [Examples](#examples-14) — [:resolve](#resolve) | [:scan](#scan)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :run-tests: [Summary](#run-tests-summary) | [Use Case](#run-tests-use-case) | [Examples](#run-tests-examples) — [`:resolve`](#resolve) | [`:scan`](#scan)
 
 ---
 
 ### :scan
 
-#### Options
+#### :scan options
 
 ```text
 issuekit :scan [<issue-number>] [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `<issue-number>` | Scan for a specific issue's tests @code (optional) |
 | `--state=<state>` | Only scan for issues in a specific state |
 | `--missing-tests` | Show issues that have only stub test entries @tests (no test @code yet) |
@@ -1476,11 +1476,11 @@ issuekit :scan [<issue-number>] [options]
 | `-i, --include=<pattern>` | Include pattern |
 | `-o, --exclude=<pattern>` | Exclude pattern |
 
-#### Summary
+#### :scan summary
 
 Scans the workspace for tests @code linked to issues @issues via the ID convention, and prints per project each linked test's ID, file and line. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` IDs in the test sources of every language testkit runs (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C, C++): at the start of a test's free-text name (`test('D4-42-PAR-7: ...')`), or in a marker comment above a test whose name is an identifier (`// test-id: D4-42-PAR-7` above `func TestParse`, `# test-id: ...` in Python). Which forms each language takes: [Test IDs in Every Language](issue_tracking.md#test-ids-in-every-language). With `--missing-tests` it lists the stubs in the code (`D4-120`: an issue's test not written yet).
 
-#### Use Case
+#### :scan use case
 
 `:scan` is the bridge between the GitHub Issue world and the codebase world. It answers questions that no other tool can:
 
@@ -1553,7 +1553,7 @@ Done. No errors.
 
 This is the signal that drives test creation — Copilot or a developer sees which issues need reproduction tests.
 
-#### Examples
+#### :scan examples
 
 ```bash
 # Scan for all tests @code linked to issue #42
@@ -1578,29 +1578,29 @@ issuekit :scan --state testing
 issuekit :scan --output=csv:scan_results.csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :scan: [Summary](#summary-15) | [Use Case](#use-case-15) | [Examples](#examples-15) — [:run-tests](#run-tests) | [:search](#search)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :scan: [Summary](#scan-summary) | [Use Case](#scan-use-case) | [Examples](#scan-examples) — [`:run-tests`](#run-tests) | [`:search`](#search)
 
 ---
 
 ### :search
 
-#### Options
+#### :search options
 
 ```text
 issuekit :search "<query>" [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `<query>` | Search text (required) |
 | `--output=<spec>` | Output format |
 | `--repo=<issues\|tests>` | Which tracker to search (default: `issues`) |
 
-#### Summary
+#### :search summary
 
 Full-text search across all entries in `tom_issues` (@issues) or `tom_tests` (@tests). Uses the GitHub Issues search API to find entries by content, including titles, descriptions, and comments.
 
-#### Use Case
+#### :search use case
 
 When you need to find issues @issues by keyword — a specific error message, a component name, or a symptom — `:search` queries the GitHub search API. It searches across titles, descriptions, and all comments.
 
@@ -1614,7 +1614,7 @@ graph LR
 
 Unlike `:list` (which filters by structured fields), `:search` is a free-text search — useful when you don't know the exact state, project, or tags but remember a keyword.
 
-#### Examples
+#### :search examples
 
 ```bash
 # Search issues @issues by error message
@@ -1630,13 +1630,13 @@ issuekit :search "empty input"
 issuekit :search "parser" --repo tests
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :search: [Summary](#summary-16) | [Use Case](#use-case-16) | [Examples](#examples-16) — [:scan](#scan) | [:show](#show)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :search: [Summary](#search-summary) | [Use Case](#search-use-case) | [Examples](#search-examples) — [`:scan`](#scan) | [`:show`](#show)
 
 ---
 
 ### :show
 
-#### Options
+#### :show options
 
 ```text
 issuekit :show <issue-number>
@@ -1644,11 +1644,11 @@ issuekit :show <issue-number>
 
 No additional options. Shows all available information for the issue @issues.
 
-#### Summary
+#### :show summary
 
 Shows a single issue @issues with its linked tests @code: per project, each test linked to the issue with its latest testkit baseline status (`NOT RUN` when the baseline has no row of it) and its file and line; then the issue itself from tom_issues — title, state, labels, assignee, dates and description. This is the single-issue deep dive.
 
-#### Use Case
+#### :show use case
 
 `:show` combines two sources: the workspace (the linked tests @code and their status in each project's baseline) and the issue @issues in tom_issues. It's the command to run before starting work on an issue.
 
@@ -1698,7 +1698,7 @@ Done. No errors.
 
 The status is testkit's cell, result before expectation: `OK/OK` passes, `X/OK` fails where it should pass, `OK/X` passes where it was expected to fail (a reproduction test marked `(FAIL)` whose bug is fixed).
 
-#### Examples
+#### :show examples
 
 ```bash
 # Show full details for issue #42
@@ -1708,30 +1708,30 @@ issuekit :show 42
 issuekit :show 103
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :show: [Summary](#summary-17) | [Use Case](#use-case-17) | [Examples](#examples-17) — [:search](#search) | [:snapshot](#snapshot)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :show: [Summary](#show-summary) | [Use Case](#show-use-case) | [Examples](#show-examples) — [`:search`](#search) | [`:snapshot`](#snapshot)
 
 ---
 
 ### :snapshot
 
-#### Options
+#### :snapshot options
 
 ```text
 issuekit :snapshot [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--issues-only` | Only snapshot issues @issues from tom_issues |
 | `--tests-only` | Only snapshot test entries @tests from tom_tests |
 | `--output=<dir>` | Output folder (default: `snapshots/` of the tests clone, `issuekit: tests_clone:`) |
 | `-n`, `--dry-run` | Fetch nothing, write nothing; say where it would write |
 
-#### Summary
+#### :snapshot summary
 
 Exports all issues @issues from tom_issues and all test entries @tests from tom_tests, open and closed, to dated JSON files: `<folder>/issues/snapshot_<YYYYMMDD>.json` and `<folder>/tests/snapshot_<YYYYMMDD>.json`, the folder being `--output` or the tests clone's `snapshots/` (a second snapshot on the same day replaces the first). Without either it prints the counts and writes nothing. It commits nothing: the person or workflow that runs it commits the files to tom_tests for git-based versioning.
 
-#### Use Case
+#### :snapshot use case
 
 The snapshots ensure that all issue tracking data is preserved and versioned. `:snapshot` exports the complete state of both GitHub Issue trackers:
 
@@ -1782,7 +1782,7 @@ sequenceDiagram
 **Recovery scenarios:**
 
 | Scenario | Recovery Command |
-|----------|-----------------|
+| --- | --- |
 | Accidental issue deletion | `issuekit :import snapshots/issues/snapshot_20260210.json` |
 | Test entry corruption | `issuekit :import snapshots/tests/snapshot_20260210.json --repo tests` |
 | Full disaster recovery | Import both snapshots from previous date |
@@ -1825,7 +1825,7 @@ Done. No errors.
 
 `:import` reads a snapshot file: it creates an issue from each entry's title, body and labels (new numbers; comments are not in a snapshot). Each day's snapshot is a complete point-in-time export, enabling recovery to any date.
 
-#### Examples
+#### :snapshot examples
 
 ```bash
 # Full snapshot (both issues and tests)
@@ -1846,29 +1846,27 @@ issuekit :snapshot && \
   git -C ../tom_tests commit -m "Snapshot $(date +%Y-%m-%d)"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#summary-18) | [Use Case](#use-case-18) | [Examples](#examples-18) — [:show](#show) | [:summary](#summary-cmd)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#snapshot-summary) | [Use Case](#snapshot-use-case) | [Examples](#snapshot-examples) — [`:show`](#show) | [`:summary`](#summary)
 
 ---
 
-<a id="summary-cmd"></a>
-
 ### :summary
 
-#### Options
+#### :summary options
 
 ```text
 issuekit :summary [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `plain` (default), `csv`, `json`, `md` |
 
-#### Summary
+#### :summary summary
 
 Displays a dashboard overview of all issues @issues — counts by state, severity, and project. Highlights issues needing attention: assigned issues without a test @code yet, and issues awaiting verification.
 
-#### Use Case
+#### :summary use case
 
 `:summary` gives a bird's-eye view of the issue landscape. It's the first command to run at the start of a session or triage meeting.
 
@@ -1919,7 +1917,7 @@ Done. No errors.
 
 The counts cover every issue, open and closed. *Missing tests* counts the issues in ASSIGNED (an issue moves to TESTING when its test is found); *Awaiting verify* counts the issues in VERIFYING; a line whose count is 0 is left out.
 
-#### Examples
+#### :summary examples
 
 ```bash
 # Full dashboard
@@ -1929,20 +1927,20 @@ issuekit :summary
 issuekit :summary --output=md:summary.md
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :summary: [Summary](#summary-20) | [Use Case](#use-case-19) | [Examples](#examples-19) — [:snapshot](#snapshot) | [:sync](#sync)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :summary: [Summary](#summary-summary) | [Use Case](#summary-use-case) | [Examples](#summary-examples) — [`:snapshot`](#snapshot) | [`:sync`](#sync)
 
 ---
 
 ### :sync
 
-#### Options
+#### :sync options
 
 ```text
 issuekit :sync [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--auto` | Apply the suggested changes: reopen the regressions, set the new states |
 | `--dry-run`, `-n` | With `--auto`: apply nothing |
 | `-R, --root[=<path>]` | Workspace root |
@@ -1952,19 +1950,19 @@ issuekit :sync [options]
 | `-i, --include=<pattern>` | Include pattern |
 | `-o, --exclude=<pattern>` | Exclude pattern |
 
-#### Summary
+#### :sync summary
 
 Synchronizes issue @issues states with test @code results across the workspace. Per project it reads the issue-linked tests and their latest testkit baseline status; then it reads each linked issue's state and prints the Sync Report: the issues whose state the tests call for changing. With `--auto` it applies the changes. This is the automation backbone — run after each test run.
 
 | Issue state | Tests | Suggested |
-|-------------|-------|-----------|
+| --- | --- | --- |
 | RESOLVED or CLOSED | a linked test fails | → NEW: a regression, the issue is reopened with a comment naming the failing tests |
 | NEW, ANALYZED or ASSIGNED | a full linked test exists | → TESTING |
 | TESTING | every linked test passes (none failing, none missing from the baselines) | → VERIFYING |
 
 Any other issue is left as it is: an issue in TESTING whose reproduction test still fails is what TESTING means. Stubs (`D4-120`) count as no test. An issue that cannot be read is named under *Not checked*.
 
-#### Use Case
+#### :sync use case
 
 `:sync` is the command that closes the feedback loop. It cross-references every issue @issues in `tom_issues` with the actual test @code results in the codebase:
 
@@ -2044,7 +2042,7 @@ Done. No errors.
 
 With `--auto` the last line is `Applied 2 change(s).`; with `--auto -n` it is `Dry run: nothing applied.`; when no issue needs a change the report says `No changes suggested.`
 
-#### Examples
+#### :sync examples
 
 ```bash
 # Show what would change (the default)
@@ -2063,13 +2061,13 @@ issuekit :sync --project tom_d4rt
 issuekit :sync --auto
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :sync: [Summary](#summary-21) | [Use Case](#use-case-20) | [Examples](#examples-20) — [:summary](#summary-cmd) | [:testing](#testing)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :sync: [Summary](#sync-summary) | [Use Case](#sync-use-case) | [Examples](#sync-examples) — [`:summary`](#summary) | [`:testing`](#testing)
 
 ---
 
 ### :testing
 
-#### Options
+#### :testing options
 
 ```text
 issuekit :testing <issue-number>
@@ -2077,11 +2075,11 @@ issuekit :testing <issue-number>
 
 No additional options. The issue @issues must be in `ASSIGNED` state.
 
-#### Summary
+#### :testing summary
 
 Marks that a reproduction test @code has been created for an issue @issues. Per project it looks for the issue's tests: a project with at least one **full** test ID moves the issue @issues to TESTING (its state label becomes `testing`; severity, project and other labels stay), a project with only a stub (`D4-42`) fails with a message saying so. Under `-n` nothing is changed. The test entries @tests in tom_tests are not touched.
 
-#### Use Case
+#### :testing use case
 
 After an issue @issues is assigned (`:assign`), someone creates a reproduction test @code. `:testing` is the confirmation step — it verifies the test actually exists before transitioning the issue:
 
@@ -2113,13 +2111,13 @@ graph TB
 The distinction between a **stub test entry @tests** and a **full test @code**:
 
 | ID | Type | Has project-specific part? | `:testing` accepts? |
-|----|------|---------------------------|---------------------|
+| --- | --- | --- | --- |
 | `D4-42` | Stub (in the code, or a test entry @tests) | No | No |
 | `D4-42-PAR-7` | Full test @code | Yes (`PAR-7`) | Yes |
 
 `:testing` refuses to proceed if only a stub exists. This ensures that the issue has an actual reproduction test, not just an assignment marker.
 
-#### Examples
+#### :testing examples
 
 ```bash
 # Mark that a test exists for issue #42
@@ -2160,20 +2158,20 @@ $ issuekit :testing 120
 1 error(s) in 1 project(s).
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#summary-22) | [Use Case](#use-case-21) | [Examples](#examples-21) — [:sync](#sync) | [:validate](#validate)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#testing-summary) | [Use Case](#testing-use-case) | [Examples](#testing-examples) — [`:sync`](#sync) | [`:validate`](#validate)
 
 ---
 
 ### :validate
 
-#### Options
+#### :validate options
 
 ```text
 issuekit :validate [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--fix` | Automatically fix simple conflicts (e.g., remove duplicate regular IDs after promotion) |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
@@ -2182,11 +2180,11 @@ issuekit :validate [options]
 | `-i, --include=<pattern>` | Include pattern |
 | `-o, --exclude=<pattern>` | Exclude pattern |
 
-#### Summary
+#### :validate summary
 
 Checks test @code ID uniqueness across the workspace. Ensures no duplicate project-specific IDs within a project, no conflicts between regular and promoted IDs, and that all issue numbers in test IDs reference existing issues @issues in tom_issues.
 
-#### Use Case
+#### :validate use case
 
 The uniqueness rule says that `<project-specific-ids>` must be unique within a project. `:validate` enforces this:
 
@@ -2242,7 +2240,7 @@ The checks run per project; the paths are relative to the project. An error fail
 
 Run `:validate` after bulk promotions, imports, or test reorganizations to ensure the ID scheme is consistent.
 
-#### Examples
+#### :validate examples
 
 ```bash
 # Validate the entire workspace
@@ -2255,20 +2253,20 @@ issuekit :validate --project tom_d4rt
 issuekit :validate --fix
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :validate: [Summary](#summary-23) | [Use Case](#use-case-22) | [Examples](#examples-22) — [:testing](#testing) | [:verify](#verify)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :validate: [Summary](#validate-summary) | [Use Case](#validate-use-case) | [Examples](#validate-examples) — [`:testing`](#testing) | [`:verify`](#verify)
 
 ---
 
 ### :verify
 
-#### Options
+#### :verify options
 
 ```text
 issuekit :verify <issue-number> [options]
 ```
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
 | `-r, --recursive` | Recurse |
@@ -2276,7 +2274,7 @@ issuekit :verify <issue-number> [options]
 | `-i, --include=<pattern>` | Include pattern |
 | `-o, --exclude=<pattern>` | Exclude pattern |
 
-#### Summary
+#### :verify summary
 
 Checks whether all reproduction tests @code for an issue @issues now pass. Scans each project for the linked tests and reads the project's latest testkit baseline; a project whose tests do not all pass fails and names them (a test missing from the baseline is `NOT RUN`). After the last project, if no project failed and at least one had tests, it moves the issue to VERIFYING (its state label becomes `verifying`); under `-n` it says it would. This is the machine verification step.
 
@@ -2287,7 +2285,7 @@ The baseline is `testlog/baseline_*.csv`, where testkit writes it, else `doc/bas
 
 A test with several rows (subtests, parameters) passes only when all of them pass.
 
-#### Use Case
+#### :verify use case
 
 After the developer fixes the bug and testkit shows the test passing (`OK/X`), `:verify` confirms this across all linked tests — potentially in multiple projects:
 
@@ -2361,7 +2359,7 @@ $ issuekit :verify 42
 
 If testkit hasn't been run recently, `:verify` reports `NOT RUN` for those tests; a project without any baseline fails with `No testkit baseline found — run testkit :test first`.
 
-#### Examples
+#### :verify examples
 
 ```bash
 # Verify issue #42
@@ -2374,7 +2372,7 @@ issuekit :verify 103
 issuekit :verify 42 -i "tom_d4rt" -i "tom_build_kit"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :verify: [Summary](#summary-24) | [Use Case](#use-case-23) | [Examples](#examples-23) — [:validate](#validate) | [:aggregate](#aggregate)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :verify: [Summary](#verify-summary) | [Use Case](#verify-use-case) | [Examples](#verify-examples) — [`:validate`](#validate) | [`:aggregate`](#aggregate)
 
 ---
 

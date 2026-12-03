@@ -26,7 +26,7 @@ resolved the original problem**. It fills the space that neither `testkit` nor
 `buildkit` covers:
 
 | Tool | Scope |
-| ---- | ----- |
+| --- | --- |
 | [`testkit`](../tom_test_kit/) | Runs the tests of Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C and C++ projects, tracks results over time, detects regressions. |
 | [`buildkit`](../../basics/tom_build_kit/) | Builds, analyzes, and manages projects. |
 | **`issuekit`** | Records discovered problems, tracks them as test entries, orchestrates their lifecycle across GitHub repos, and synchronises states with the test results. |
@@ -36,7 +36,7 @@ resolved the original problem**. It fills the space that neither `testkit` nor
 The tool operates across three kinds of repository, kept deliberately distinct:
 
 | Layer | Repository | Purpose |
-| ----- | ---------- | ------- |
+| --- | --- | --- |
 | **@issues** | `tom_issues` (public) | Problem intake — reporters (or Copilot) file issues here. |
 | **@tests** | `tom_tests` (private) | Test entries with project/module metadata, consolidated baselines, regression tracking, snapshots. |
 | **@code** | project repos | The actual code and the tests, in any language testkit runs, that exercise the reported behaviour. |
@@ -133,7 +133,7 @@ errors and skips are reported consistently across the kits.
 ## Example projects
 
 | Location | What it shows |
-| -------- | ------------- |
+| --- | --- |
 | [`bin/issuekit.dart`](bin/issuekit.dart) | The CLI entry point — config load, token/issue-tracking validation, v2 `ToolRunner` wiring. |
 | [`test/`](test/) | 377 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client, and a fixture project per language (`test/integration/language_fixtures_test.dart`). |
 | `../tom_devops_samples/tom_issue_kit_sample/` | A worked issue-lifecycle walkthrough — see the [samples learning path](../README.md). *(forward reference — added later in this quest.)* |
@@ -173,7 +173,7 @@ NEW ──analyze──▶ ANALYZED ──assign──▶ ASSIGNED ──testing
 ```
 
 | Command | Effect |
-| ------- | ------ |
+| --- | --- |
 | `:new "<title>"` | Create an issue in `tom_issues` (state NEW; `--project` pre-assigns straight to ASSIGNED). Options: `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--reporter`. |
 | `:edit <n>` | Edit an existing issue's fields (`--title`, `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--module`, `--assignee`). |
 | `:analyze <n>` | Record analysis → ANALYZED (`--root-cause`, `--project`, `--module`, `--note`). |
@@ -194,7 +194,7 @@ issuekit :resolve 42 --fix "Close the stream on dispose"
 ### 2. Discovery and querying
 
 | Command | Effect |
-| ------- | ------ |
+| --- | --- |
 | `:list` | List issues with filters (`--state`, `--severity`, `--project`, `--tags`, `--reporter`, `--all`, `--sort`, `--output`, `--repo issues\|tests`). |
 | `:show <n>` | Show full details of one issue. |
 | `:search "<query>"` | Full-text search (`--repo`, `--output`). |
@@ -211,7 +211,7 @@ issuekit :summary --output=md:summary.md
 ### 3. Test management
 
 | Command | Effect |
-| ------- | ------ |
+| --- | --- |
 | `:promote <test-id> --issue <n>` | Promote a regular test to issue-linked (inserts the issue number; `--dry-run`). |
 | `:validate` | Check test-ID uniqueness across the workspace (`--project`, `--fix`). |
 | `:link <n> --test-id <id>` | Explicitly link a non-standard test to an issue (`--test-file`, `--note`). |
@@ -224,7 +224,7 @@ issuekit :validate --project tom_d4rt
 ### 4. Workflow integration
 
 | Command | Effect |
-| ------- | ------ |
+| --- | --- |
 | `:sync` | Sync issue states with test results — detect fixes and regressions (`--auto` applies transitions, `--project`, `--dry-run`). |
 | `:aggregate` | Aggregate `testkit` baselines into the `tom_tests` consolidated view (`--output`). |
 | `:export` | Export issues as CSV/JSON/Markdown (`--output` required; `--state`, `--severity`, `--project`, `--tags`, `--all`, `--repo`). |
@@ -301,7 +301,7 @@ per-command executors.
 ### Key types
 
 | Type | Role |
-| ---- | ---- |
+| --- | --- |
 | `issuekitTool` | The `ToolDefinition` — declares all 24 `:commands`, their options and help topics. |
 | `createIssuekitExecutors` | Builds the `CommandExecutor` map (one per command) bound to an `IssueService`. |
 | `IssueService` | High-level issue operations — create / update / analyze / assign / verify / resolve / sync, label management, lifecycle transitions. |
@@ -338,7 +338,7 @@ GitHub trackers through `tom_github_api`.
 ## Further documentation
 
 | Document | What it covers |
-| -------- | -------------- |
+| --- | --- |
 | [`doc/issue_tracking.md`](doc/issue_tracking.md) | The concept and workflow — three-repository architecture, ID scheme, full issue lifecycle, convention-based test linking, regression detection. |
 | [`doc/issuekit_command_reference.md`](doc/issuekit_command_reference.md) | The complete command reference — every `:command`, its options and examples. |
 | [`doc/issuekit_implementation_todos.md`](doc/issuekit_implementation_todos.md) | Implementation status and remaining work for the CLI. |
@@ -346,7 +346,7 @@ GitHub trackers through `tom_github_api`.
 ### Related packages
 
 | Package | Relationship |
-| ------- | ------------ |
+| --- | --- |
 | [`tom_github_api`](../../basics/tom_github_api/) | The GitHub REST client `issuekit` uses for all tracker operations. |
 | [`tom_build_base`](../../basics/tom_build_base/) | The shared v2 CLI framework (arg parsing, help, traversal, run summary). |
 | [`tom_test_kit`](../tom_test_kit/) | The `testkit` CLI — produces the test results `issuekit :sync` consumes. |
