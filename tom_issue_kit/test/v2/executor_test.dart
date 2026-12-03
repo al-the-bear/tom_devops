@@ -2704,7 +2704,8 @@ void main() {
       executor = EditIssueExecutor(mockService);
     });
 
-    test('IK-EXE-EDT-5: reassigns to different project', () async {
+    test('IK-EXE-EDT-5: reassigns to different project, test entry '
+        'included [2026-12-03]', () async {
       // Per spec: --project changes project assignment
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
@@ -2717,6 +2718,12 @@ void main() {
             project: any(named: 'project'),
             assignee: any(named: 'assignee'),
           )).thenAnswer((_) async => createTestIssue(number: 42));
+      // --project also moves the issue's test entry in tom_tests.
+      when(() => mockService.updateTestEntry(
+            issueNumber: any(named: 'issueNumber'),
+            project: any(named: 'project'),
+            module: any(named: 'module'),
+          )).thenAnswer((_) async => createTestIssue(number: 7));
 
       final result = await executor.executeWithoutTraversal(
         const CliArgs(
@@ -2739,6 +2746,11 @@ void main() {
             tags: null,
             project: 'tom_basics',
             assignee: null,
+          )).called(1);
+      verify(() => mockService.updateTestEntry(
+            issueNumber: 42,
+            project: 'tom_basics',
+            module: null,
           )).called(1);
     });
   });

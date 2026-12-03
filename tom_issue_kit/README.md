@@ -135,7 +135,7 @@ errors and skips are reported consistently across the kits.
 | Location | What it shows |
 | --- | --- |
 | [`bin/issuekit.dart`](bin/issuekit.dart) | The CLI entry point — config load, token/issue-tracking validation, v2 `ToolRunner` wiring. |
-| [`test/`](test/) | 377 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client, and a fixture project per language (`test/integration/language_fixtures_test.dart`). |
+| [`test/`](test/) | 385 tests across config / services / v2 executors / output formatting, run against a fake filesystem and a mock GitHub client, and a fixture project per language (`test/integration/language_fixtures_test.dart`). |
 | `../tom_devops_samples/tom_issue_kit_sample/` | A worked issue-lifecycle walkthrough — see the [samples learning path](../README.md). *(forward reference — added later in this quest.)* |
 
 ---
@@ -172,10 +172,12 @@ NEW ──analyze──▶ ANALYZED ──assign──▶ ASSIGNED ──testing
                            reopen (from any closed/resolved state)
 ```
 
+`--project` takes a project's `project_id`, its name or its folder name (`tom_d4rt`) and stores the `project_id`; a value naming no project with a `project_id` is refused.
+
 | Command | Effect |
 | --- | --- |
 | `:new "<title>"` | Create an issue in `tom_issues` (state NEW; `--project` pre-assigns straight to ASSIGNED). Options: `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--reporter`. |
-| `:edit <n>` | Edit an existing issue's fields (`--title`, `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--module`, `--assignee`). |
+| `:edit <n>` | Edit an existing issue's fields (`--title`, `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--module`, `--assignee`); `--project` and `--module` also move its test entry in `tom_tests`. |
 | `:analyze <n>` | Record analysis → ANALYZED (`--root-cause`, `--project`, `--module`, `--note`). |
 | `:assign <n>` | Assign to a project → ASSIGNED, creating a stub test ID (`--project` required, `--module`, `--assignee`). |
 | `:testing <n>` | Mark that a reproduction test has been created → TESTING. |
@@ -198,7 +200,7 @@ issuekit :resolve 42 --fix "Close the stream on dispose"
 | `:list` | List issues with filters (`--state`, `--severity`, `--project`, `--tags`, `--reporter`, `--all`, `--sort`, `--output`, `--repo issues\|tests`). |
 | `:show <n>` | Show full details of one issue. |
 | `:search "<query>"` | Full-text search (`--repo`, `--output`). |
-| `:scan [<n>]` | Scan the workspace for tests linked to issues by ID convention (`--project`, `--state`, `--missing-tests`, `--output`). |
+| `:scan [<n>]` | Scan the workspace for tests linked to issues by ID convention (`-p`/`--project` project filter, `--state` (reads tom_issues, needs the token), `--missing-tests`, `--output`). |
 | `:summary` | Dashboard of counts by state, severity and project (`--output`). |
 
 ```bash
@@ -364,7 +366,7 @@ GitHub trackers through `tom_github_api`.
 - **Binary:** `issuekit`.
 - **Commands:** 24 (`:new … :run-tests`) across issue management, discovery,
   test management and workflow integration.
-- **Tests:** 377.
+- **Tests:** 385.
 
 ---
 

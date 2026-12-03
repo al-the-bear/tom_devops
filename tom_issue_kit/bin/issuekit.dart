@@ -10,6 +10,7 @@ import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:tom_github_api/tom_github_api.dart';
 import 'package:tom_issue_kit/src/config/issuekit_config.dart';
 import 'package:tom_issue_kit/src/services/issue_service.dart';
+import 'package:tom_issue_kit/src/services/project_ids.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
 
@@ -25,8 +26,9 @@ void main(List<String> args) async {
   await runWithConsoleMarkdown(() => _runCli(normalizedArgs));
 }
 
-/// The commands that touch neither tracker: `:scan` and `:promote` read and
-/// rewrite test sources, `:aggregate` reads baselines and writes a CSV.
+/// The commands that touch neither tracker: `:scan` (without `--state`) and
+/// `:promote` read and rewrite test sources, `:aggregate` reads baselines and
+/// writes a CSV.
 const _workspaceOnlyCommands = {'scan', 'promote', 'aggregate'};
 
 /// Run the issuekit CLI flow through the v2 [ToolRunner].
@@ -73,7 +75,10 @@ Future<void> _runCli(List<String> normalizedArgs) async {
       preArgs.commands.isNotEmpty &&
       preArgs.commands.every(
         (c) =>
-            _workspaceOnlyCommands.contains(c) ||
+            (_workspaceOnlyCommands.contains(c) &&
+                // `:scan --state` reads the issues' states from the tracker.
+                !(c == 'scan' &&
+                    preArgs.optionsFor('scan')['state'] != null)) ||
             (c == 'run-tests' &&
                 preArgs.optionsFor('run-tests')['github'] != true),
       );
@@ -118,6 +123,7 @@ Future<void> _runCli(List<String> normalizedArgs) async {
       executors: createIssuekitExecutors(
         service: service,
         testsClone: config.testsCloneIn(workspaceRoot),
+        projects: ProjectIdResolver(workspaceRoot),
       ),
     );
     await runner.runToCompletion(normalizedArgs);

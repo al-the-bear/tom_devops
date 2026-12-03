@@ -16,6 +16,7 @@ import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:tom_github_api/tom_github_api.dart' show GitHubIssue;
 
 import '../services/issue_service.dart';
+import '../services/project_ids.dart';
 import '../services/test_scanner.dart';
 import '../util/output_formatter.dart' show OutputFormatter;
 
@@ -47,6 +48,95 @@ Map<String, dynamic> _optionsWithProject(CliArgs args, String command) {
     ...?args.commandArgs[command]?.projectPatterns,
   ];
   return patterns.isEmpty ? opts : {...opts, 'project': patterns.last};
+}
+
+/// [opts] with its `project` resolved to a project id by [projects] (a
+/// project's id, name or folder name all name it); unchanged without a
+/// `project` or a resolver. Throws [ProjectIdException] for a value that
+/// names no single project with a `project_id`.
+Future<Map<String, dynamic>> _resolveProject(
+  Map<String, dynamic> opts,
+  ProjectIdResolver? projects,
+) async {
+  final value = opts['project'] as String?;
+  if (value == null || projects == null) return opts;
+  return {...opts, 'project': await projects.resolve(value)};
+}
+
+/// [records] in [format]: JSON as they are, the table formats one row per
+/// record with [columns] (a list `;`-joined, null empty).
+String _renderRecords(
+  List<Map<String, Object?>> records,
+  List<String> columns,
+  OutputFormat format,
+) {
+  if (format == OutputFormat.json) {
+    return '${OutputFormatter.formatJson(records)}\n';
+  }
+  final rows = [
+    for (final r in records)
+      [
+        for (final c in columns)
+          switch (r[c]) {
+            final List<Object?> list => list.join(';'),
+            null => '',
+            final Object v => '$v',
+          },
+      ],
+  ];
+  return switch (format) {
+    OutputFormat.csv => OutputFormatter.formatCsv(rows, headers: columns),
+    OutputFormat.md => OutputFormatter.formatMarkdownTable(
+      rows,
+      headers: columns,
+    ),
+    _ => _trimLines(OutputFormatter.formatTable(rows, headers: columns)),
+  };
+}
+
+/// The `--output` value [output] as a spec: null when none was given; a value
+/// that is no format refuses the command (`error`).
+({OutputSpec? spec, String? error}) _outputSpec(String? output) {
+  if (output == null || output.trim().isEmpty) return (spec: null, error: null);
+  final spec = OutputSpec.tryParse(output.trim());
+  return spec == null
+      ? (
+          spec: null,
+          error:
+              'Unknown --output format "$output": csv, json, md or plain, '
+              'optionally followed by :<file>',
+        )
+      : (spec: spec, error: null);
+}
+
+/// [text], the output of a command run with `--output` [spec] holding
+/// [count] [what]: printed when the spec names no file, else written to it
+/// (under `-n` only named).
+ToolResult _emitOutput(
+  OutputSpec spec,
+  String text, {
+  required int count,
+  required String what,
+  required bool dryRun,
+}) {
+  final file = spec.filePath;
+  if (file == null) {
+    print(text.trimRight());
+    return ToolResult(success: true, processedCount: count);
+  }
+  final verb = dryRun ? 'Would write' : 'Wrote';
+  if (!dryRun) File(file).writeAsStringSync(text);
+  return ToolResult(
+    success: true,
+    processedCount: count,
+    itemResults: [
+      ItemResult.success(
+        path: file,
+        name: file,
+        message: '$verb $count $what as ${spec.format.name} to $file',
+      ),
+    ],
+  );
 }
 
 /// Split a comma-separated option value into a list of trimmed strings.
@@ -95,7 +185,10 @@ List<Map<String, dynamic>> _parseImportFile(String content) {
 class NewIssueExecutor extends CommandExecutor {
   final IssueService service;
 
-  NewIssueExecutor(this.service);
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  NewIssueExecutor(this.service, {this.projects});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -113,7 +206,12 @@ class NewIssueExecutor extends CommandExecutor {
       return const ToolResult.failure('Missing required argument: title');
     }
     final title = args.positionalArgs.first;
-    final opts = _optionsWithProject(args, 'new');
+    final Map<String, dynamic> opts;
+    try {
+      opts = await _resolveProject(_optionsWithProject(args, 'new'), projects);
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
 
     if (args.dryRun) {
       final severity = opts['severity'] as String? ?? 'normal';
@@ -176,11 +274,15 @@ class NewIssueExecutor extends CommandExecutor {
 ///
 /// Updates an existing issue's fields via IssueService.
 /// Issue number is the first positional arg. Options: --title, --severity,
-/// --context, --expected, --symptom, --tags, --project, --assignee.
+/// --context, --expected, --symptom, --tags, --project, --module, --assignee.
+/// --project and --module also move the issue's test entry in tom_tests.
 class EditIssueExecutor extends CommandExecutor {
   final IssueService service;
 
-  EditIssueExecutor(this.service);
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  EditIssueExecutor(this.service, {this.projects});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -199,7 +301,12 @@ class EditIssueExecutor extends CommandExecutor {
         'Missing required argument: issue number',
       );
     }
-    final opts = _optionsWithProject(args, 'edit');
+    final Map<String, dynamic> opts;
+    try {
+      opts = await _resolveProject(_optionsWithProject(args, 'edit'), projects);
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
 
     if (args.dryRun) {
       final fields = <String>[];
@@ -208,6 +315,7 @@ class EditIssueExecutor extends CommandExecutor {
       if (opts['context'] != null) fields.add('context');
       if (opts['tags'] != null) fields.add('tags');
       if (opts['project'] != null) fields.add('project');
+      if (opts['module'] != null) fields.add('module');
       if (opts['assignee'] != null) fields.add('assignee');
       return ToolResult(
         success: true,
@@ -225,6 +333,18 @@ class EditIssueExecutor extends CommandExecutor {
     }
 
     try {
+      // Project and module live on the issue's test entry in tom_tests too
+      // (where :analyze / :assign put them): move it first, so an issue
+      // without one fails before anything has changed.
+      final project = opts['project'] as String?;
+      final module = opts['module'] as String?;
+      final testEntry = project == null && module == null
+          ? null
+          : await service.updateTestEntry(
+              issueNumber: issueNumber,
+              project: project,
+              module: module,
+            );
       final updated = await service.updateIssue(
         issueNumber: issueNumber,
         title: opts['title'] as String?,
@@ -246,7 +366,9 @@ class EditIssueExecutor extends CommandExecutor {
           ItemResult.success(
             path: 'tom_issues',
             name: '#${updated.number}',
-            message: 'Updated issue #${updated.number}: ${updated.title}',
+            message:
+                'Updated issue #${updated.number}: ${updated.title}'
+                '${testEntry == null ? '' : '\nUpdated test entry #${testEntry.number}: ${testEntry.title}'}',
           ),
         ],
       );
@@ -267,7 +389,10 @@ class EditIssueExecutor extends CommandExecutor {
 class AnalyzeExecutor extends CommandExecutor {
   final IssueService service;
 
-  AnalyzeExecutor(this.service);
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  AnalyzeExecutor(this.service, {this.projects});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -286,7 +411,15 @@ class AnalyzeExecutor extends CommandExecutor {
         'Missing required argument: issue number',
       );
     }
-    final opts = _optionsWithProject(args, 'analyze');
+    final Map<String, dynamic> opts;
+    try {
+      opts = await _resolveProject(
+        _optionsWithProject(args, 'analyze'),
+        projects,
+      );
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
 
     if (args.dryRun) {
       final project = opts['project'] as String?;
@@ -350,7 +483,10 @@ class AnalyzeExecutor extends CommandExecutor {
 class AssignExecutor extends CommandExecutor {
   final IssueService service;
 
-  AssignExecutor(this.service);
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  AssignExecutor(this.service, {this.projects});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -369,7 +505,15 @@ class AssignExecutor extends CommandExecutor {
         'Missing required argument: issue number',
       );
     }
-    final opts = _optionsWithProject(args, 'assign');
+    final Map<String, dynamic> opts;
+    try {
+      opts = await _resolveProject(
+        _optionsWithProject(args, 'assign'),
+        projects,
+      );
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
     final project = opts['project'] as String?;
     if (project == null) {
       return const ToolResult.failure('Missing required option: --project');
@@ -813,7 +957,10 @@ class ReopenExecutor extends CommandExecutor {
 class ListExecutor extends CommandExecutor {
   final IssueService service;
 
-  ListExecutor(this.service);
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  ListExecutor(this.service, {this.projects});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -826,10 +973,25 @@ class ListExecutor extends CommandExecutor {
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final opts = _optionsWithProject(args, 'list');
+    final Map<String, dynamic> opts;
+    try {
+      opts = await _resolveProject(_optionsWithProject(args, 'list'), projects);
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
+
+    final (:spec, :error) = _outputSpec(opts['output'] as String?);
+    if (error != null) return ToolResult.failure(error);
+    final repo = opts['repo'] as String? ?? 'issues';
+    if (repo != 'issues' && repo != 'tests') {
+      return ToolResult.failure(
+        'Unknown --repo "$repo": issues (default) or tests',
+      );
+    }
 
     try {
       final issues = await service.listIssues(
+        repo: repo,
         state: opts['state'] as String?,
         severity: opts['severity'] as String?,
         project: opts['project'] as String?,
@@ -840,6 +1002,40 @@ class ListExecutor extends CommandExecutor {
         includeAll: opts['all'] == true,
         sort: opts['sort'] as String?,
       );
+
+      String? labelOf(GitHubIssue issue, String prefix) => issue.labels
+          .map((l) => l.name)
+          .where((n) => n.startsWith(prefix))
+          .firstOrNull
+          ?.substring(prefix.length);
+      if (spec != null) {
+        return _emitOutput(
+          spec,
+          _renderRecords(
+            [
+              for (final issue in issues)
+                {
+                  'number': issue.number,
+                  'severity': labelOf(issue, 'severity:'),
+                  'project': labelOf(issue, 'project:'),
+                  'state':
+                      issue.labels
+                          .map((l) => l.name)
+                          .where(_stateLabels.contains)
+                          .firstOrNull ??
+                      issue.state,
+                  'title': issue.title,
+                  'labels': [for (final l in issue.labels) l.name],
+                },
+            ],
+            const ['number', 'severity', 'project', 'state', 'title', 'labels'],
+            spec.format,
+          ),
+          count: issues.length,
+          what: 'issue(s)',
+          dryRun: args.dryRun,
+        );
+      }
 
       final items = issues.map((issue) {
         final stateLabel =
@@ -1046,10 +1242,35 @@ class SearchExecutor extends CommandExecutor {
       return const ToolResult.failure('Missing required argument: query');
     }
     final query = args.positionalArgs.first;
-    final repo = args.optionsFor('search')['repo'] as String? ?? 'issues';
+    final opts = args.optionsFor('search');
+    final repo = opts['repo'] as String? ?? 'issues';
+    final (:spec, :error) = _outputSpec(opts['output'] as String?);
+    if (error != null) return ToolResult.failure(error);
 
     try {
       final result = await service.searchIssues(query: query, repo: repo);
+      if (spec != null) {
+        return _emitOutput(
+          spec,
+          _renderRecords(
+            [
+              for (final issue in result.items)
+                {
+                  'number': issue.number,
+                  'title': issue.title,
+                  'state': issue.state,
+                  'labels': [for (final l in issue.labels) l.name],
+                  'url': issue.htmlUrl,
+                },
+            ],
+            const ['number', 'title', 'state', 'labels', 'url'],
+            spec.format,
+          ),
+          count: result.items.length,
+          what: 'issue(s)',
+          dryRun: args.dryRun,
+        );
+      }
 
       final items = result.items.map((issue) {
         return ItemResult.success(
@@ -1074,18 +1295,39 @@ class SearchExecutor extends CommandExecutor {
 
 /// Executor for :scan command.
 ///
-/// Scans the project's test directory for issue-linked test IDs.
-/// Optionally filters to a specific issue number or reports stubs only.
+/// Scans each project's test sources for issue-linked test IDs. Optionally
+/// filters to one issue number, to the issues in one state (`--state`: the
+/// issues in that state are listed once, from the issue tracker), or to the
+/// stubs (`--missing-tests`). With `--output` the tests of every project are
+/// written after the traversal as one table in that format.
 class ScanExecutor extends CommandExecutor {
   final TestScanner scanner;
 
-  ScanExecutor(this.scanner);
+  /// The issue tracker `--state` reads; null: `--state` is refused.
+  final IssueService? service;
+
+  /// The issue numbers in the `--state` state, listed once per run.
+  Future<Set<int>>? _inState;
+
+  /// The tests the projects reported, for `--output`.
+  final _rows = <Map<String, Object?>>[];
+
+  ScanExecutor(this.scanner, {this.service});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
     final issueNumber = _parseIssueNumber(args);
     final opts = args.optionsFor('scan');
     final missingTests = opts['missing-tests'] == true;
+    final state = opts['state'] as String?;
+    final (:spec, :error) = _outputSpec(opts['output'] as String?);
+    if (error != null) {
+      return ItemResult.failure(
+        path: context.path,
+        name: context.name,
+        error: error,
+      );
+    }
 
     List<TestIdMatch> matches;
     if (issueNumber != null) {
@@ -1102,12 +1344,55 @@ class ScanExecutor extends CommandExecutor {
       matches = matches.where((m) => m.isStub).toList();
     }
 
+    if (state != null) {
+      final tracker = service;
+      if (tracker == null) {
+        return ItemResult.failure(
+          path: context.path,
+          name: context.name,
+          error: '--state needs the issue tracker',
+        );
+      }
+      final Set<int> numbers;
+      try {
+        numbers = await (_inState ??= tracker
+            .listIssues(state: state, includeAll: true)
+            .then((issues) => {for (final i in issues) i.number}));
+      } on Exception catch (e) {
+        return ItemResult.failure(
+          path: context.path,
+          name: context.name,
+          error: 'Failed to list the issues in state $state: $e',
+        );
+      }
+      matches = matches.where((m) => numbers.contains(m.issueNumber)).toList();
+    }
+
+    if (spec != null) {
+      for (final m in matches) {
+        _rows.add({
+          'project': context.name,
+          'testId': m.testId,
+          'issue': m.issueNumber,
+          'file': p.relative(m.filePath, from: context.path),
+          'line': m.line,
+        });
+      }
+      return ItemResult.success(
+        path: context.path,
+        name: context.name,
+        message: '${matches.length} test(s)',
+      );
+    }
+
     if (matches.isEmpty) {
       return ItemResult.success(
         path: context.path,
         name: context.name,
         message: issueNumber != null
             ? 'No tests for issue #$issueNumber'
+            : state != null
+            ? 'No tests of issues in state $state'
             : 'No issue-linked tests found',
       );
     }
@@ -1123,6 +1408,44 @@ class ScanExecutor extends CommandExecutor {
       path: context.path,
       name: context.name,
       message: 'Found ${matches.length} test(s):\n$lines',
+    );
+  }
+
+  /// With `--output`: the tests of every project as one table, printed or
+  /// written to the file the spec names.
+  @override
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    final (:spec, error: _) = _outputSpec(
+      args.optionsFor('scan')['output'] as String?,
+    );
+    if (spec == null) return null;
+    final rows = List.of(_rows);
+    _rows.clear();
+    final text = _renderRecords(rows, const [
+      'project',
+      'testId',
+      'issue',
+      'file',
+      'line',
+    ], spec.format);
+    final file = spec.filePath;
+    if (file == null) {
+      return ItemResult.success(
+        path: 'scan',
+        name: 'scan',
+        message: text.trimRight(),
+      );
+    }
+    if (!args.dryRun) File(file).writeAsStringSync(text);
+    return ItemResult.success(
+      path: file,
+      name: 'scan',
+      message:
+          '${args.dryRun ? 'Would write' : 'Wrote'} ${rows.length} test(s) '
+          'as ${spec.format.name} to $file',
     );
   }
 }
@@ -1147,8 +1470,50 @@ class SummaryExecutor extends CommandExecutor {
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
+    final (:spec, :error) = _outputSpec(
+      args.optionsFor('summary')['output'] as String?,
+    );
+    if (error != null) return ToolResult.failure(error);
     try {
       final summary = await service.getSummary();
+      if (spec != null && spec.format != OutputFormat.plain) {
+        return _emitOutput(
+          spec,
+          spec.format == OutputFormat.json
+              ? '${OutputFormatter.formatJson({'total': summary.totalCount, 'byState': summary.byState, 'bySeverity': summary.bySeverity, 'byProject': summary.byProject, 'missingTests': summary.missingTests, 'awaitingVerify': summary.awaitingVerify})}\n'
+              : _renderRecords(
+                  [
+                    {
+                      'group': 'total',
+                      'name': 'issues',
+                      'count': summary.totalCount,
+                    },
+                    for (final (group, counts) in [
+                      ('state', summary.byState),
+                      ('severity', summary.bySeverity),
+                      ('project', summary.byProject),
+                    ])
+                      for (final MapEntry(:key, :value) in counts.entries)
+                        {'group': group, 'name': key, 'count': value},
+                    {
+                      'group': 'attention',
+                      'name': 'missing tests',
+                      'count': summary.missingTests,
+                    },
+                    {
+                      'group': 'attention',
+                      'name': 'awaiting verify',
+                      'count': summary.awaitingVerify,
+                    },
+                  ],
+                  const ['group', 'name', 'count'],
+                  spec.format,
+                ),
+          count: summary.totalCount,
+          what: 'issue(s)',
+          dryRun: args.dryRun,
+        );
+      }
 
       final msg = StringBuffer('Issue Tracking Summary\n')
         ..writeln('=' * 22)
@@ -1194,6 +1559,15 @@ class SummaryExecutor extends CommandExecutor {
         }
       }
 
+      if (spec != null) {
+        return _emitOutput(
+          spec,
+          '$msg',
+          count: summary.totalCount,
+          what: 'issue(s)',
+          dryRun: args.dryRun,
+        );
+      }
       return ToolResult(
         success: true,
         processedCount: summary.totalCount,
@@ -1971,7 +2345,10 @@ class _AggregateRow {
 class ExportExecutor extends CommandExecutor {
   final IssueService service;
 
-  ExportExecutor(this.service);
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  ExportExecutor(this.service, {this.projects});
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -1984,7 +2361,15 @@ class ExportExecutor extends CommandExecutor {
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final opts = _optionsWithProject(args, 'export');
+    final Map<String, dynamic> opts;
+    try {
+      opts = await _resolveProject(
+        _optionsWithProject(args, 'export'),
+        projects,
+      );
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
     final output = opts['output'] as String?;
     if (output == null || output.trim().isEmpty) {
       return const ToolResult.failure(
@@ -2060,41 +2445,24 @@ class ExportExecutor extends CommandExecutor {
 
   /// [issues] in [format]: one record per issue with [_columns]; labels are
   /// a list in JSON and `;`-joined in the table formats.
-  static String _formatExport(List<GitHubIssue> issues, OutputFormat format) {
-    Map<String, Object?> record(GitHubIssue i) => {
-      'number': i.number,
-      'title': i.title,
-      'state': i.state,
-      'labels': [for (final l in i.labels) l.name],
-      'assignee': i.assignee?.login,
-      'created': i.createdAt.toUtc().toIso8601String(),
-      'updated': i.updatedAt.toUtc().toIso8601String(),
-      'url': i.htmlUrl,
-    };
-    final records = [for (final i in issues) record(i)];
-    if (format == OutputFormat.json) {
-      return '${OutputFormatter.formatJson(records)}\n';
-    }
-    final rows = [
-      for (final r in records)
+  static String _formatExport(List<GitHubIssue> issues, OutputFormat format) =>
+      _renderRecords(
         [
-          for (final c in _columns)
-            switch (r[c]) {
-              final List<Object?> list => list.join(';'),
-              null => '',
-              final Object v => '$v',
+          for (final i in issues)
+            {
+              'number': i.number,
+              'title': i.title,
+              'state': i.state,
+              'labels': [for (final l in i.labels) l.name],
+              'assignee': i.assignee?.login,
+              'created': i.createdAt.toUtc().toIso8601String(),
+              'updated': i.updatedAt.toUtc().toIso8601String(),
+              'url': i.htmlUrl,
             },
         ],
-    ];
-    return switch (format) {
-      OutputFormat.csv => OutputFormatter.formatCsv(rows, headers: _columns),
-      OutputFormat.md => OutputFormatter.formatMarkdownTable(
-        rows,
-        headers: _columns,
-      ),
-      _ => OutputFormatter.formatTable(rows, headers: _columns),
-    };
-  }
+        _columns,
+        format,
+      );
 }
 
 /// Executor for :import command.
@@ -2525,11 +2893,14 @@ class RunTestsExecutor extends CommandExecutor {
 /// Requires an [IssueService] for commands that interact with the GitHub API.
 ///
 /// [testsClone] is the local clone of the tests repository `:aggregate`
-/// writes the consolidated baseline into (`issuekit: tests_clone:`).
+/// writes the consolidated baseline into (`issuekit: tests_clone:`);
+/// [projects] resolves the `--project` of `:new`, `:edit`, `:analyze`,
+/// `:assign`, `:list` and `:export` to a project id.
 Map<String, CommandExecutor> createIssuekitExecutors({
   required IssueService service,
   TestScanner? scanner,
   String? testsClone,
+  ProjectIdResolver? projects,
 }) {
   final testScanner = scanner ?? TestScanner();
   return {
@@ -2537,6 +2908,7 @@ Map<String, CommandExecutor> createIssuekitExecutors({
       service,
       testScanner,
       testsClone,
+      projects,
     ).entries)
       key: ResultPrintingExecutor(
         value,
@@ -2622,23 +2994,24 @@ Map<String, CommandExecutor> _executors(
   IssueService service,
   TestScanner testScanner,
   String? testsClone,
+  ProjectIdResolver? projects,
 ) {
   return {
     // Issue Management (wired to IssueService)
-    'new': NewIssueExecutor(service),
-    'edit': EditIssueExecutor(service),
-    'analyze': AnalyzeExecutor(service),
-    'assign': AssignExecutor(service),
+    'new': NewIssueExecutor(service, projects: projects),
+    'edit': EditIssueExecutor(service, projects: projects),
+    'analyze': AnalyzeExecutor(service, projects: projects),
+    'assign': AssignExecutor(service, projects: projects),
     'testing': TestingExecutor(testScanner, service),
     'verify': VerifyExecutor(testScanner, service),
     'resolve': ResolveExecutor(service),
     'close': CloseExecutor(service),
     'reopen': ReopenExecutor(service),
     // Discovery and Querying (wired to IssueService)
-    'list': ListExecutor(service),
+    'list': ListExecutor(service, projects: projects),
     'show': ShowExecutor(service, testScanner),
     'search': SearchExecutor(service),
-    'scan': ScanExecutor(testScanner),
+    'scan': ScanExecutor(testScanner, service: service),
     'summary': SummaryExecutor(service),
     // Test Management
     'promote': PromoteExecutor(testScanner),
@@ -2647,7 +3020,7 @@ Map<String, CommandExecutor> _executors(
     // Workflow Integration
     'sync': SyncExecutor(testScanner, service),
     'aggregate': AggregateExecutor(testScanner, testsClone: testsClone),
-    'export': ExportExecutor(service),
+    'export': ExportExecutor(service, projects: projects),
     'import': ImportExecutor(service),
     'init': InitExecutor(service),
     'snapshot': SnapshotExecutor(service, testsClone: testsClone),

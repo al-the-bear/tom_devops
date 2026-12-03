@@ -76,7 +76,8 @@ const newOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'project',
-    description: 'Pre-assign to a project (skips NEW → ASSIGNED)',
+    description:
+        'Pre-assign to a project (its project_id, name or folder name; skips NEW → ASSIGNED)',
     valueName: 'name',
   ),
   OptionDefinition.option(
@@ -120,12 +121,13 @@ const editOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'project',
-    description: 'Reassign to a different project',
+    description:
+        'Reassign to a different project (its project_id, name or folder name); also moves the test entry',
     valueName: 'name',
   ),
   OptionDefinition.option(
     name: 'module',
-    description: 'Update module',
+    description: 'Set the module on the issue\'s test entry in tom_tests',
     valueName: 'name',
   ),
   OptionDefinition.option(
@@ -144,7 +146,8 @@ const analyzeOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'project',
-    description: 'Identified target project (triggers assignment)',
+    description:
+        'Identified target project (its project_id, name or folder name; triggers assignment)',
     valueName: 'name',
   ),
   OptionDefinition.option(
@@ -163,7 +166,8 @@ const analyzeOptions = <OptionDefinition>[
 const assignOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'project',
-    description: 'Target project (required)',
+    description:
+        'Target project (its project_id, name or folder name; required)',
     valueName: 'name',
   ),
   OptionDefinition.option(
@@ -221,7 +225,8 @@ const listOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'project',
-    description: 'Filter by assigned project',
+    description:
+        'Filter by assigned project (its project_id, name or folder name)',
     valueName: 'name',
   ),
   OptionDefinition.option(
@@ -259,7 +264,7 @@ const listOptions = <OptionDefinition>[
 const searchOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'output',
-    description: 'Output format',
+    description: 'Output format: plain, csv, json, md, or <format>:<file>',
     valueName: 'format',
   ),
   OptionDefinition.option(
@@ -273,7 +278,8 @@ const searchOptions = <OptionDefinition>[
 const scanOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'state',
-    description: 'Only scan for issues in a specific state',
+    description:
+        'Only tests of issues in this state (lists the issues once; needs the token)',
     valueName: 'state',
   ),
   OptionDefinition.flag(
@@ -283,7 +289,7 @@ const scanOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'output',
-    description: 'Output format: plain, csv, json, md',
+    description: 'Output format: plain, csv, json, md, or <format>:<file>',
     valueName: 'format',
   ),
 ];
@@ -376,7 +382,7 @@ const exportOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'project',
-    description: 'Filter by project',
+    description: 'Filter by project (its project_id, name or folder name)',
     valueName: 'name',
   ),
   OptionDefinition.option(

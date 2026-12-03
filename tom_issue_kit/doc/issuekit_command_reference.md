@@ -127,6 +127,8 @@ Every entity in the system is identified by a short, scannable ID:
 
 The examples in this document use short, made-up IDs for readability: `D4` for a parser project named `tom_d4rt`, `BK` for `tom_build_kit`, `CR` for a crypto project. The real ID of every project is the `project_id` of its `buildkit.yaml` (`buildkit :projects --all` lists them).
 
+Wherever a command takes `--project` (`:new`, `:analyze`, `:assign`, `:edit`, `:list`, `:export`), the value may be the project's `project_id`, its name or its folder name: `--project tom_d4rt` and `--project D4` name the same project, and the command stores its `project_id` (labels `project:D4`, test entries `[D4-42]`). A value that names no project of the workspace, several, or one without a `project_id` in its `buildkit.yaml` is refused.
+
 **Issue IDs** (@issues) — just the GitHub Issue number in `tom_issues`: `#42`, `#103`.
 
 **Test IDs** (@tests and @code) — two forms:
@@ -434,8 +436,8 @@ issuekit :analyze <issue-number> [options]
 | Option | Description |
 | --- | --- |
 | `--root-cause=<text>` | Explanation of the root cause |
-| `--project=<name>` | Identified target project (also triggers assignment + test entry creation @tests) |
-| `--module=<name>` | Identified target module within the project |
+| `--project=<name>` | Identified target project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` (also triggers assignment + test entry creation @tests) |
+| `--module=<name>` | Identified target module within the project (a `module:` label on the test entry @tests) |
 | `--note=<text>` | Additional analysis notes |
 
 #### :analyze summary
@@ -516,8 +518,8 @@ issuekit :assign <issue-number> --project=<name> [options]
 
 | Option | Description |
 | --- | --- |
-| `--project=<name>` | Target project (required) |
-| `--module=<name>` | Target module within the project |
+| `--project=<name>` | Target project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` (required) |
+| `--module=<name>` | Target module within the project (a `module:` label on the test entry @tests) |
 | `--assignee=<name>` | Person or entity responsible for the fix |
 
 #### :assign summary
@@ -646,13 +648,13 @@ issuekit :edit <issue-number> [field options]
 | `--expected=<text>` | Update expected behavior |
 | `--symptom=<text>` | Update observable symptoms |
 | `--tags=<t1,t2,...>` | Replace tags (comma-separated) |
-| `--project=<name>` | Reassign to a different project (updates test entry @tests) |
-| `--module=<name>` | Update module (updates test entry @tests) |
+| `--project=<name>` | Reassign to a different project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id`; moves the test entry @tests (label, title prefix, body) |
+| `--module=<name>` | Set the module: the test entry's @tests `module:` label and body line |
 | `--assignee=<name>` | Update assignee |
 
 #### :edit summary
 
-Modifies fields on an existing issue @issues via the GitHub API. Any field can be updated independently. If `--project` changes the project assignment, the test entry @tests in tom_tests is updated accordingly with new project labels.
+Modifies fields on an existing issue @issues via the GitHub API. Any field can be updated independently. Project and module also live on the issue's test entry @tests in tom_tests (where `:analyze` and `:assign` put them), found as the entry whose title starts `[<project id>-<issue>]`: `--project` moves it (its `project:` label, its title prefix `[D4-42]` → `[BA-42]`, its body lines) and changes the issue's `project:` label; `--module` sets the entry's `module:` label and its `- **Module**:` body line. An issue without a test entry (never assigned) is refused with `issue #42 has no test entry in tom_tests (assign it first)` before anything changes.
 
 #### :edit use case
 
@@ -718,7 +720,7 @@ issuekit :export [filters] --output=<spec>
 | `--output=<spec>` | Output format: `csv`, `json`, `md` or `plain`, written to stdout; `<format>:<file>` writes the file (required) |
 | `--state=<state>` | Filter by state |
 | `--severity=<level>` | Filter by severity |
-| `--project=<name>` | Filter by project |
+| `--project=<name>` | Filter by project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` |
 | `--tags=<t1,t2>` | Filter by tags |
 | `--all` | Include closed issues |
 | `--repo=<issues\|tests>` | Which tracker to export from (default: `issues`) |
@@ -999,13 +1001,13 @@ issuekit :list [filters]
 | --- | --- |
 | `--state=<state>` | Filter by state label (`new`, `analyzed`, `assigned`, `testing`, `verifying`, `resolved`) |
 | `--severity=<level>` | Filter by severity (`critical`, `high`, `normal`, `low`) |
-| `--project=<name>` | Filter by assigned project |
+| `--project=<name>` | Filter by assigned project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` |
 | `--tags=<t1,t2>` | Filter by tags/labels |
 | `--reporter=<name>` | Filter by reporter (e.g., `copilot`) |
 | `--all` | Include closed issues (default: only open) |
 | `--sort=<field>` | Sort by: `created`, `severity`, `state`, `project` |
-| `--output=<spec>` | Output format: `plain` (default), `csv`, `json`, `md`, or `<format>:<file>` |
-| `--repo=<issues\|tests>` | Which tracker to list from (default: `issues`) |
+| `--output=<spec>` | Without it: one line per issue. With it: the issues as a table (number, severity, project, state, title, labels) in `plain`, `csv`, `json` or `md`, written to stdout, or with `<format>:<file>` to the file |
+| `--repo=<issues\|tests>` | Which tracker to list from (default: `issues`; `tests` lists the test entries @tests) |
 
 #### :list summary
 
@@ -1100,7 +1102,7 @@ issuekit :new "<title>" [options]
 | `--expected=<text>` | Expected behavior |
 | `--symptom=<text>` | Observable symptoms (defaults to title if not set) |
 | `--tags=<t1,t2,...>` | Comma-separated tags (mapped to GitHub labels) |
-| `--project=<name>` | Pre-assign to a project (skips NEW → goes directly to ASSIGNED, creates test entry @tests) |
+| `--project=<name>` | Pre-assign to a project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` (skips NEW → goes directly to ASSIGNED, creates test entry @tests) |
 | `--reporter=<name>` | Reporter name (default: configured user, or `copilot` for AI sessions) |
 
 #### :new summary
@@ -1468,9 +1470,9 @@ issuekit :scan [<issue-number>] [options]
 | Option | Description |
 | --- | --- |
 | `<issue-number>` | Scan for a specific issue's tests @code (optional) |
-| `--state=<state>` | Only scan for issues in a specific state |
+| `--state=<state>` | Only the tests of issues in this state: the issues in that state are listed once from tom_issues (so it needs the GitHub token) |
 | `--missing-tests` | Show issues that have only stub test entries @tests (no test @code yet) |
-| `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` |
+| `--output=<spec>` | The tests of every project as one table (project, testId, issue, file, line) after the traversal, in `plain`, `csv`, `json` or `md`, to stdout or with `<format>:<file>` to the file |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
 | `-r, --recursive` | Recurse |
@@ -1480,7 +1482,7 @@ issuekit :scan [<issue-number>] [options]
 
 #### :scan summary
 
-Scans the workspace for tests @code linked to issues @issues via the ID convention, and prints per project each linked test's ID, file and line. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` IDs in the test sources of every language testkit runs (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C, C++): at the start of a test's free-text name (`test('D4-42-PAR-7: ...')`), or in a marker comment above a test whose name is an identifier (`// test-id: D4-42-PAR-7` above `func TestParse`, `# test-id: ...` in Python). Which forms each language takes: [Test IDs in Every Language](issue_tracking.md#test-ids-in-every-language). With `--missing-tests` it lists the stubs in the code (`D4-120`: an issue's test not written yet).
+Scans the workspace for tests @code linked to issues @issues via the ID convention, and prints per project each linked test's ID, file and line. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` IDs in the test sources of every language testkit runs (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C, C++): at the start of a test's free-text name (`test('D4-42-PAR-7: ...')`), or in a marker comment above a test whose name is an identifier (`// test-id: D4-42-PAR-7` above `func TestParse`, `# test-id: ...` in Python). Which forms each language takes: [Test IDs in Every Language](issue_tracking.md#test-ids-in-every-language). With `--missing-tests` it lists the stubs in the code (`D4-120`: an issue's test not written yet). With `--state <state>` it keeps the tests of the issues in that state, listed once from tom_issues (the one case `:scan` needs the GitHub token). With `--output` it writes every project's tests as one table after the traversal.
 
 #### :scan use case
 
@@ -1595,7 +1597,7 @@ issuekit :search "<query>" [options]
 | Option | Description |
 | --- | --- |
 | `<query>` | Search text (required) |
-| `--output=<spec>` | Output format |
+| `--output=<spec>` | The matches as a table (number, title, state, labels, url) in `plain`, `csv`, `json` or `md`, to stdout or with `<format>:<file>` to the file |
 | `--repo=<issues\|tests>` | Which tracker to search (default: `issues`) |
 
 #### :search summary
@@ -1862,7 +1864,7 @@ issuekit :summary [options]
 
 | Option | Description |
 | --- | --- |
-| `--output=<spec>` | Output format: `plain` (default), `csv`, `json`, `md` |
+| `--output=<spec>` | `plain` (the dashboard, the default), `json` (the counts), `csv` / `md` (rows of group, name, count); `<format>:<file>` writes the file |
 
 #### :summary summary
 

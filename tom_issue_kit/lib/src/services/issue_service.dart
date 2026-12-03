@@ -128,8 +128,10 @@ class IssueService {
     );
   }
 
-  /// List issues with optional filters.
+  /// List issues with optional filters, from the issues repository or, with
+  /// [repo] `tests`, the tests repository.
   Future<List<GitHubIssue>> listIssues({
+    String repo = 'issues',
     String? state,
     String? severity,
     String? project,
@@ -148,7 +150,7 @@ class IssueService {
     ];
 
     return _client.listAllIssues(
-      repoSlug: _issuesRepo,
+      repoSlug: repo == 'tests' ? _testsRepo : _issuesRepo,
       state: includeAll ? 'all' : 'open',
       labels: labels.isEmpty ? null : labels,
       sort: sort,
@@ -814,6 +816,66 @@ class IssueService {
     }
 
     return result;
+  }
+
+  /// Move issue [issueNumber]'s test entry in the tests repository to
+  /// [project] and/or [module]: its `project:` / `module:` labels, its body
+  /// lines and, for a new project, its title prefix `[<project>-<issue>]`.
+  /// The entry is found in one listing of the tests repository: the one whose
+  /// title starts `[<any project id>-<issueNumber>]`. Throws
+  /// [IssueServiceException] when the issue has none.
+  Future<GitHubIssue> updateTestEntry({
+    required int issueNumber,
+    String? project,
+    String? module,
+  }) async {
+    final prefix = RegExp(r'^\[([A-Za-z0-9_]+)-' '$issueNumber' r'\] ');
+    final entries = await _client.listAllIssues(
+      repoSlug: _testsRepo,
+      state: 'all',
+    );
+    final entry = entries.where((e) => prefix.hasMatch(e.title)).firstOrNull;
+    if (entry == null) {
+      throw IssueServiceException(
+        'issue #$issueNumber has no test entry in tom_tests (assign it first)',
+      );
+    }
+    final oldProject = prefix.firstMatch(entry.title)!.group(1)!;
+    final labels = [
+      for (final l in entry.labels.map((l) => l.name))
+        if (!(project != null && l.startsWith('project:')) &&
+            !(module != null && l.startsWith('module:')))
+          l,
+      if (project != null) 'project:$project',
+      if (module != null) 'module:$module',
+    ];
+    var body = entry.body ?? '';
+    if (project != null) {
+      body = body
+          .replaceAll(
+            RegExp(r'^- \*\*Project\*\*: .*$', multiLine: true),
+            '- **Project**: $project',
+          )
+          .replaceAll('`$oldProject-$issueNumber-', '`$project-$issueNumber-');
+    }
+    if (module != null) {
+      final moduleLine = RegExp(r'^- \*\*Module\*\*: .*$', multiLine: true);
+      body = moduleLine.hasMatch(body)
+          ? body.replaceAll(moduleLine, '- **Module**: $module')
+          : body.replaceFirstMapped(
+              RegExp(r'^(- \*\*Project\*\*: .*)$', multiLine: true),
+              (m) => '${m[1]}\n- **Module**: $module',
+            );
+    }
+    return _client.updateIssue(
+      repoSlug: _testsRepo,
+      number: entry.number,
+      title: project == null
+          ? null
+          : entry.title.replaceFirst(prefix, '[$project-$issueNumber] '),
+      body: body,
+      labels: labels,
+    );
   }
 
   Future<GitHubIssue> _createTestEntry({

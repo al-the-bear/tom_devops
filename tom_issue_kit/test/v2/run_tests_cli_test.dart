@@ -3,7 +3,7 @@
 /// The same holds for the commands that touch only the workspace (`:scan`,
 /// `:promote`, `:aggregate`).
 ///
-/// Test IDs: IK-RTCLI-1..4.
+/// Test IDs: IK-RTCLI-1..5.
 @TestOn('vm')
 @Timeout(Duration(minutes: 3))
 library;
@@ -101,5 +101,13 @@ void main() {
       expect(r.exitCode, isNot(0), reason: '$args: $out');
       expect(out, contains('No GitHub token'), reason: '$args');
     }
+  });
+
+  test('IK-RTCLI-5: :scan --state reads the tracker, so it needs the token '
+      '[2026-12-03]', () async {
+    final r = await issuekit([':scan', '--state', 'testing']);
+    final out = '${r.stdout}${r.stderr}';
+    expect(r.exitCode, isNot(0), reason: out);
+    expect(out, contains('No GitHub token'));
   });
 }

@@ -1,3 +1,28 @@
+# Changelog
+
+## 1.8.0
+
+### Added — the options that did nothing work; `--project` takes a name
+
+- `--output` of `:list`, `:search`, `:summary` and `:scan`: `plain`, `csv`,
+  `json` or `md`, to stdout or with `<format>:<file>` to the file, through
+  the formatter `:export` uses. `:scan --output` writes every project's tests
+  as one table after the traversal; `:summary` gives the dashboard as
+  `plain`, the counts as `json`, rows of group, name and count as `csv` /
+  `md`. Without `--output` the commands print as before.
+- `:list --repo issues|tests`, as `:search --repo`.
+- `:scan --state <state>` keeps the tests of the issues in that state; the
+  issues are listed once from tom_issues, so it needs the GitHub token (plain
+  `:scan` still does not).
+- `:edit --module` sets the module on the issue's test entry in tom_tests,
+  where `:analyze` and `:assign` put it; `:edit --project` also moves the test
+  entry (`project:` label, title prefix, body). An issue without a test entry
+  is refused before anything changes. `IssueService.updateTestEntry`.
+- `--project` of `:new`, `:edit`, `:analyze`, `:assign`, `:list` and `:export`
+  takes a project's `project_id`, its name or its folder name and stores the
+  `project_id`; a value naming no project, several, or one without a
+  `project_id` is refused (`ProjectIdResolver`).
+
 ## 1.7.0
 
 ### Added — `:sync` writes the Sync Report; `:aggregate` writes the consolidated baseline

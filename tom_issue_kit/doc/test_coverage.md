@@ -11,7 +11,7 @@ coverage and stable regression checks. It mirrors the coverage documents for
 > test files whose bodies contain their own `test('<ID>: …')` declarations
 > (e.g. `TA-*`, `VA-*`, `PR-*`). Those are scanner input data, **not** registered
 > issuekit tests, so the per-test-ID tables below list only the real `IK-*`
-> tests (377 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
+> tests (385 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
 > embed their own `<P>-7-LNK-1`-style tests as scanner input in the same way.
 
 ## Status Legend
@@ -27,7 +27,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**377 passing**) is the count reported by
+The authoritative total below (**385 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `IK-<AREA>-<n>` convention (e.g. `IK-EXE-ANZ-1`), which is the stable
 handle for regression tracking.
@@ -46,13 +46,14 @@ handle for regression tracking.
 | 6 | [v2 command executors](#6-v2-command-executors) | 112 | 112✅ | `v2/executor_test.dart` | `IK-EXE-*` |
 | 7 | [v2 CLI tool wiring](#7-v2-cli-tool-wiring) | 12 | 12✅ | `v2/issuekit_tool_test.dart` | `IK-CLI` |
 | 8 | [v2 traversal executors](#8-v2-traversal-executors) | 56 | 56✅ | `v2/traversal_executor_test.dart` | `IK-EXE-*` |
-| 9 | [:run-tests CLI](#9-run-tests-cli) | 4 | 4✅ | `v2/run_tests_cli_test.dart` | `IK-RTCLI` |
+| 9 | [:run-tests CLI](#9-run-tests-cli) | 5 | 5✅ | `v2/run_tests_cli_test.dart` | `IK-RTCLI` |
 | 10 | [Frozen lock guard](#10-frozen-lock-guard) | 4 | 4✅ | `frozen_lock_guard_test.dart` | `FL` |
 | 11 | [Option position](#11-option-position) | 5 | 5✅ | `v2/option_position_test.dart` | `F-SCF13` |
 | 12 | [Result printing](#12-result-printing) | 5 | 5✅ | `v2/result_printing_test.dart` | `IK-OUT` |
 | 13 | [Language fixtures](#13-language-fixtures) | 36 | 36✅ | `integration/language_fixtures_test.dart` | `IK-LANG` |
 | 14 | [:sync, :aggregate, :snapshot](#14-sync-aggregate-snapshot) | 13 | 13✅ | `v2/sync_aggregate_test.dart` | `IK-SYN`, `IK-AGG`, `IK-SNP` |
-| — | **Total** | **377** | **377✅** | — | — |
+| 15 | [Options and --project](#15-options-and---project) | 7 | 7✅ | `v2/options_test.dart` | `IK-OPTS` |
+| — | **Total** | **385** | **385✅** | — | — |
 
 ---
 
@@ -373,7 +374,7 @@ wiring, argument handling, and `ItemResult` outcomes.
 | IK-EXE-NEW-6 | --reporter captures filer identity | ✅ | `dart test --name 'IK-EXE-NEW-6'` |
 | IK-EXE-RSV-5 | resolves with both fix and note | ✅ | `dart test --name 'IK-EXE-RSV-5'` |
 | IK-EXE-CLS-4 | handles API error on close | ✅ | `dart test --name 'IK-EXE-CLS-4'` |
-| IK-EXE-EDT-5 | reassigns to different project | ✅ | `dart test --name 'IK-EXE-EDT-5'` |
+| IK-EXE-EDT-5 | reassigns to different project, test entry included | ✅ | `dart test --name 'IK-EXE-EDT-5'` |
 | IK-EXE-ANZ-5 | analyze without --project moves to ANALYZED only | ✅ | `dart test --name 'IK-EXE-ANZ-5'` |
 | IK-EXE-ANZ-6 | analyze with --project creates test entry | ✅ | `dart test --name 'IK-EXE-ANZ-6'` |
 | IK-EXE-ROP-5 | reopened issue resets to NEW state | ✅ | `dart test --name 'IK-EXE-ROP-5'` |
@@ -488,6 +489,7 @@ test-linkage (`IK-EXE-TST`), verification (`IK-EXE-VRF`) and validation
 | IK-RTCLI-2 | `:run-tests --github` still needs the token | ✅ | `dart test --name 'IK-RTCLI-2'` |
 | IK-RTCLI-3 | `:scan` and `:promote` need no token and no `issuekit:` section | ✅ | `dart test --name 'IK-RTCLI-3'` |
 | IK-RTCLI-4 | a command that reaches a tracker still needs the token, also beside a workspace-only one | ✅ | `dart test --name 'IK-RTCLI-4'` |
+| IK-RTCLI-5 | `:scan --state` reads the tracker, so it needs the token | ✅ | `dart test --name 'IK-RTCLI-5'` |
 
 ---
 
@@ -592,3 +594,23 @@ each command run through issuekit's ToolRunner traversal.
 | IK-SNP-1 | writes the issues and the test entries into the tests clone, in the documented form | ✅ | `dart test --name 'IK-SNP-1'` |
 | IK-SNP-2 | --output names the folder; --issues-only writes the issues only; without a folder or under -n nothing is written | ✅ | `dart test --name 'IK-SNP-2'` |
 | IK-SNP-3 | :import recreates the issues of a snapshot file | ✅ | `dart test --name 'IK-SNP-3'` |
+
+## 15. Options and --project
+
+**Test file:** `test/v2/options_test.dart` — **ID prefix `IK-OPTS`**
+
+Each option through issuekit's real parser and ToolRunner, IssueService on
+tom_github_api's `FakeGitHubServer`, the `--project` resolver on a temporary
+workspace.
+
+**How to test:** `dart test test/v2/options_test.dart`.
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| IK-OPTS-1 | `:list --output` writes the issues in a format, to a file when named; `--repo tests` lists the test entries | ✅ | `dart test --name 'IK-OPTS-1'` |
+| IK-OPTS-2 | `:search --output` writes the matches in a format | ✅ | `dart test --name 'IK-OPTS-2'` |
+| IK-OPTS-3 | `:summary --output` gives the counts as JSON or rows, and the dashboard as plain | ✅ | `dart test --name 'IK-OPTS-3'` |
+| IK-OPTS-4 | `:scan --output` writes every project's tests as one table after the traversal | ✅ | `dart test --name 'IK-OPTS-4'` |
+| IK-OPTS-5 | `:scan --state` keeps the tests of the issues in that state, listing the issues once | ✅ | `dart test --name 'IK-OPTS-5'` |
+| IK-OPTS-6 | `:edit --module` and `--project` move the test entry; an issue without one changes nothing | ✅ | `dart test --name 'IK-OPTS-6'` |
+| IK-OPTS-7 | `--project` takes a project's id, name or folder name and stores its `project_id`; anything else is refused | ✅ | `dart test --name 'IK-OPTS-7'` |
