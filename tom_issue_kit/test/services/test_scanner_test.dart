@@ -177,6 +177,53 @@ void main() {
         '#',
       );
     });
+
+    test('IK-SCN-8: build-output names are skipped directly under the '
+        'project only; deeper they are ordinary test folders [2026-12-03]', () {
+      createTestFile('build/x_test.dart', "test('D4-1-OUT-1: out', () {});\n");
+      createTestFile(
+        'testlog/x_test.dart',
+        "test('D4-1-OUT-2: out', () {});\n",
+      );
+      createTestFile(
+        'test/build/edge_cases_test.dart',
+        "test('D4-1-BLD-1: build', () {});\n",
+      );
+      createTestFile(
+        'test/out/a_test.dart',
+        "test('D4-1-OUT-3: out', () {});\n",
+      );
+      createTestFile(
+        'test/node_modules/a_test.dart',
+        "test('D4-1-NM-1: no', () {});\n",
+      );
+
+      expect(scanner.scanProject(tempDir.path).map((m) => m.testId).toSet(), {
+        'D4-1-BLD-1',
+        'D4-1-OUT-3',
+      });
+    });
+
+    test('IK-SCN-9: a stub `<PROJECT_ID>-<issue>` is read as the issue\'s '
+        'test still to be written [2026-12-03]', () {
+      createTestFile('test/a_test.dart', '''
+void main() {
+  test('D4-42: array parser crashes on empty arrays', () {});
+  test('D4-PAR-15: nested arrays', () {});
+}
+''');
+      createTestFile('stub_test.go', '// test-id: CR-103\nfunc TestX() {}\n');
+
+      final byId = {
+        for (final m in scanner.scanProject(tempDir.path)) m.testId: m,
+      };
+      expect(byId['D4-42']!.issueNumber, 42);
+      expect(byId['D4-42']!.isStub, isTrue);
+      expect(byId['CR-103']!.issueNumber, 103);
+      expect(byId['CR-103']!.isStub, isTrue);
+      expect(byId['D4-PAR-15']!.isIssueLinked, isFalse);
+      expect(byId['D4-PAR-15']!.isStub, isFalse);
+    });
   });
 
   // ===========================================================================

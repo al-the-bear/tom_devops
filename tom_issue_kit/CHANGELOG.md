@@ -1,3 +1,54 @@
+## 1.7.0
+
+### Added — `:sync` writes the Sync Report; `:aggregate` writes the consolidated baseline
+
+- **`:sync`** reads each linked issue's state after the traversal and prints
+  the Sync Report (Issue, Current, Suggested, Reason): a RESOLVED or CLOSED
+  issue whose linked test fails is a regression (→ NEW, reopened with a
+  comment); a NEW, ANALYZED or ASSIGNED issue with a full test → TESTING; an
+  issue in TESTING whose tests all pass → VERIFYING. `--auto` applies them,
+  `--auto -n` applies nothing.
+- **`:aggregate`** merges the projects' baselines into the consolidated
+  baseline: one row per linked test (Project, Test ID, Description, Issue),
+  one column per run (`MMDD_HHMM`). It prints it (`--output`: plain, csv,
+  json, md, or `<format>:<file>`) with the changes between each test's last
+  two results (regression, fix, new failure). With the new setting
+  `issuekit: tests_clone:` it writes `baselines/consolidated_<MMDD_HHMM>.csv`
+  and `reports/regression_report.md` into that clone, without committing.
+- **`:snapshot`** writes what it fetches: `issues/snapshot_<YYYYMMDD>.json`
+  and `tests/snapshot_<YYYYMMDD>.json` (export time, repository, each issue's
+  number, title, state, labels, body and dates) into `--output` or the tests
+  clone's `snapshots/`. It wrote nothing before. `:import` reads a snapshot
+  file.
+- **`:show`** shows the issue itself (title, state, labels, assignee, dates,
+  description) after the linked tests: its detail view was reachable only in
+  nested mode.
+
+### Fixed
+
+- `:sync --auto` reset every issue with a failing linked test to NEW,
+  reproduction tests of issues in TESTING included, and read testkit's `X/OK`
+  (failing, expected to pass) as a regression.
+- `:aggregate` printed the raw source line as an unquoted CSV field and called
+  every failing test a regression.
+- `:verify` moved an issue to VERIFYING as soon as one project's tests passed,
+  although another project's still failed; it now decides after every project.
+  A failing project printed only `failed`; it names the failing tests.
+- `:testing` and `:verify` set the state as a tag: the old state label stayed
+  beside the new one and the issue's other tags were dropped.
+  `IssueService.updateIssue` takes a `state`.
+- `:validate` printed only the number of errors; it prints them. `:promote`
+  and `:validate` give paths relative to the project.
+- The scanner skipped `build`, `out`, `dist`, ... at any depth (so
+  `test/build/` was never read); they are skipped directly under the project
+  only. A stub (`D4-120`) is read as the issue's test still to be written, so
+  `:scan --missing-tests` and `:testing`'s stub check find it.
+- `--project` never reached `:new`, `:edit`, `:analyze`, `:assign`, `:list` and
+  `:export`: tom_build_base's parser files it as the project filter. They read
+  it from there. The `--project` options of `:scan`, `:validate` and `:sync`
+  could never be given (it is the filter) and are gone.
+- `github_auth: token_file:` expands a leading `~`.
+
 ## 1.6.1
 
 ### Changed — the workspace-only commands need no GitHub token

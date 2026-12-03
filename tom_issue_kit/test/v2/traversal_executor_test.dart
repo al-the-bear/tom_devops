@@ -1,9 +1,10 @@
 /// Unit tests for traversal-based issuekit command executors.
 ///
 /// Tests for ScanExecutor, TestingExecutor, VerifyExecutor, PromoteExecutor,
-/// ValidateExecutor, SyncExecutor, and AggregateExecutor. These executors
-/// use [TestScanner] for filesystem operations and process projects during
-/// workspace traversal.
+/// ValidateExecutor and ShowExecutor. These executors use [TestScanner] for
+/// filesystem operations and process projects during workspace traversal.
+/// SyncExecutor and AggregateExecutor, which report over all projects, are
+/// tested in `sync_aggregate_test.dart`.
 @TestOn('vm')
 library;
 
@@ -197,7 +198,7 @@ void main() {
           .thenReturn(matches);
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenAnswer((_) async => createTestIssue());
 
       final result = await executor.execute(
@@ -287,7 +288,7 @@ void main() {
           .thenReturn(matches);
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenAnswer((_) async => createTestIssue());
 
       final result = await executor.execute(
@@ -324,7 +325,7 @@ void main() {
           .thenReturn(matches);
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenAnswer((_) async => createTestIssue());
 
       final result = await executor.execute(
@@ -371,7 +372,7 @@ void main() {
           .thenReturn({'D4-42-PAR-7': 'OK', 'D4-42-PAR-8': 'OK'});
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenAnswer((_) async => createTestIssue());
 
       final result = await executor.execute(
@@ -1200,433 +1201,6 @@ void main() {
   });
 
   // ===========================================================================
-  // IK-EXE-SYN: SyncExecutor
-  // ===========================================================================
-
-  group('IK-EXE-SYN: SyncExecutor [2026-02-14]', () {
-    late SyncExecutor executor;
-
-    setUp(() {
-      executor = SyncExecutor(mockScanner, mockService);
-    });
-
-    test('IK-EXE-SYN-1: reports passing/failing/not-run', () async {
-      final matches = [
-        createTestIdMatch(testId: 'D4-42-PAR-7', issueNumber: 42),
-        createTestIdMatch(
-          testId: 'D4-42-PAR-8',
-          issueNumber: 42,
-          projectSpecific: 'PAR-8',
-        ),
-        createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-        'D4-42-PAR-8': 'X',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isFalse); // has failures
-      expect(result.message, contains('3 issue-linked test(s)'));
-      expect(result.message, contains('1 passing'));
-      expect(result.message, contains('1 failing'));
-      expect(result.message, contains('1 not run'));
-      expect(result.error, contains('Failing: D4-42-PAR-8'));
-    });
-
-    test('IK-EXE-SYN-2: returns empty when no issue-linked tests', () async {
-      // Return regular tests only (not issue-linked)
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('No issue-linked tests found'));
-    });
-
-    test('IK-EXE-SYN-3: reports when no baseline', () async {
-      final matches = [
-        createTestIdMatch(testId: 'D4-42-PAR-7', issueNumber: 42),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any())).thenReturn(null);
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('no baseline'));
-    });
-
-    test('IK-EXE-SYN-4: success when all issue-linked tests pass', () async {
-      final matches = [
-        createTestIdMatch(testId: 'D4-42-PAR-7', issueNumber: 42),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('1 passing'));
-      expect(result.error, isNull);
-    });
-
-    test('IK-EXE-SYN-5: identifies issues as VERIFYING candidates', () async {
-      // Per spec: when all tests for an issue pass, suggest VERIFYING
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-        ),
-        createTestIdMatch(
-          testId: 'D4-42-PAR-8',
-          issueNumber: 42,
-          projectSpecific: 'PAR-8',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-        'D4-42-PAR-8': 'OK',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('candidates for VERIFYING'));
-      expect(result.message, contains('#42'));
-    });
-
-    test('IK-EXE-SYN-6: detects regressions (OK→X)', () async {
-      // Per spec: detect regressions in baseline status
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'X/OK', // regression: was OK now X
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isFalse);
-      expect(result.message, contains('Regressions'));
-      expect(result.message, contains('D4-42-PAR-7 (#42)'));
-    });
-
-    test('IK-EXE-SYN-7: groups multiple issues separately', () async {
-      // Per spec: group by issue number for per-issue state transitions
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-        ),
-        createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-        'D4-99-LEX-3': 'X',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isFalse); // has failures
-      expect(result.message, contains('1 passing'));
-      expect(result.message, contains('1 failing'));
-      // Issue #42 all pass → VERIFYING candidate
-      expect(result.message, contains('#42'));
-      expect(result.message, contains('candidates for VERIFYING'));
-    });
-
-    test('IK-EXE-SYN-8: skips stubs in per-issue grouping', () async {
-      // Per spec: stubs should not contribute to pass/fail counts
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-        ),
-        createTestIdMatch(
-          testId: 'D4-42',
-          issueNumber: 42,
-          projectSpecific: '',
-          filePath: '/projects/d4rt/test/stub_test.dart',
-          line: 5,
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('1 passing'));
-      // Issue #42 full test passes → VERIFYING candidate
-      expect(result.message, contains('candidates for VERIFYING'));
-    });
-  });
-
-  // ===========================================================================
-  // IK-EXE-AGG: AggregateExecutor
-  // ===========================================================================
-
-  group('IK-EXE-AGG: AggregateExecutor [2026-02-14]', () {
-    late AggregateExecutor executor;
-
-    setUp(() {
-      executor = AggregateExecutor(mockScanner);
-    });
-
-    test('IK-EXE-AGG-1: aggregates issue-linked test results', () async {
-      final matches = [
-        createTestIdMatch(testId: 'D4-42-PAR-7', issueNumber: 42),
-        createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-        'D4-99-LEX-3': 'X',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('2 issue-linked test(s)'));
-      expect(result.message, contains('D4-42-PAR-7'));
-      expect(result.message, contains('OK'));
-      expect(result.message, contains('D4-99-LEX-3'));
-      expect(result.message, contains('#42'));
-      expect(result.message, contains('#99'));
-    });
-
-    test('IK-EXE-AGG-2: returns empty when no issue-linked tests', () async {
-      when(() => mockScanner.scanProject(any())).thenReturn([]);
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('No issue-linked tests to aggregate'));
-    });
-
-    test('IK-EXE-AGG-3: handles missing baseline', () async {
-      final matches = [
-        createTestIdMatch(testId: 'D4-42-PAR-7', issueNumber: 42),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any())).thenReturn(null);
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('NOT RUN'));
-      expect(result.message, contains('#42'));
-    });
-
-    test('IK-EXE-AGG-4: produces CSV-formatted output with Project column',
-        () async {
-      // Per spec: output has Project, Test ID, Description, Issue#, Status
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-          description: 'D4-42-PAR-7: Parser handles arrays',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      // CSV format: Project,TestID,Description,Issue,Status
-      expect(result.message, contains('D4,D4-42-PAR-7,'));
-      expect(result.message, contains('#42'));
-      expect(result.message, contains('OK'));
-    });
-
-    test('IK-EXE-AGG-5: detects regressions in baseline', () async {
-      // Per spec: detect OK→X (regression) and X→OK (fix)
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-          description: 'D4-42-PAR-7: Parser test',
-        ),
-        createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
-          description: 'D4-99-LEX-3: Lexer test',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'X/OK', // regression
-        'D4-99-LEX-3': 'OK/X', // fix
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('Regressions'));
-      expect(result.message, contains('D4-42-PAR-7 (#42)'));
-      expect(result.message, contains('Fixes'));
-      expect(result.message, contains('D4-99-LEX-3 (#99)'));
-    });
-
-    test('IK-EXE-AGG-6: aggregates multiple tests with mixed statuses',
-        () async {
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-          description: 'Parser test',
-        ),
-        createTestIdMatch(
-          testId: 'D4-42-PAR-8',
-          issueNumber: 42,
-          projectSpecific: 'PAR-8',
-          description: 'Parser test 2',
-        ),
-        createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
-          description: 'Lexer test',
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any())).thenReturn({
-        'D4-42-PAR-7': 'OK',
-        'D4-42-PAR-8': 'X',
-        'D4-99-LEX-3': 'OK',
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(),
-      );
-
-      expect(result.success, isTrue);
-      expect(result.message, contains('3 issue-linked test(s)'));
-      // Each entry has CSV format
-      expect(result.message, contains('D4,D4-42-PAR-7'));
-      expect(result.message, contains('D4,D4-42-PAR-8'));
-      expect(result.message, contains('D4,D4-99-LEX-3'));
-    });
-  });
-
-  // ===========================================================================
   // IK-EXE-SHW-TRV: ShowExecutor (traversal path)
   // ===========================================================================
 
@@ -1744,6 +1318,29 @@ void main() {
       expect(result.message, contains('NOT RUN'));
     });
 
+    test('IK-EXE-SHW-9: after the traversal it shows the issue itself; an '
+        'issue that cannot be read fails [2026-12-03]', () async {
+      const args = CliArgs(positionalArgs: ['42']);
+      when(() => mockService.getIssue(42)).thenAnswer(
+        (_) async => createTestIssue(
+          title: 'Array parser crashes on empty arrays',
+          body: 'Steps to reproduce',
+        ),
+      );
+      final shown = await executor.afterTraversal(const [], args);
+      expect(shown!.success, isTrue);
+      expect(
+        shown.message,
+        startsWith('Issue #42: Array parser crashes on empty arrays\nState: open'),
+      );
+      expect(shown.message, endsWith('Steps to reproduce'));
+
+      when(() => mockService.getIssue(42)).thenThrow(Exception('404'));
+      final failed = await executor.afterTraversal(const [], args);
+      expect(failed!.success, isFalse);
+      expect(failed.error, contains('Failed to show issue #42'));
+    });
+
     test('IK-EXE-SHW-9: traversal fails without issue number', () async {
       final result = await executor.execute(
         context,
@@ -1786,7 +1383,7 @@ void main() {
           .thenReturn(matches);
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenThrow(Exception('API unavailable'));
 
       final result = await executor.execute(
@@ -1809,7 +1406,7 @@ void main() {
           .thenReturn(matches);
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenAnswer((_) async => createTestIssue());
 
       await executor.execute(
@@ -1819,7 +1416,7 @@ void main() {
 
       verify(() => mockService.updateIssue(
             issueNumber: 42,
-            tags: ['testing'],
+            state: 'testing',
           )).called(1);
     });
   });
@@ -1845,7 +1442,8 @@ void main() {
       expect(result.error, contains('Missing required argument'));
     });
 
-    test('IK-EXE-VRF-9: service.updateIssue called with verifying on all-pass',
+    test('IK-EXE-VRF-9: service.updateIssue sets the verifying state after '
+        'the traversal when all pass [2026-12-03]',
         () async {
       final matches = [
         createTestIdMatch(testId: 'D4-42-PAR-7', issueNumber: 42),
@@ -1859,18 +1457,23 @@ void main() {
           .thenReturn({'D4-42-PAR-7': 'OK'});
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenAnswer((_) async => createTestIssue());
 
-      await executor.execute(
-        context,
-        const CliArgs(positionalArgs: ['42']),
-      );
+      const args = CliArgs(positionalArgs: ['42']);
+      final result = await executor.execute(context, args);
+      // The move to VERIFYING waits until every project was checked.
+      verifyNever(() => mockService.updateIssue(
+            issueNumber: any(named: 'issueNumber'),
+            state: any(named: 'state'),
+          ));
+      final closing = await executor.afterTraversal([result], args);
 
       verify(() => mockService.updateIssue(
             issueNumber: 42,
-            tags: ['verifying'],
+            state: 'verifying',
           )).called(1);
+      expect(closing!.message, contains('Issue #42 → VERIFYING'));
     });
 
     test('IK-EXE-VRF-10: service.updateIssue NOT called when some fail',
@@ -1891,14 +1494,15 @@ void main() {
       when(() => mockScanner.parseBaseline(any()))
           .thenReturn({'D4-42-PAR-7': 'OK', 'D4-42-PAR-8': 'X'});
 
-      await executor.execute(
-        context,
-        const CliArgs(positionalArgs: ['42']),
-      );
+      const args = CliArgs(positionalArgs: ['42']);
+      final result = await executor.execute(context, args);
+      expect(await executor.afterTraversal([result], args), isNull);
+      // The run prints a failure's error: it names the failing test.
+      expect(result.error, contains('D4-42-PAR-8: X'));
 
       verifyNever(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           ));
     });
 
@@ -1916,180 +1520,50 @@ void main() {
           .thenReturn({'D4-42-PAR-7': 'OK'});
       when(() => mockService.updateIssue(
             issueNumber: any(named: 'issueNumber'),
-            tags: any(named: 'tags'),
+            state: any(named: 'state'),
           )).thenThrow(Exception('API unavailable'));
 
-      final result = await executor.execute(
-        context,
-        const CliArgs(positionalArgs: ['42']),
-      );
+      const args = CliArgs(positionalArgs: ['42']);
+      final result = await executor.execute(context, args);
+      final closing = await executor.afterTraversal([result], args);
 
       // Per spec: verification result is still valid even if API call fails
       expect(result.success, isTrue);
       expect(result.message, contains('ALL PASS'));
-    });
-  });
-
-  // ===========================================================================
-  // IK-EXE-SYN: SyncExecutor (additional spec-driven tests)
-  // ===========================================================================
-
-  group('IK-EXE-SYN: SyncExecutor --auto/--dry-run [2026-02-15]', () {
-    late SyncExecutor executor;
-
-    setUp(() {
-      executor = SyncExecutor(mockScanner, mockService);
+      expect(closing!.success, isTrue);
+      expect(closing.message, contains('could not be set'));
     });
 
-    test('IK-EXE-SYN-9: --auto reopens on regression', () async {
-      final tests = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          filePath: '/projects/d4rt/test/parser_test.dart',
-          line: 15,
+    test('IK-EXE-VRF-12: a project whose tests pass does not verify an issue '
+        'whose tests fail in another project [2026-12-03]', () async {
+      const args = CliArgs(positionalArgs: ['42']);
+      final closing = await executor.afterTraversal([
+        ItemResult.success(
+          path: '/p/a',
+          name: 'a',
+          message: 'ALL PASS — BK-42-BLD-12: OK',
         ),
-      ];
+        ItemResult(
+          path: '/p/b',
+          name: 'b',
+          success: false,
+          message: 'SOME FAIL — D4-42-PAR-8: X/OK',
+          error: 'SOME FAIL — D4-42-PAR-8: X/OK',
+        ),
+      ], args);
 
-      when(() => mockScanner.scanProject(any())).thenReturn(tests);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any()))
-          .thenReturn({'D4-42-PAR-7': 'X/OK'});
-      when(() => mockService.reopenIssue(any(), note: any(named: 'note')))
-          .thenAnswer((_) async => createTestIssue());
-
-      await executor.execute(
-        context,
-        const CliArgs(extraOptions: {'auto': true}),
+      expect(closing, isNull);
+      verifyNever(() => mockService.updateIssue(
+            issueNumber: any(named: 'issueNumber'),
+            state: any(named: 'state'),
+          ));
+      expect(
+        await executor.afterTraversal([
+          ItemResult.success(path: '/p/a', name: 'a', message: 'No tests'),
+        ], args),
+        isNull,
+        reason: 'no project had tests',
       );
-
-      verify(() => mockService.reopenIssue(
-            42,
-            note: 'Regression detected by :sync',
-          )).called(1);
-    });
-
-    test('IK-EXE-SYN-10: --auto with --dry-run does not reopen', () async {
-      final tests = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          filePath: '/projects/d4rt/test/parser_test.dart',
-          line: 15,
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(tests);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any()))
-          .thenReturn({'D4-42-PAR-7': 'X/OK'});
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(
-          extraOptions: {'auto': true},
-          dryRun: true,
-        ),
-      );
-
-      verifyNever(
-          () => mockService.reopenIssue(any(), note: any(named: 'note')));
-      expect(result.message, contains('dry-run'));
-    });
-
-    test('IK-EXE-SYN-11: --auto with service failure continues gracefully',
-        () async {
-      final tests = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          filePath: '/projects/d4rt/test/parser_test.dart',
-          line: 15,
-        ),
-        createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
-          filePath: '/projects/d4rt/test/lexer_test.dart',
-          line: 42,
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(tests);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any()))
-          .thenReturn({
-        'D4-42-PAR-7': 'X/OK',
-        'D4-99-LEX-3': 'X/OK',
-      });
-      // First call fails, second succeeds
-      var callCount = 0;
-      when(() => mockService.reopenIssue(any(), note: any(named: 'note')))
-          .thenAnswer((_) async {
-        callCount++;
-        if (callCount == 1) throw Exception('API error');
-        return createTestIssue();
-      });
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(extraOptions: {'auto': true}),
-      );
-
-      // Should continue despite first failure
-      expect(result.message, contains('Regressions'));
-    });
-
-    test('IK-EXE-SYN-12: dry-run appends message note', () async {
-      final tests = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          filePath: '/projects/d4rt/test/parser_test.dart',
-          line: 15,
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(tests);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any()))
-          .thenReturn({'D4-42-PAR-7': 'OK'});
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(dryRun: true),
-      );
-
-      expect(result.message, contains('(dry-run: no changes applied)'));
-    });
-
-    test('IK-EXE-SYN-13: --auto with all passing does not reopen', () async {
-      final tests = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          filePath: '/projects/d4rt/test/parser_test.dart',
-          line: 15,
-        ),
-      ];
-
-      when(() => mockScanner.scanProject(any())).thenReturn(tests);
-      when(() => mockScanner.readLatestBaseline(any()))
-          .thenReturn('content');
-      when(() => mockScanner.parseBaseline(any()))
-          .thenReturn({'D4-42-PAR-7': 'OK'});
-
-      await executor.execute(
-        context,
-        const CliArgs(extraOptions: {'auto': true}),
-      );
-
-      verifyNever(
-          () => mockService.reopenIssue(any(), note: any(named: 'note')));
     });
   });
 

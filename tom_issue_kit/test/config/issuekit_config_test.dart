@@ -308,5 +308,46 @@ versioner:
         await tempDir.delete(recursive: true);
       }
     });
+
+    test('IK-CFG-23: tests_clone is read and resolved against the workspace '
+        'root; absent, there is none [2026-12-03]', () async {
+      final tempDir = Directory.systemTemp.createTempSync('issuekit_clone_');
+      try {
+        File(path.join(tempDir.path, 'buildkit_master.yaml')).writeAsStringSync(
+          'issuekit:\n  tests_clone: ../tom_tests\n',
+        );
+        final config = await IssueKitConfig.load(tempDir.path);
+        expect(config.testsClone, '../tom_tests');
+        expect(
+          config.testsCloneIn(tempDir.path),
+          path.normalize(path.join(tempDir.path, '..', 'tom_tests')),
+        );
+        expect(config.testsCloneIn('/abs'), '/tom_tests');
+
+        File(
+          path.join(tempDir.path, 'buildkit_master.yaml'),
+        ).writeAsStringSync('issuekit: {}\n');
+        final none = await IssueKitConfig.load(tempDir.path);
+        expect(none.testsCloneIn(tempDir.path), isNull);
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
+  test('IK-CFG-24: token_file expands a leading ~ to the home folder '
+      '[2026-12-03]', () {
+    expect(
+      GitHubAuthConfig.expandHome('~/.tom/github_token', {'HOME': '/home/a'}),
+      '/home/a/.tom/github_token',
+    );
+    expect(
+      GitHubAuthConfig.expandHome('~', {'USERPROFILE': r'C:\Users\a'}),
+      r'C:\Users\a',
+    );
+    expect(GitHubAuthConfig.expandHome('/etc/token', {'HOME': '/h'}), '/etc/token');
+    expect(GitHubAuthConfig.expandHome('~other/x', {'HOME': '/h'}), '~other/x');
+    expect(GitHubAuthConfig.expandHome(null), isNull);
+    final auth = GitHubAuthConfig.tryParse({'token_file': '~/t'})!;
+    expect(auth.tokenFile, isNot(startsWith('~')));
   });
 }

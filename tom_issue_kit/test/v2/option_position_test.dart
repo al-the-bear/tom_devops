@@ -105,6 +105,30 @@ void main() {
       ).called(1);
     });
 
+    test('F-SCF13-5: `--project` reaches a command that visits no projects, '
+        'before or after its name, although the parser files it as the '
+        'project filter [2026-12-03]', () async {
+      for (final argv in [
+        [':list', '--project', 'D4'],
+        ['--project', 'D4', ':list'],
+        [':list', '-p', 'D4'],
+      ]) {
+        stubList();
+        await ListExecutor(service).executeWithoutTraversal(_parse(argv));
+        verify(
+          () => service.listIssues(
+            state: null,
+            severity: null,
+            project: 'D4',
+            tags: null,
+            reporter: null,
+            includeAll: false,
+            sort: null,
+          ),
+        ).called(1);
+      }
+    });
+
     test(
       'F-SCF13-4: `:search parser --repo tests` — a positional and a '
       'trailing option together, the documented shape [2026-09-29] (PASS)',

@@ -158,7 +158,9 @@ void main() {
       final cmd = issuekitTool.commands.firstWhere((c) => c.name == 'scan');
       final optionNames = cmd.options.map((o) => o.name).toSet();
 
-      expect(optionNames, contains('project'));
+      // `--project` is the traversal's project filter (`-p`), not a :scan
+      // option: the parser gives it to the filter wherever it stands.
+      expect(optionNames, isNot(contains('project')));
       expect(optionNames, contains('state'));
       expect(optionNames, contains('missing-tests'));
       expect(optionNames, contains('output'));
@@ -169,7 +171,8 @@ void main() {
       final optionNames = cmd.options.map((o) => o.name).toSet();
 
       expect(optionNames, contains('auto'));
-      expect(optionNames, contains('project'));
+      // `--project` is the traversal's project filter (`-p`).
+      expect(optionNames, isNot(contains('project')));
       expect(optionNames, contains('dry-run'));
     });
   });

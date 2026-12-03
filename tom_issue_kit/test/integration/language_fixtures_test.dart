@@ -489,7 +489,7 @@ void main() {
     when(
       () => service.updateIssue(
         issueNumber: any(named: 'issueNumber'),
-        tags: any(named: 'tags'),
+        state: any(named: 'state'),
       ),
     ).thenAnswer((_) async => createTestIssue());
   });

@@ -78,10 +78,12 @@ class IssueService {
     );
   }
 
-  /// Update an existing issue.
+  /// Update an existing issue. [state] replaces its state label (`testing`,
+  /// `verifying`, ...); [tags] replaces its free tags.
   Future<GitHubIssue> updateIssue({
     required int issueNumber,
     String? title,
+    String? state,
     String? severity,
     String? context,
     String? expected,
@@ -98,9 +100,10 @@ class IssueService {
 
     // Build new labels if needed
     List<String>? labels;
-    if (severity != null || tags != null || project != null) {
+    if (state != null || severity != null || tags != null || project != null) {
       labels = _updateLabels(
         current: current.labels.map((l) => l.name).toList(),
+        newState: state,
         newSeverity: severity,
         newTags: tags,
         newProject: project,
@@ -661,6 +664,9 @@ class IssueService {
   /// The tests repository (`owner/repo`).
   String get testsRepo => _testsRepo;
 
+  /// The issues repository (`owner/repo`).
+  String get issuesRepo => _issuesRepo;
+
   /// Dispatch the test workflow [workflow] on [ref] of the tests repository
   /// via GitHub Actions.
   ///
@@ -832,11 +838,11 @@ class IssueService {
 
 - **Issue**: #$issueNumber
 - **Project**: $project
-${module != null ? '- **Module**: $module\n' : ''}- **Status**: Stub (no dart test yet)
+${module != null ? '- **Module**: $module\n' : ''}- **Status**: Stub (no test yet)
 
 ## Linked Tests
 
-_No dart tests linked yet. Create a test with ID `$testId-XXX-N` to link it._
+_No tests linked yet. Create a test with ID `$testId-XXX-N` to link it._
 ''',
       labels: labels,
     );

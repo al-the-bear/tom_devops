@@ -54,6 +54,11 @@ class TestIdMatch {
   /// ID is in the reported name itself.
   final String? identifier;
 
+  /// The test's description: its name after `<ID>: ` without the creation
+  /// date and expectation testkit strips too, or for a marked test the
+  /// declaration's name ([identifier]); empty when neither is known.
+  final String name;
+
   /// The language of the test file ([TestLanguage.name]).
   final String language;
 
@@ -70,6 +75,7 @@ class TestIdMatch {
     required this.line,
     required this.description,
     this.identifier,
+    this.name = '',
     this.language = 'dart',
     List<int>? lines,
   }) : lines = lines ?? [line];
@@ -85,6 +91,36 @@ class TestIdMatch {
 
   @override
   String toString() => 'TestIdMatch($testId at $filePath:$line)';
+}
+
+/// A testkit baseline's runs and each row's result per run
+/// ([TestScanner.parseBaselineHistory]).
+class BaselineHistory {
+  const BaselineHistory(this.runs, this.results);
+
+  /// The runs, oldest first, as `MMDD_HHMM`.
+  final List<String> runs;
+
+  /// Row key ([TestScanner.parseBaseline]) -> the result per run (`OK`, `X`,
+  /// `-`, or empty).
+  final Map<String, List<String>> results;
+
+  /// The results per run of the test [match]: one row's, or for several
+  /// rows (subtests, parameters) `X` where any failed, `OK` where all
+  /// passed, else the first row's; null when the baseline has no row of it.
+  List<String>? resultsOf(TestIdMatch match) {
+    final keys = baselineRowKeys(match, results.keys);
+    if (keys.isEmpty) return null;
+    return [
+      for (var r = 0; r < runs.length; r++)
+        () {
+          final cells = [for (final k in keys) results[k]![r]];
+          if (cells.contains('X')) return 'X';
+          if (cells.every((c) => c == 'OK')) return 'OK';
+          return cells.first;
+        }(),
+    ];
+  }
 }
 
 /// A test ID: upper-case segments joined by `-`, each optionally followed by
@@ -312,10 +348,14 @@ TestLanguage? testLanguageOf(String fileName) {
   return null;
 }
 
-/// Folders the scanner never enters: dependencies, build outputs and
-/// testkit's own output.
-const _skippedFolders = {
-  'node_modules',
+/// Folders the scanner enters at no depth: installed dependencies and
+/// bytecode caches.
+const _skippedFolders = {'node_modules', '__pycache__'};
+
+/// Folders the scanner does not enter directly under the project root: build
+/// output, vendored dependencies, virtual environments and testkit's own
+/// output. Deeper down the names are ordinary folders (`test/build/`).
+const _skippedRootFolders = {
   'build',
   'target',
   'dist',
@@ -323,7 +363,6 @@ const _skippedFolders = {
   'coverage',
   'vendor',
   'venv',
-  '__pycache__',
   'testlog',
 };
 
@@ -388,7 +427,9 @@ class TestScanner {
     for (final entry in entries) {
       final name = p.basename(entry.path);
       if (entry is Directory) {
-        if (isSkippedFolderName(name) || _skippedFolders.contains(name)) {
+        if (isSkippedFolderName(name) ||
+            _skippedFolders.contains(name) ||
+            (isProjectRoot && _skippedRootFolders.contains(name))) {
           continue;
         }
         _scanFolder(entry, isProjectRoot: false, results: results);
@@ -453,18 +494,28 @@ class TestScanner {
         }
       }
 
+      // A stub, `<PROJECT_ID>-<issue>` (`D4-42`): the issue's test still to
+      // be written, no project-specific part yet.
+      final rest = idMatch.group(3)!;
+      final isStub =
+          idMatch.group(2) == null && RegExp(r'^\d+$').hasMatch(rest);
       results.add(
         TestIdMatch(
           testId: rawId,
           projectId: idMatch.group(1)!,
-          issueNumber: idMatch.group(2) != null
+          issueNumber: isStub
+              ? int.parse(rest)
+              : idMatch.group(2) != null
               ? int.tryParse(idMatch.group(2)!)
               : null,
-          projectSpecific: idMatch.group(3)!,
+          projectSpecific: isStub ? '' : rest,
           filePath: file.path,
           line: i + 1,
           description: line.trim(),
           identifier: identifier,
+          name: markerId != null
+              ? (identifier ?? '')
+              : _nameAfterId(line, rawId),
           language: language.name,
           lines: idLines,
         ),
@@ -545,6 +596,40 @@ class TestScanner {
     return results;
   }
 
+  /// Parse a testkit baseline CSV into its runs and each row's result per
+  /// run, keyed like [parseBaseline]. A run is named by its column's
+  /// timestamp as `MMDD_HHMM` (`[02-11 08:00]` -> `0211_0800`; a second run of
+  /// the same minute gets `_2`); a result is the part of the cell before `/`
+  /// (`OK`, `X`, `-`), empty where the cell is.
+  BaselineHistory parseBaselineHistory(String csvContent) {
+    final lines = csvContent.split('\n');
+    final header = _parseCsvLine(lines.first);
+    if (header.length < 4) return const BaselineHistory([], {});
+    final runs = <String>[];
+    for (final cell in header.skip(3)) {
+      final m = RegExp(r'\[(\d\d)-(\d\d) (\d\d):(\d\d)\]').firstMatch(cell);
+      var label = m == null ? cell.trim() : '${m[1]}${m[2]}_${m[3]}${m[4]}';
+      var n = 2;
+      final base = label;
+      while (runs.contains(label)) {
+        label = '${base}_${n++}';
+      }
+      runs.add(label);
+    }
+    final results = <String, List<String>>{};
+    for (var i = 1; i < lines.length; i++) {
+      if (lines[i].trim().isEmpty) break;
+      final parts = _parseCsvLine(lines[i]);
+      if (parts.length < 4) continue;
+      final id = parts[0].trim();
+      results[id.isNotEmpty ? id : rowKey(parts[1], parts[2])] = [
+        for (var r = 0; r < runs.length; r++)
+          3 + r < parts.length ? parts[3 + r].split('/').first.trim() : '',
+      ];
+    }
+    return BaselineHistory(runs, results);
+  }
+
   /// The key [parseBaseline] gives a row without an ID.
   static String rowKey(String groups, String description) =>
       '\u0001$groups\u0001$description';
@@ -576,6 +661,25 @@ class TestScanner {
   }
 }
 
+/// The free-text name on [line] after `<id>:`, up to the quote that opened
+/// it, without testkit's ` [<creation date>]` and ` (PASS|FAIL)`.
+String _nameAfterId(String line, String id) {
+  final at = line.indexOf(id);
+  if (at < 0) return '';
+  final quote = at > 0 ? line[at - 1] : '';
+  var rest = line
+      .substring(at + id.length)
+      .replaceFirst(RegExp(r'^\s*:\s*'), '');
+  if ('\'"`'.contains(quote) && quote.isNotEmpty) {
+    final end = rest.indexOf(quote);
+    if (end >= 0) rest = rest.substring(0, end);
+  }
+  return rest
+      .replaceFirst(RegExp(r'\s*\((?:PASS|FAIL)\)\s*$'), '')
+      .replaceFirst(RegExp(r'\s*\[\d{4}-\d{2}-\d{2}[^\]]*\]\s*$'), '')
+      .trim();
+}
+
 /// The status a testkit baseline ([TestScanner.parseBaseline]) gives the
 /// test [match], or null when it lists no row of it.
 ///
@@ -588,29 +692,32 @@ class TestScanner {
 /// `Suite.Name`). Several rows (subtests, parameters) give the first status
 /// that is not OK, else OK.
 String? baselineStatus(TestIdMatch match, Map<String, String> statuses) {
-  final byId = statuses[match.testId];
-  if (byId != null) return byId;
-  final identifier = match.identifier;
-  if (identifier == null) return null;
-
-  final found = <String>[];
-  for (final MapEntry(:key, :value) in statuses.entries) {
-    if (!key.startsWith('\u0001')) continue;
-    final split = key.indexOf('\u0001', 1);
-    if (split < 0) continue;
-    if (_rowNames(
-      identifier,
-      groups: key.substring(1, split),
-      description: key.substring(split + 1),
-    )) {
-      found.add(value);
-    }
-  }
+  final found = [
+    for (final key in baselineRowKeys(match, statuses.keys)) statuses[key]!,
+  ];
   if (found.isEmpty) return null;
   return found.firstWhere(
     (s) => !s.startsWith('OK'),
     orElse: () => found.first,
   );
+}
+
+/// The keys ([TestScanner.parseBaseline]) of the baseline rows that belong
+/// to the test [match], by the rules of [baselineStatus]; empty when none.
+List<String> baselineRowKeys(TestIdMatch match, Iterable<String> keys) {
+  if (keys.contains(match.testId)) return [match.testId];
+  final identifier = match.identifier;
+  if (identifier == null) return const [];
+  return [
+    for (final key in keys)
+      if (key.startsWith('\u0001') && key.indexOf('\u0001', 1) > 0)
+        if (_rowNames(
+          identifier,
+          groups: key.substring(1, key.indexOf('\u0001', 1)),
+          description: key.substring(key.indexOf('\u0001', 1) + 1),
+        ))
+          key,
+  ];
 }
 
 /// Whether a baseline row of [groups] and [description] is the test a runner

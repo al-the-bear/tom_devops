@@ -272,18 +272,14 @@ const searchOptions = <OptionDefinition>[
 /// Options for :scan command.
 const scanOptions = <OptionDefinition>[
   OptionDefinition.option(
-    name: 'project',
-    description: 'Only scan within a specific project',
-    valueName: 'name',
-  ),
-  OptionDefinition.option(
     name: 'state',
     description: 'Only scan for issues in a specific state',
     valueName: 'state',
   ),
   OptionDefinition.flag(
     name: 'missing-tests',
-    description: 'Show issues with only stub test entries (no dart test yet)',
+    description:
+        'Show the stubs: issue-linked IDs without a project-specific part',
   ),
   OptionDefinition.option(
     name: 'output',
@@ -311,11 +307,6 @@ const promoteOptions = <OptionDefinition>[
 
 /// Options for :validate command.
 const validateOptions = <OptionDefinition>[
-  OptionDefinition.option(
-    name: 'project',
-    description: 'Only validate a specific project',
-    valueName: 'name',
-  ),
   OptionDefinition.flag(
     name: 'fix',
     description: 'Automatically fix simple conflicts',
@@ -326,7 +317,7 @@ const validateOptions = <OptionDefinition>[
 const linkOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'test-id',
-    description: 'The dart test ID to link (required)',
+    description: 'The test ID to link (required)',
     valueName: 'id',
   ),
   OptionDefinition.option(
@@ -350,11 +341,6 @@ const syncOptions = <OptionDefinition>[
   OptionDefinition.flag(
     name: 'auto',
     description: 'Automatically apply state transitions and reopens',
-  ),
-  OptionDefinition.option(
-    name: 'project',
-    description: 'Only sync issues for a specific project',
-    valueName: 'name',
   ),
   OptionDefinition.flag(
     name: 'dry-run',

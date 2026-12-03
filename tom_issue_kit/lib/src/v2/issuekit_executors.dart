@@ -1,12 +1,16 @@
 /// Issuekit v2 command executors.
 ///
 /// These executors implement the issuekit commands using the v2 ToolRunner
-/// framework. Core commands (:new, :edit, :show, :list, :search, :close,
-/// :reopen) are wired to [IssueService]. Remaining commands are stubs.
+/// framework. The commands on the trackers are wired to [IssueService]; the
+/// traversal commands read each project's test sources and baselines through
+/// [TestScanner], and those that sum up over the projects (`:verify`,
+/// `:show`, `:sync`, `:aggregate`) report in `afterTraversal`.
 library;
 
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:path/path.dart' as p;
 
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:tom_github_api/tom_github_api.dart' show GitHubIssue;
@@ -27,6 +31,24 @@ int? _parseIssueNumber(CliArgs args) {
   return int.tryParse(args.positionalArgs.first);
 }
 
+/// Where [m] is: its file relative to the project, and its line.
+String _where(CommandContext context, TestIdMatch m) =>
+    '${p.relative(m.filePath, from: context.path)}:${m.line}';
+
+/// [args]' options for [command], with `project` taken from the project
+/// patterns when it is not among them: tom_build_base's parser reads
+/// `--project` (`-p`) as the traversal's project filter wherever it stands,
+/// so a command that visits no projects finds its `--project <name>` there.
+Map<String, dynamic> _optionsWithProject(CliArgs args, String command) {
+  final opts = args.optionsFor(command);
+  if (opts['project'] != null) return opts;
+  final patterns = [
+    ...args.projectPatterns,
+    ...?args.commandArgs[command]?.projectPatterns,
+  ];
+  return patterns.isEmpty ? opts : {...opts, 'project': patterns.last};
+}
+
 /// Split a comma-separated option value into a list of trimmed strings.
 List<String> _splitTags(String? value) {
   if (value == null || value.isEmpty) return [];
@@ -39,13 +61,15 @@ List<String> _splitTags(String? value) {
 
 /// Parse an import file (JSON format) into a list of entry maps.
 ///
-/// Expected format: JSON array of objects with 'title', 'body', 'labels' fields.
+/// Expected format: JSON array of objects with 'title', 'body', 'labels'
+/// fields, or a `:snapshot` file (an object whose `issues` holds them).
 /// Falls back to treating each non-empty line as a title if JSON parsing fails.
 List<Map<String, dynamic>> _parseImportFile(String content) {
   try {
     final decoded = jsonDecode(content);
-    if (decoded is List) {
-      return decoded.cast<Map<String, dynamic>>();
+    final entries = decoded is Map ? decoded['issues'] : decoded;
+    if (entries is List) {
+      return entries.cast<Map<String, dynamic>>();
     }
     return [];
   } on FormatException {
@@ -89,7 +113,7 @@ class NewIssueExecutor extends CommandExecutor {
       return const ToolResult.failure('Missing required argument: title');
     }
     final title = args.positionalArgs.first;
-    final opts = args.optionsFor('new');
+    final opts = _optionsWithProject(args, 'new');
 
     if (args.dryRun) {
       final severity = opts['severity'] as String? ?? 'normal';
@@ -175,7 +199,7 @@ class EditIssueExecutor extends CommandExecutor {
         'Missing required argument: issue number',
       );
     }
-    final opts = args.optionsFor('edit');
+    final opts = _optionsWithProject(args, 'edit');
 
     if (args.dryRun) {
       final fields = <String>[];
@@ -262,7 +286,7 @@ class AnalyzeExecutor extends CommandExecutor {
         'Missing required argument: issue number',
       );
     }
-    final opts = args.optionsFor('analyze');
+    final opts = _optionsWithProject(args, 'analyze');
 
     if (args.dryRun) {
       final project = opts['project'] as String?;
@@ -345,7 +369,7 @@ class AssignExecutor extends CommandExecutor {
         'Missing required argument: issue number',
       );
     }
-    final opts = args.optionsFor('assign');
+    final opts = _optionsWithProject(args, 'assign');
     final project = opts['project'] as String?;
     if (project == null) {
       return const ToolResult.failure('Missing required option: --project');
@@ -451,7 +475,7 @@ class TestingExecutor extends CommandExecutor {
     // Per spec: update issue labels to TESTING and test entry to has-tests
     if (!args.dryRun) {
       try {
-        await service.updateIssue(issueNumber: issueNumber, tags: ['testing']);
+        await service.updateIssue(issueNumber: issueNumber, state: 'testing');
       } on Exception {
         // API call may fail — scan result is still valid
       }
@@ -524,25 +548,59 @@ class VerifyExecutor extends CommandExecutor {
       }
     }
 
-    final statusLine = allPass ? 'ALL PASS' : 'SOME FAIL';
-
-    // Per spec: if all pass, update issue to VERIFYING and test entry to all-pass
-    if (allPass && !args.dryRun) {
-      try {
-        await service.updateIssue(
-          issueNumber: issueNumber,
-          tags: ['verifying'],
-        );
-      } on Exception {
-        // API call may fail — verification result is still valid
-      }
-    }
-
+    final report =
+        '${allPass ? 'ALL PASS' : 'SOME FAIL'} — ${results.join(', ')}';
     return ItemResult(
       path: context.path,
       name: context.name,
       success: allPass,
-      message: '$statusLine — ${results.join(', ')}',
+      message: report,
+      // The run prints a failure's error, not its message.
+      error: allPass ? null : report,
+    );
+  }
+
+  /// Moves the issue to VERIFYING once every project has been checked: only
+  /// when no project failed and at least one had passing tests, so a project
+  /// whose tests pass does not verify an issue whose tests fail elsewhere.
+  @override
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    final issueNumber = _parseIssueNumber(args);
+    if (issueNumber == null || results.any((r) => !r.success)) return null;
+    final passed = results.where(
+      (r) => r.message?.startsWith('ALL PASS') ?? false,
+    );
+    if (passed.isEmpty) return null;
+    final tests = passed
+        .map((r) => r.message!.split(', ').length)
+        .fold<int>(0, (a, b) => a + b);
+    final where =
+        'all $tests linked test(s) pass in ${passed.length} '
+        'project(s)';
+    if (args.dryRun) {
+      return ItemResult.success(
+        path: 'tom_issues',
+        name: '#$issueNumber',
+        message: 'Would move issue #$issueNumber to VERIFYING: $where',
+      );
+    }
+    try {
+      await service.updateIssue(issueNumber: issueNumber, state: 'verifying');
+    } on Exception catch (e) {
+      // The verification stands; only the label could not be written.
+      return ItemResult.success(
+        path: 'tom_issues',
+        name: '#$issueNumber',
+        message: '$where; the verifying label could not be set: $e',
+      );
+    }
+    return ItemResult.success(
+      path: 'tom_issues',
+      name: '#$issueNumber',
+      message: 'Issue #$issueNumber → VERIFYING: $where',
     );
   }
 }
@@ -768,7 +826,7 @@ class ListExecutor extends CommandExecutor {
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final opts = args.optionsFor('list');
+    final opts = _optionsWithProject(args, 'list');
 
     try {
       final issues = await service.listIssues(
@@ -901,21 +959,6 @@ class ShowExecutor extends CommandExecutor {
 
     try {
       final issue = await service.getIssue(issueNumber);
-
-      final labels = issue.labels.map((l) => l.name).join(', ');
-      final body = issue.body ?? '(no description)';
-      final assignee = issue.assignee?.login ?? 'unassigned';
-
-      final detail = StringBuffer()
-        ..writeln('Issue #${issue.number}: ${issue.title}')
-        ..writeln('State: ${issue.state}')
-        ..writeln('Labels: $labels')
-        ..writeln('Assignee: $assignee')
-        ..writeln('Created: ${issue.createdAt}')
-        ..writeln('Updated: ${issue.updatedAt}')
-        ..writeln()
-        ..writeln(body);
-
       return ToolResult(
         success: true,
         processedCount: 1,
@@ -923,7 +966,7 @@ class ShowExecutor extends CommandExecutor {
           ItemResult.success(
             path: 'tom_issues',
             name: '#${issue.number}',
-            message: detail.toString(),
+            message: _detail(issue),
           ),
         ],
       );
@@ -932,6 +975,50 @@ class ShowExecutor extends CommandExecutor {
     } on Exception catch (e) {
       return ToolResult.failure('Failed to show issue: $e');
     }
+  }
+
+  /// After the projects' linked tests, the issue itself: the runner calls
+  /// [executeWithoutTraversal] only in nested mode, so a workspace run shows
+  /// the issue here.
+  @override
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    final issueNumber = _parseIssueNumber(args);
+    if (issueNumber == null) return null;
+    try {
+      final issue = await service.getIssue(issueNumber);
+      return ItemResult.success(
+        path: 'tom_issues',
+        name: '#${issue.number}',
+        message: _detail(issue),
+      );
+    } on Exception catch (e) {
+      return ItemResult.failure(
+        path: 'tom_issues',
+        name: '#$issueNumber',
+        error: 'Failed to show issue #$issueNumber: $e',
+      );
+    }
+  }
+
+  /// The issue as `:show` prints it: title, state, labels, assignee, dates
+  /// and body.
+  static String _detail(GitHubIssue issue) {
+    final labels = issue.labels.map((l) => l.name).join(', ');
+    final assignee = issue.assignee?.login ?? 'unassigned';
+    return (StringBuffer()
+          ..writeln('Issue #${issue.number}: ${issue.title}')
+          ..writeln('State: ${issue.state}')
+          ..writeln('Labels: $labels')
+          ..writeln('Assignee: $assignee')
+          ..writeln('Created: ${issue.createdAt}')
+          ..writeln('Updated: ${issue.updatedAt}')
+          ..writeln()
+          ..writeln(issue.body ?? '(no description)'))
+        .toString()
+        .trimRight();
   }
 }
 
@@ -1197,7 +1284,7 @@ class PromoteExecutor extends CommandExecutor {
       return ItemResult.success(
         path: context.path,
         name: context.name,
-        message: 'Would rename $testId → $newId in ${m.filePath}:${m.line}',
+        message: 'Would rename $testId → $newId in ${_where(context, m)}',
       );
     }
 
@@ -1211,7 +1298,7 @@ class PromoteExecutor extends CommandExecutor {
     return ItemResult.success(
       path: context.path,
       name: context.name,
-      message: 'Promoted $testId → $newId in ${m.filePath}:${m.line}',
+      message: 'Promoted $testId → $newId in ${_where(context, m)}',
     );
   }
 }
@@ -1277,7 +1364,7 @@ class ValidateExecutor extends CommandExecutor {
           continue;
         }
         final locations = entry.value
-            .map((m) => '${m.filePath}:${m.line}')
+            .map((m) => _where(context, m))
             .join(' AND ');
         errors.add('Duplicate ${entry.key}: $locations');
       }
@@ -1293,17 +1380,17 @@ class ValidateExecutor extends CommandExecutor {
         if (dryRun) {
           fixed.add(
             'Would remove ${regular.testId} (promoted ${linked.testId} '
-            'exists) from ${regular.filePath}:${regular.line}',
+            'exists) from ${_where(context, regular)}',
           );
         } else {
           final result = _removeTestId(regular);
           if (result != null) {
             fixed.add(
-              'Removed ${regular.testId} from ${regular.filePath}:${regular.line}',
+              'Removed ${regular.testId} from ${_where(context, regular)}',
             );
           } else {
             errors.add(
-              'Failed to fix: ${regular.testId} at ${regular.filePath}:${regular.line}',
+              'Failed to fix: ${regular.testId} at ${_where(context, regular)}',
             );
           }
         }
@@ -1354,7 +1441,8 @@ class ValidateExecutor extends CommandExecutor {
       name: context.name,
       success: errors.isEmpty,
       message: parts.join('\n'),
-      error: errors.isNotEmpty ? '${errors.length} validation error(s)' : null,
+      // The run prints a failure's error, not its message.
+      error: errors.isNotEmpty ? parts.join('\n') : null,
     );
   }
 
@@ -1469,30 +1557,30 @@ class LinkExecutor extends CommandExecutor {
 
 /// Executor for :sync command.
 ///
-/// Per-project: scans for issue-linked tests, reads baselines, reports
-/// which tests pass/fail. Groups results by issue number and detects:
-/// - Issues with all tests passing (candidates for VERIFYING)
-/// - Issues with failing tests
-/// - Issues with stubs only (missing full tests)
-/// - Potential regressions (tests that were OK but now fail)
+/// Per project it reads the issue-linked tests and their latest baseline
+/// status; after the traversal it reads each issue's state and writes the
+/// Sync Report: the issues whose state the tests call for changing.
+/// - an issue RESOLVED or CLOSED whose test now fails: a regression,
+///   reopened (back to NEW);
+/// - an issue NEW, ANALYZED or ASSIGNED with a full test: TESTING;
+/// - an issue in TESTING whose tests all pass: VERIFYING.
+/// With `--auto` (and without `-n`) the changes are applied.
 class SyncExecutor extends CommandExecutor {
   final TestScanner scanner;
   final IssueService service;
+
+  /// The linked tests the projects reported, by issue number.
+  final _tests = <int, List<_LinkedTest>>{};
 
   SyncExecutor(this.scanner, this.service);
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    final opts = args.optionsFor('sync');
-    final autoApply = opts['auto'] == true;
-    final dryRun = args.dryRun;
-
-    final allTests = scanner
+    final tests = scanner
         .scanProject(context.path)
-        .where((m) => m.isIssueLinked)
+        .where((m) => m.isIssueLinked && !m.isStub)
         .toList();
-
-    if (allTests.isEmpty) {
+    if (tests.isEmpty) {
       return ItemResult.success(
         path: context.path,
         name: context.name,
@@ -1500,193 +1588,379 @@ class SyncExecutor extends CommandExecutor {
       );
     }
 
-    // Read baseline
     final baselineContent = scanner.readLatestBaseline(context.path);
-    if (baselineContent == null) {
-      return ItemResult.success(
-        path: context.path,
-        name: context.name,
-        message: '${allTests.length} issue-linked test(s) — no baseline',
-      );
-    }
-
-    final statuses = scanner.parseBaseline(baselineContent);
-
-    // Group tests by issue number for state transition detection
-    final byIssue = <int, List<TestIdMatch>>{};
-    for (final test in allTests) {
-      if (test.issueNumber != null) {
-        byIssue.putIfAbsent(test.issueNumber!, () => []).add(test);
+    final statuses = baselineContent == null
+        ? const <String, String>{}
+        : scanner.parseBaseline(baselineContent);
+    var passing = 0, failing = 0, notRun = 0;
+    for (final t in tests) {
+      final status = baselineStatus(t, statuses);
+      if (status == null) {
+        notRun++;
+      } else if (status.startsWith('OK')) {
+        passing++;
+      } else {
+        failing++;
       }
+      _tests
+          .putIfAbsent(t.issueNumber!, () => [])
+          .add(_LinkedTest(t.testId, status));
     }
 
-    final passing = <String>[];
-    final failing = <String>[];
-    final notRun = <String>[];
-    final regressions = <String>[];
-    final allPassIssues = <int>[];
-    final failingIssues = <int>[];
-
-    for (final entry in byIssue.entries) {
-      final issueNum = entry.key;
-      var issueAllPass = true;
-      final fullTests = entry.value.where((t) => !t.isStub).toList();
-
-      for (final test in fullTests) {
-        final status = baselineStatus(test, statuses);
-        if (status == null) {
-          notRun.add(test.testId);
-          issueAllPass = false;
-        } else if (status.startsWith('OK')) {
-          passing.add(test.testId);
-        } else {
-          failing.add(test.testId);
-          issueAllPass = false;
-          // Detect regression: status contains OK→X pattern
-          if (status.contains('/') && status.contains('OK')) {
-            regressions.add('${test.testId} (#$issueNum)');
-          }
-        }
-      }
-
-      if (fullTests.isNotEmpty && issueAllPass) {
-        allPassIssues.add(issueNum);
-      } else if (!issueAllPass) {
-        failingIssues.add(issueNum);
-      }
-    }
-
-    // Per spec: with --auto, apply state transitions
-    if (autoApply && !dryRun) {
-      // Reopen issues with regressions
-      for (final entry in byIssue.entries) {
-        final issueNum = entry.key;
-        final fullTests = entry.value.where((t) => !t.isStub).toList();
-        final hasRegression = fullTests.any((t) {
-          final s = baselineStatus(t, statuses);
-          if (s == null || !s.contains('/')) return false;
-          final parts = s.split('/');
-          return parts.length == 2 &&
-              parts[0].trim() == 'X' &&
-              parts[1].trim() == 'OK';
-        });
-        if (hasRegression) {
-          try {
-            await service.reopenIssue(
-              issueNum,
-              note: 'Regression detected by :sync',
-            );
-          } on Exception {
-            // API failure — continue with other issues
-          }
-        }
-      }
-    }
-
-    // Build message
-    final parts = <String>[];
-    if (passing.isNotEmpty) parts.add('${passing.length} passing');
-    if (failing.isNotEmpty) parts.add('${failing.length} failing');
-    if (notRun.isNotEmpty) parts.add('${notRun.length} not run');
-
-    final msg = StringBuffer(
-      '${allTests.length} issue-linked test(s): ${parts.join(', ')}',
-    );
-
-    if (allPassIssues.isNotEmpty) {
-      final nums = allPassIssues.map((n) => '#$n').join(', ');
-      msg.write('\nAll pass: $nums (candidates for VERIFYING)');
-    }
-    if (regressions.isNotEmpty) {
-      msg.write('\nRegressions: ${regressions.join(', ')}');
-    }
-    if (dryRun) {
-      msg.write('\n(dry-run: no changes applied)');
-    }
-
-    return ItemResult(
+    final counts = [
+      if (passing > 0) '$passing passing',
+      if (failing > 0) '$failing failing',
+      if (notRun > 0) '$notRun not run',
+    ];
+    return ItemResult.success(
       path: context.path,
       name: context.name,
-      success: failing.isEmpty,
-      message: msg.toString(),
-      error: failing.isNotEmpty ? 'Failing: ${failing.join(', ')}' : null,
+      message:
+          '${tests.length} issue-linked test(s): ${counts.join(', ')}'
+          '${baselineContent == null ? ' (no testkit baseline)' : ''}',
     );
   }
+
+  @override
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    if (_tests.isEmpty) return null;
+    final apply = args.optionsFor('sync')['auto'] == true && !args.dryRun;
+    final rows = <List<String>>[];
+    final notChecked = <String>[];
+    final failed = <String>[];
+    var applied = 0;
+
+    for (final number in _tests.keys.toList()..sort()) {
+      final tests = _tests[number]!;
+      final GitHubIssue issue;
+      try {
+        issue = await service.getIssue(number);
+      } on Exception catch (e) {
+        notChecked.add('#$number: $e');
+        continue;
+      }
+      final current = issue.state == 'closed'
+          ? 'closed'
+          : issue.labels
+                .map((l) => l.name)
+                .firstWhere(_stateLabels.contains, orElse: () => 'new');
+      final failingIds = [
+        for (final t in tests)
+          if (t.status != null && !t.status!.startsWith('OK')) t.testId,
+      ];
+      final allPass = tests.every((t) => t.status?.startsWith('OK') ?? false);
+
+      final (String, String)? change = switch (current) {
+        'resolved' || 'closed' when failingIds.isNotEmpty => (
+          'new',
+          'Regression: ${failingIds.join(', ')} '
+              '${failingIds.length == 1 ? 'fails' : 'fail'}',
+        ),
+        'new' || 'analyzed' || 'assigned' => (
+          'testing',
+          'Full test ${tests.map((t) => t.testId).join(', ')} found',
+        ),
+        'testing' when allPass => (
+          'verifying',
+          'All ${tests.length} test(s) pass',
+        ),
+        _ => null,
+      };
+      if (change == null) continue;
+      final (target, reason) = change;
+      rows.add([
+        '#$number',
+        current.toUpperCase(),
+        '→ ${target.toUpperCase()}',
+        reason,
+      ]);
+      if (!apply) continue;
+      try {
+        if (target == 'new') {
+          await service.reopenIssue(number, note: '$reason (:sync)');
+        } else {
+          await service.updateIssue(issueNumber: number, state: target);
+        }
+        applied++;
+      } on Exception catch (e) {
+        failed.add('#$number: $e');
+      }
+    }
+    _tests.clear();
+
+    final report = StringBuffer('Sync Report\n===========\n\n');
+    if (rows.isEmpty) {
+      report.writeln('No changes suggested.');
+    } else {
+      report
+        ..write(
+          _trimLines(
+            OutputFormatter.formatTable(
+              rows,
+              headers: const ['Issue', 'Current', 'Suggested', 'Reason'],
+            ),
+          ),
+        )
+        ..writeln()
+        ..writeln(
+          apply
+              ? 'Applied $applied change(s).'
+              : args.optionsFor('sync')['auto'] == true
+              ? 'Dry run: nothing applied.'
+              : 'Run with --auto to apply changes.',
+        );
+    }
+    if (notChecked.isNotEmpty) {
+      report.writeln('Not checked (issue not read): ${notChecked.join('; ')}');
+    }
+    final text = report.toString().trimRight();
+    return failed.isEmpty
+        ? ItemResult.success(path: 'tom_issues', name: 'sync', message: text)
+        : ItemResult(
+            path: 'tom_issues',
+            name: 'sync',
+            success: false,
+            message: text,
+            error: 'Not applied: ${failed.join('; ')}',
+          );
+  }
+}
+
+/// [text] without the spaces the table formatter pads each line's last
+/// column with.
+String _trimLines(String text) =>
+    text.split('\n').map((l) => l.trimRight()).join('\n');
+
+/// The state labels of an issue, in lifecycle order.
+const _stateLabels = [
+  'new',
+  'analyzed',
+  'assigned',
+  'testing',
+  'verifying',
+  'resolved',
+];
+
+/// A linked test as `:sync` saw it in its project: its ID and its latest
+/// baseline status (null: not in the baseline).
+class _LinkedTest {
+  const _LinkedTest(this.testId, this.status);
+
+  final String testId;
+  final String? status;
 }
 
 /// Executor for :aggregate command.
 ///
-/// Per spec: reads each project's most recent testkit baseline, extracts
-/// issue-linked test results, and produces a consolidated view with Project,
-/// Test ID, Description, Issue#, and Status. Detects regressions (OK→X)
-/// and fixes (X→OK) in baseline status columns.
+/// Per project it reads the issue-linked tests and their results in every
+/// run of the latest testkit baseline; after the traversal it merges them
+/// into the consolidated baseline (Project, Test ID, Description, Issue, one
+/// column per run, `MMDD_HHMM`), prints it (`--output`), and lists the
+/// changes between each test's last two results: regressions (`OK → X`),
+/// fixes (`X → OK`) and new failures (`-- → X`). With a tests clone
+/// configured (`issuekit: tests_clone:`) it writes the consolidated baseline
+/// to `<clone>/baselines/consolidated_<MMDD_HHMM>.csv` and the changes to
+/// `<clone>/reports/regression_report.md`; nothing is committed.
 class AggregateExecutor extends CommandExecutor {
   final TestScanner scanner;
 
-  AggregateExecutor(this.scanner);
+  /// The local clone of the tests repository, or null.
+  final String? testsClone;
+
+  /// The time the written files are named by.
+  final DateTime Function() now;
+
+  final _rows = <_AggregateRow>[];
+
+  AggregateExecutor(this.scanner, {this.testsClone, DateTime Function()? now})
+    : now = now ?? DateTime.now;
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    final allTests = scanner
+    final tests = scanner
         .scanProject(context.path)
-        .where((m) => m.isIssueLinked)
+        .where((m) => m.isIssueLinked && !m.isStub)
         .toList();
-
-    if (allTests.isEmpty) {
+    if (tests.isEmpty) {
       return ItemResult.success(
         path: context.path,
         name: context.name,
         message: 'No issue-linked tests to aggregate',
       );
     }
-
-    // Read baseline and match
     final baselineContent = scanner.readLatestBaseline(context.path);
-    final statuses = baselineContent != null
-        ? scanner.parseBaseline(baselineContent)
-        : <String, String>{};
-
-    // Per spec: CSV-compatible output with Project column
-    final lines = <String>[];
-    final regressions = <String>[];
-    final fixes = <String>[];
-
-    for (final t in allTests) {
-      final status = baselineStatus(t, statuses) ?? 'NOT RUN';
-      lines.add(
-        '${t.projectId},${t.testId},${t.description},#${t.issueNumber},$status',
+    final history = baselineContent == null
+        ? const BaselineHistory([], {})
+        : scanner.parseBaselineHistory(baselineContent);
+    for (final t in tests) {
+      final results = history.resultsOf(t);
+      _rows.add(
+        _AggregateRow(
+          projectId: t.projectId,
+          testId: t.testId,
+          description: t.name,
+          issue: t.issueNumber!,
+          results: {
+            if (results != null)
+              for (var r = 0; r < history.runs.length; r++)
+                if (results[r].isNotEmpty) history.runs[r]: results[r],
+          },
+        ),
       );
-      // Detect regressions (OK→X) and fixes (X→OK) in status
-      if (status.contains('/')) {
-        final parts = status.split('/');
-        if (parts.length == 2) {
-          final current = parts[0].trim();
-          final previous = parts[1].trim();
-          if (current == 'X' && previous == 'OK') {
-            regressions.add('${t.testId} (#${t.issueNumber})');
-          } else if (current == 'OK' && previous == 'X') {
-            fixes.add('${t.testId} (#${t.issueNumber})');
-          }
-        }
-      }
     }
-
-    final msg = StringBuffer(
-      '${allTests.length} issue-linked test(s):\n${lines.join('\n')}',
-    );
-    if (regressions.isNotEmpty) {
-      msg.write('\nRegressions: ${regressions.join(', ')}');
-    }
-    if (fixes.isNotEmpty) {
-      msg.write('\nFixes: ${fixes.join(', ')}');
-    }
-
     return ItemResult.success(
       path: context.path,
       name: context.name,
-      message: msg.toString(),
+      message:
+          '${tests.length} issue-linked test(s)'
+          '${baselineContent == null ? ' (no testkit baseline)' : ''}',
     );
   }
+
+  @override
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    if (_rows.isEmpty) return null;
+    final rows = List.of(_rows);
+    _rows.clear();
+    final output = args.optionsFor('aggregate')['output'] as String?;
+    final spec = OutputSpec.tryParse((output ?? 'plain').trim());
+    if (spec == null) {
+      return ItemResult.failure(
+        path: 'aggregate',
+        name: 'aggregate',
+        error:
+            'Unknown --output format "$output": csv, json, md or plain, '
+            'optionally followed by :<file>',
+      );
+    }
+
+    final runs = {for (final r in rows) ...r.results.keys}.toList()..sort();
+    final headers = ['Project', 'Test ID', 'Description', 'Issue', ...runs];
+    List<String> cells(_AggregateRow r) => [
+      r.projectId,
+      r.testId,
+      r.description,
+      '#${r.issue}',
+      for (final run in runs) r.results[run] ?? '',
+    ];
+    final table = [for (final r in rows) cells(r)];
+    final changes = _changes(rows, runs);
+
+    final text = switch (spec.format) {
+      OutputFormat.json =>
+        '${OutputFormatter.formatJson([
+          for (final r in rows) {'project': r.projectId, 'testId': r.testId, 'description': r.description, 'issue': r.issue, 'results': r.results},
+        ])}\n',
+      OutputFormat.csv => OutputFormatter.formatCsv(table, headers: headers),
+      OutputFormat.md => OutputFormatter.formatMarkdownTable(
+        table,
+        headers: headers,
+      ),
+      _ => _trimLines(OutputFormatter.formatTable(table, headers: headers)),
+    };
+
+    final out = StringBuffer();
+    final file = spec.filePath;
+    if (file == null) {
+      out.write(text);
+    } else if (args.dryRun) {
+      out.writeln('Would write ${spec.format.name} to $file');
+    } else {
+      File(file).writeAsStringSync(text);
+      out.writeln('Wrote ${spec.format.name} to $file');
+    }
+    out.writeln(
+      changes.isEmpty
+          ? '\nNo changes between the last two runs.'
+          : '\n${changes.join('\n')}',
+    );
+
+    final clone = testsClone;
+    if (clone == null) {
+      out.write(
+        'No tests clone configured (issuekit: tests_clone: in '
+        'buildkit_master.yaml): nothing written to the tests repository.',
+      );
+    } else {
+      final t = now();
+      String two(int v) => v.toString().padLeft(2, '0');
+      final stamp =
+          '${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}';
+      final csvPath = p.join(clone, 'baselines', 'consolidated_$stamp.csv');
+      final reportPath = p.join(clone, 'reports', 'regression_report.md');
+      if (args.dryRun) {
+        out.write('Would write $csvPath and $reportPath');
+      } else {
+        File(csvPath)
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(
+            OutputFormatter.formatCsv(table, headers: headers),
+          );
+        File(reportPath)
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(
+            '# Regression report $stamp\n\n'
+            '${changes.isEmpty ? 'No changes between the last two runs.' : changes.map((c) => '- $c').join('\n')}\n',
+          );
+        out.write('Wrote $csvPath and $reportPath');
+      }
+    }
+    return ItemResult.success(
+      path: clone ?? 'aggregate',
+      name: 'aggregate',
+      message: out.toString().trimRight(),
+    );
+  }
+
+  /// Each test's change between its last two results, as
+  /// `Regression: <id> (#n) OK → X`, `Fix: ... X → OK` and
+  /// `New failure: ... -- → X`.
+  static List<String> _changes(List<_AggregateRow> rows, List<String> runs) {
+    final out = <String>[];
+    for (final r in rows) {
+      final seen = [
+        for (final run in runs)
+          if (r.results[run] case final v? when v == 'OK' || v == 'X') v,
+      ];
+      if (seen.isEmpty) continue;
+      final last = seen.last;
+      final previous = seen.length > 1 ? seen[seen.length - 2] : null;
+      final who = '${r.testId} (#${r.issue})';
+      if (previous == 'OK' && last == 'X') {
+        out.add('Regression: $who OK → X');
+      } else if (previous == 'X' && last == 'OK') {
+        out.add('Fix: $who X → OK');
+      } else if (previous == null && last == 'X') {
+        out.add('New failure: $who -- → X');
+      }
+    }
+    return out;
+  }
+}
+
+/// One linked test in the consolidated baseline.
+class _AggregateRow {
+  const _AggregateRow({
+    required this.projectId,
+    required this.testId,
+    required this.description,
+    required this.issue,
+    required this.results,
+  });
+
+  final String projectId;
+  final String testId;
+  final String description;
+  final int issue;
+
+  /// Run (`MMDD_HHMM`) -> result (`OK`, `X`, `-`).
+  final Map<String, String> results;
 }
 
 /// Executor for :export command.
@@ -1710,7 +1984,7 @@ class ExportExecutor extends CommandExecutor {
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final opts = args.optionsFor('export');
+    final opts = _optionsWithProject(args, 'export');
     final output = opts['output'] as String?;
     if (output == null || output.trim().isEmpty) {
       return const ToolResult.failure(
@@ -1976,7 +2250,15 @@ class InitExecutor extends CommandExecutor {
 class SnapshotExecutor extends CommandExecutor {
   final IssueService service;
 
-  SnapshotExecutor(this.service);
+  /// The local clone of the tests repository; the snapshots go to its
+  /// `snapshots/` unless `--output` names a folder.
+  final String? testsClone;
+
+  /// The time the files are named and stamped with.
+  final DateTime Function() now;
+
+  SnapshotExecutor(this.service, {this.testsClone, DateTime Function()? now})
+    : now = now ?? DateTime.now;
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -1992,6 +2274,12 @@ class SnapshotExecutor extends CommandExecutor {
     final opts = args.optionsFor('snapshot');
     final issuesOnly = opts['issues-only'] == true;
     final testsOnly = opts['tests-only'] == true;
+    final output = opts['output'] as String?;
+    final folder = output != null && output.isNotEmpty
+        ? output
+        : testsClone == null
+        ? null
+        : p.join(testsClone!, 'snapshots');
 
     if (args.dryRun) {
       final scope = issuesOnly
@@ -2006,7 +2294,9 @@ class SnapshotExecutor extends CommandExecutor {
           ItemResult.success(
             path: 'snapshot',
             name: 'snapshot',
-            message: '[DRY RUN] Would create snapshot of $scope',
+            message:
+                '[DRY RUN] Would create snapshot of $scope'
+                '${folder == null ? ' (nothing to write it to)' : ' in $folder'}',
           ),
         ],
       );
@@ -2020,6 +2310,37 @@ class SnapshotExecutor extends CommandExecutor {
 
       final issueCount = snapshot.issues?.length ?? 0;
       final testCount = snapshot.tests?.length ?? 0;
+      final message = StringBuffer(
+        'Snapshot created: $issueCount issues, $testCount tests',
+      );
+
+      if (folder == null) {
+        message.write(
+          '\nNo tests clone configured (issuekit: tests_clone: in '
+          'buildkit_master.yaml) and no --output: nothing written.',
+        );
+      } else {
+        final at = now().toUtc();
+        final day =
+            '${at.year}${at.month.toString().padLeft(2, '0')}'
+            '${at.day.toString().padLeft(2, '0')}';
+        for (final (kind, source, items) in [
+          ('issues', service.issuesRepo, snapshot.issues),
+          ('tests', service.testsRepo, snapshot.tests),
+        ]) {
+          if (items == null) continue;
+          final file = File(p.join(folder, kind, 'snapshot_$day.json'))
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(
+              '${const JsonEncoder.withIndent('  ').convert({
+                'exported_at': at.toIso8601String(),
+                'source': source,
+                'issues': [for (final i in items) _snapshotRecord(i)],
+              })}\n',
+            );
+          message.write('\nWrote ${file.path}');
+        }
+      }
 
       return ToolResult(
         success: true,
@@ -2028,7 +2349,7 @@ class SnapshotExecutor extends CommandExecutor {
           ItemResult.success(
             path: 'snapshot',
             name: 'snapshot',
-            message: 'Snapshot created: $issueCount issues, $testCount tests',
+            message: message.toString(),
           ),
         ],
       );
@@ -2036,6 +2357,18 @@ class SnapshotExecutor extends CommandExecutor {
       return ToolResult.failure('Failed to create snapshot: $e');
     }
   }
+
+  /// An issue as a snapshot keeps it: what `:import` recreates it from
+  /// (title, body, labels), with its number, state and dates.
+  static Map<String, Object?> _snapshotRecord(GitHubIssue i) => {
+    'number': i.number,
+    'title': i.title,
+    'state': i.state,
+    'labels': [for (final l in i.labels) l.name],
+    'body': i.body,
+    'created_at': i.createdAt.toUtc().toIso8601String(),
+    'updated_at': i.updatedAt.toUtc().toIso8601String(),
+  };
 }
 
 /// Starts `testkit` with [args] in [workingDirectory] and returns its exit
@@ -2190,15 +2523,20 @@ class RunTestsExecutor extends CommandExecutor {
 /// [ResultPrintingExecutor].
 ///
 /// Requires an [IssueService] for commands that interact with the GitHub API.
+///
+/// [testsClone] is the local clone of the tests repository `:aggregate`
+/// writes the consolidated baseline into (`issuekit: tests_clone:`).
 Map<String, CommandExecutor> createIssuekitExecutors({
   required IssueService service,
   TestScanner? scanner,
+  String? testsClone,
 }) {
   final testScanner = scanner ?? TestScanner();
   return {
     for (final MapEntry(:key, :value) in _executors(
       service,
       testScanner,
+      testsClone,
     ).entries)
       key: ResultPrintingExecutor(
         value,
@@ -2236,9 +2574,24 @@ class ResultPrintingExecutor extends CommandExecutor {
   Future<ItemResult> execute(CommandContext context, CliArgs args) =>
       inner.execute(context, args);
 
+  /// The run summary lists failures only, so a successful closing result
+  /// (`:verify`'s move to VERIFYING) is printed here.
   @override
-  Future<ItemResult?> afterTraversal(List<ItemResult> results, CliArgs args) =>
-      inner.afterTraversal(results, args);
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    final result = await inner.afterTraversal(results, args);
+    final message = result?.message;
+    if (result != null &&
+        result.success &&
+        !result.skipped &&
+        message != null &&
+        message.isNotEmpty) {
+      print(message);
+    }
+    return result;
+  }
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
@@ -2268,6 +2621,7 @@ class ResultPrintingExecutor extends CommandExecutor {
 Map<String, CommandExecutor> _executors(
   IssueService service,
   TestScanner testScanner,
+  String? testsClone,
 ) {
   return {
     // Issue Management (wired to IssueService)
@@ -2292,11 +2646,11 @@ Map<String, CommandExecutor> _executors(
     'link': LinkExecutor(service),
     // Workflow Integration
     'sync': SyncExecutor(testScanner, service),
-    'aggregate': AggregateExecutor(testScanner),
+    'aggregate': AggregateExecutor(testScanner, testsClone: testsClone),
     'export': ExportExecutor(service),
     'import': ImportExecutor(service),
     'init': InitExecutor(service),
-    'snapshot': SnapshotExecutor(service),
+    'snapshot': SnapshotExecutor(service, testsClone: testsClone),
     'run-tests': RunTestsExecutor(service),
   };
 }

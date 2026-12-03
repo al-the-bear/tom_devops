@@ -115,7 +115,10 @@ Future<void> _runCli(List<String> normalizedArgs) async {
     // markdown-aware output sink (we already run inside runWithConsoleMarkdown).
     final runner = ToolRunner(
       tool: issuekitTool,
-      executors: createIssuekitExecutors(service: service),
+      executors: createIssuekitExecutors(
+        service: service,
+        testsClone: config.testsCloneIn(workspaceRoot),
+      ),
     );
     await runner.runToCompletion(normalizedArgs);
   } finally {

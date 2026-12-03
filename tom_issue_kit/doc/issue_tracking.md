@@ -584,7 +584,7 @@ issuekit updates the issue (@issues) in `tom_issues` with the `assigned` state l
 
 ### Step 3: Detect Missing Test and Create Reproduction Test (→ TESTING)
 
-issuekit can detect issues (@issues) that are assigned but have no test (@code) yet — test entries (@tests) without a project-specific part (stubs):
+issuekit can detect issues (@issues) whose test (@code) is not written yet: a stub in the code, a test ID without a project-specific part (`D4-120`, as a test name or a `test-id:` marker), marks the place. `:scan --missing-tests` lists the stubs:
 
 ```bash
 issuekit :scan --missing-tests
@@ -593,13 +593,18 @@ issuekit :scan --missing-tests
 Output:
 
 ```text
-Issues with missing tests:
+>>> tom_build_kit
+  -> :scan No issue-linked tests found
+>>> tom_d4rt
+  -> :scan Found 1 test(s):
+D4-120           test/runtime/timeout_test.dart:4
+>>> tom_crypto_go
+  -> :scan No issue-linked tests found
 
-Issue   Project   Stub ID   State      Title
-------  --------  --------  ---------  -----
-#42     D4        D4-42     ASSIGNED   Array parser crashes on empty arrays
-#103    CR        CR-103    ASSIGNED   Cipher fails on empty input
+Done. No errors.
 ```
+
+`:summary` counts the issues in ASSIGNED as _Missing tests_.
 
 The developer (or Copilot) creates a test (@code) in the target project, promoting the stub to a full test ID:
 
@@ -706,14 +711,20 @@ issuekit :scan 42
 Output:
 
 ```text
-Tests for issue #42 (@issues):
+>>> tom_build_kit
+  -> :scan Found 1 test(s):
+BK-42-BLD-12     test/build/edge_cases_test.dart:4
+>>> tom_d4rt
+  -> :scan Found 2 test(s):
+D4-42-PAR-8      test/parser/array_null_test.dart:4
+D4-42-PAR-7      test/parser/array_parser_test.dart:6
+>>> tom_crypto_go
+  -> :scan No tests for issue #42
 
-Project       Test ID         File                                    Line  Status
------------   -------------   ------------------------------------    ----  ------
-tom_d4rt      D4-42-PAR-7     test/parser/array_parser_test.dart      45    FAIL
-tom_d4rt      D4-42-PAR-8     test/parser/array_null_test.dart        12    FAIL
-tom_build_kit BK-42-BLD-12    test/build/edge_cases_test.dart         88    PASS
+Done. No errors.
 ```
+
+`:show 42` lists the same tests with their baseline status, and the issue itself.
 
 Other scanning modes:
 
@@ -721,7 +732,7 @@ Other scanning modes:
 issuekit :scan                         # All issue-linked tests
 issuekit :scan --project tom_d4rt      # Only in tom_d4rt
 issuekit :scan --state testing         # Only for issues in TESTING state
-issuekit :scan --missing-tests         # Issues assigned but without tests
+issuekit :scan --missing-tests         # The stubs: issues whose test is not written yet
 ```
 
 ### Test Promotion
@@ -871,34 +882,56 @@ Each test entry (@tests) is stored as a GitHub Issue in `tom_tests`. This provid
 When an issue (@issues) is assigned to a project, a test entry (@tests) is created:
 
 ```text
-Issue (tom_tests #15):
-  Title: D4-42 — Array parser crashes on empty arrays
-  Labels: project:D4, module:parser, testing
-  Body: Links to tom_issues #42
+$ issuekit :assign 120 --project D4 --module runtime
+Assigned issue #120 to project D4
+Test entry created: #1
+
+Done. No errors.
+```
+
+The test entry (tom_tests #1):
+
+```text
+Title:  [D4-120] Timeout in long-running scripts
+Labels: stub, project:D4, module:runtime
+Body:
+## Test Entry
+
+- **Issue**: #120
+- **Project**: D4
+- **Module**: runtime
+- **Status**: Stub (no test yet)
+
+## Linked Tests
+
+_No tests linked yet. Create a test with ID `D4-120-XXX-N` to link it._
 ```
 
 ### Consolidated Baselines
 
-A consolidated baseline merges testkit baselines from all projects into a single CSV:
+A consolidated baseline merges testkit baselines from all projects into a single CSV: `issuekit :aggregate` writes it to `baselines/consolidated_<MMDD_HHMM>.csv` of the tests repository's clone named by `issuekit: tests_clone:` in `buildkit_master.yaml`. One row per issue-linked test, one column per test run:
 
 ```csv
-Project,Test ID,Description,0211_0800,0212_0800
-D4,D4-42-PAR-7,Array parser crashes on empty arrays,X,OK
-D4,D4-42-PAR-8,Array parser crashes on null elements,X,OK
-BK,BK-42-BLD-12,Build recovers from parser crash,OK,OK
-CR,CR-103-ENC-4,Cipher fails on empty input,X,X
+Project,Test ID,Description,Issue,0210_1430,0211_0800
+BK,BK-42-BLD-12,Build with an empty pubspec list,#42,OK,OK
+BK,BK-56-BLD-3,Build in a path with spaces,#56,OK,X
+D4,D4-42-PAR-8,Array parser null element,#42,X,X
+D4,D4-42-PAR-7,Array parser crashes on empty arrays,#42,X,OK
+CR,CR-103-ENC-4,TestCipherEmptyInput,#103,X,X
 ```
 
 This gives a single-file view of every issue's test (@code) status across the entire workspace, with history.
 
 ### Regression Detection
 
-By comparing consecutive baselines, regressions are immediately visible:
+By comparing each test's last two results, regressions are immediately visible. `:aggregate` prints the changes and writes them to `reports/regression_report.md` beside the consolidated baseline:
 
 ```text
-D4-42-PAR-7:  OK → X   ← REGRESSION (was fixed, now broken again)
-CR-103-ENC-4: X → OK   ← FIX (was broken, now passing)
+Regression: BK-56-BLD-3 (#56) OK → X
+Fix: D4-42-PAR-7 (#42) X → OK
 ```
+
+A test whose first result is a failure is a new failure (`-- → X`).
 
 ---
 
@@ -908,22 +941,38 @@ CR-103-ENC-4: X → OK   ← FIX (was broken, now passing)
 
 ```mermaid
 graph LR
-    A["Test run<br/>(issuekit :run-tests)"] --> B["Compare baselines"]
-    B --> C{"Regression?"}
-    C -->|"OK → X"| D["issuekit :sync detects<br/>regression"]
+    A["Test run<br/>(issuekit :run-tests)"] --> B["issuekit :sync<br/>reads the baselines"]
+    B --> C{"A linked test of a RESOLVED<br/>or CLOSED issue fails?"}
+    C -->|"Yes"| D["issuekit :sync detects<br/>regression"]
     D --> E["Reopen issue @issues<br/>via GitHub API"]
     E --> F["Add comment:<br/>'Regression detected —<br/>test D4-42-PAR-7 now fails'"]
-    C -->|"No change"| G["All clear"]
-    C -->|"X → OK"| H["Issue @issues may be<br/>ready to verify"]
+    C -->|"No"| G["All clear"]
+    B --> H["Issue @issues in TESTING<br/>whose tests all pass:<br/>→ VERIFYING"]
 ```
 
 ### How `:sync` Works
 
 The `:sync` command cross-references issues (@issues) in `tom_issues` with test (@code) results:
 
-1. For issues in `ASSIGNED` state: scans for matching tests. If a full test (not just stub) is found, suggests `→ TESTING`.
-2. For issues in `TESTING` state: checks if all tests pass. If so, suggests `→ VERIFYING`.
-3. For issues in `RESOLVED` or `CLOSED` state: checks for regressions. If a linked test (@code) fails, **reopens the issue (@issues)** with a comment explaining which test regressed.
+Per project it reads the issue-linked tests and their status in the latest testkit baseline; then it reads the state of each issue they link to:
+
+1. For issues in `NEW`, `ANALYZED` or `ASSIGNED` state: if a full test (not just a stub) is found, suggests `→ TESTING`.
+2. For issues in `TESTING` state: if all their tests pass, suggests `→ VERIFYING`. A reproduction test that still fails leaves the issue in TESTING.
+3. For issues in `RESOLVED` or `CLOSED` state: if a linked test (@code) fails, it is a regression: suggests `→ NEW`, and with `--auto` **reopens the issue (@issues)** with a comment naming the failing tests.
+
+It prints the suggestions as the Sync Report; `--auto` applies them:
+
+```text
+Sync Report
+===========
+
+Issue  Current   Suggested  Reason
+-----  --------  ---------  -----------------------------
+#56    RESOLVED  → NEW      Regression: BK-56-BLD-3 fails
+#103   ASSIGNED  → TESTING  Full test CR-103-ENC-4 found
+
+Run with --auto to apply changes.
+```
 
 This creates a fully automated feedback loop: fix a bug → test passes → issue resolves. Bug reappears → test fails → issue reopens. No manual tracking required.
 
@@ -1144,7 +1193,7 @@ GitHub Issues are durable, but having a local, versioned copy provides:
 
 ### The Snapshot Mechanism
 
-The `:snapshot` command exports all issues (@issues) and test entries (@tests) to JSON files in `tom_tests`:
+The `:snapshot` command exports all issues (@issues) and test entries (@tests) to JSON files in the clone of `tom_tests` named by `issuekit: tests_clone:` (or the folder `--output` names); whoever runs it commits them:
 
 ```mermaid
 graph LR
@@ -1159,9 +1208,10 @@ graph LR
 Each snapshot captures:
 
 - All issues/test entries (open and closed)
-- Title, body, labels, comments
+- Number, title, state, labels and body
 - Creation and update timestamps
-- State history (from labels)
+
+Comments are not exported.
 
 ### Storage Format
 
@@ -1177,24 +1227,26 @@ tom_tests/snapshots/
     └── ...
 ```
 
-Each JSON file contains an array of issue objects:
+Each JSON file holds the export time, the repository and the issues:
 
 ```json
 {
-  "exported_at": "2026-02-11T08:00:00Z",
-  "source": "tom_issues",
+  "exported_at": "2026-12-03T10:18:31.045429Z",
+  "source": "al-the-bear/tom_issues",
   "issues": [
     {
       "number": 42,
       "title": "Array parser crashes on empty arrays",
       "state": "open",
-      "labels": ["testing", "severity:high"],
-      "body": "...",
-      "comments": [...],
-      "created_at": "2026-02-10T10:00:00Z",
-      "updated_at": "2026-02-11T07:30:00Z"
-    },
-    ...
+      "labels": [
+        "testing",
+        "severity:high",
+        "project:D4"
+      ],
+      "body": "Parsing `[]` throws a RangeError instead of returning an empty list.",
+      "created_at": "2026-07-27T12:00:01.000Z",
+      "updated_at": "2026-07-27T12:00:01.000Z"
+    }
   ]
 }
 ```
@@ -1204,15 +1256,15 @@ Each JSON file contains an array of issue objects:
 If issues are lost, `:import` can recreate them:
 
 ```bash
-issuekit :import tom_tests/snapshots/issues/snapshot_20260211.json --target tom_issues
-issuekit :import tom_tests/snapshots/tests/snapshot_20260211.json --target tom_tests
+issuekit :import tom_tests/snapshots/issues/snapshot_20260211.json
+issuekit :import tom_tests/snapshots/tests/snapshot_20260211.json --repo tests
 ```
 
 ### GitHub API Considerations
 
-- **Rate limits**: 5000 requests/hour with PAT. Exporting 100 issues with comments is ~200 requests — well within limits for a daily run.
+- **Rate limits**: 5000 requests/hour with PAT. A snapshot takes one request per 100 issues of each repository — well within limits for a daily run.
 - **Pagination**: The API returns 100 issues per page. `:snapshot` handles pagination automatically.
-- **Comments**: Each issue's comments are fetched separately (1 request per issue with comments).
+- **Recovery**: `:import` creates new issues (new numbers) from a snapshot's titles, bodies and labels.
 
 ### On-Demand Snapshots
 
@@ -1272,16 +1324,16 @@ issuekit :assign --bulk annotated_tests.csv
 
 Test (@code) results are stored in testkit baselines (per-project) and aggregated to consolidated baselines (in tom_tests). The storage structure:
 
-**Per-project (in each project repo):**
+**Per-project (in each project repo, `testlog/` is gitignored):**
 
 ```text
-tom_d4rt/doc/
+tom_d4rt/testlog/
 ├── baseline_0211_0800.csv
 ├── baseline_0212_0800.csv
 └── last_testrun.json
 ```
 
-**Consolidated (in tom_tests):**
+**Consolidated (in the tom_tests clone named by `issuekit: tests_clone:`):**
 
 ```text
 tom_tests/baselines/
@@ -1290,7 +1342,7 @@ tom_tests/baselines/
 └── ...
 ```
 
-Naming convention: `baseline_MMDD_HHMM.csv` for per-project, `consolidated_MMDD_HHMM.csv` for aggregated.
+Naming convention: `baseline_MMDD_HHMM.csv` for per-project (the time of the first run), `consolidated_MMDD_HHMM.csv` for aggregated (the time `:aggregate` ran).
 
 ---
 
@@ -1308,7 +1360,10 @@ issuekit:
     tests_repo: al-the-bear/tom_tests
     default_severity: normal
     default_reporter: alexis
+  tests_clone: ../tom_tests       # optional: where :aggregate writes
 ```
+
+`tests_clone` is a local clone of the tests repository, absolute or relative to the workspace root: `:aggregate` writes the consolidated baseline (`baselines/consolidated_<MMDD_HHMM>.csv`) and the regression report (`reports/regression_report.md`) into it and commits nothing. Without it `:aggregate` only prints.
 
 ### Project Configuration
 
@@ -1319,11 +1374,16 @@ project_id: D4
 
 ### GitHub Authentication
 
-```bash
-export GITHUB_TOKEN=ghp_...
-# or
-issuekit :auth --token ghp_...   # Stores in keychain
+The token comes from `issuekit: github_auth:` in `buildkit_master.yaml`: a `token` written there, else the environment variable `env_variable` names (default `GITHUB_TOKEN`), else the file `token_file` names.
+
+```yaml
+issuekit:
+  github_auth:
+    env_variable: GITHUB_TOKEN    # the default
+    token_file: ~/.tom/github_token
 ```
+
+`:scan`, `:promote`, `:aggregate` and a local `:run-tests` need no token.
 
 ### Label Mapping
 

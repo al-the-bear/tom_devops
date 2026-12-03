@@ -6,6 +6,7 @@ library;
 
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'package:tom_github_api/testing.dart';
 import 'package:tom_github_api/tom_github_api.dart';
 import 'package:tom_issue_kit/src/services/issue_service.dart';
 
@@ -1477,6 +1478,33 @@ void main() {
             labels: any(named: 'labels'),
             assignee: any(named: 'assignee'),
           ));
+    });
+  });
+
+  test('IK-UPD-STATE-1: updateIssue(state:) replaces the state label and '
+      'keeps severity, project and free tags [2026-12-03]', () async {
+    final server = FakeGitHubServer();
+    final issue = server.seedIssue(
+      'o/issues',
+      title: 'Array parser crashes on empty arrays',
+      labels: {'testing', 'severity:high', 'project:D4', 'parser'},
+    );
+    final service = IssueService(
+      client: GitHubApiClient(token: 'x', httpClient: server.client),
+      issuesRepo: 'o/issues',
+      testsRepo: 'o/tests',
+    );
+
+    final updated = await service.updateIssue(
+      issueNumber: issue.number,
+      state: 'verifying',
+    );
+
+    expect(updated.labels.map((l) => l.name).toSet(), {
+      'verifying',
+      'severity:high',
+      'project:D4',
+      'parser',
     });
   });
 }

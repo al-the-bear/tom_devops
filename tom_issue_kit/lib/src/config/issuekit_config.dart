@@ -133,13 +133,23 @@ class GitHubAuthConfig {
   /// Environment variable name to check for token (default: GITHUB_TOKEN).
   final String envVariable;
 
+  /// [file] with a leading `~` replaced by the home folder (`HOME`, on
+  /// Windows `USERPROFILE`) of [environment]; unchanged without one.
+  static String? expandHome(String? file, [Map<String, String>? environment]) {
+    if (file == null || !(file == '~' || file.startsWith('~/'))) return file;
+    final env = environment ?? Platform.environment;
+    final home = env['HOME'] ?? env['USERPROFILE'];
+    if (home == null || home.isEmpty) return file;
+    return file == '~' ? home : path.join(home, file.substring(2));
+  }
+
   /// Parse from a map (from YAML).
   static GitHubAuthConfig? tryParse(Map<String, dynamic>? map) {
     if (map == null) return GitHubAuthConfig();
 
     return GitHubAuthConfig(
       token: map['token'] as String?,
-      tokenFile: map['token_file'] as String?,
+      tokenFile: expandHome(map['token_file'] as String?),
       envVariable: (map['env_variable'] as String?) ?? 'GITHUB_TOKEN',
     );
   }
@@ -185,6 +195,7 @@ class IssueKitConfig {
   const IssueKitConfig({
     this.issueTracking,
     this.auth,
+    this.testsClone,
     this.projectConfigs = const {},
   });
 
@@ -193,6 +204,18 @@ class IssueKitConfig {
 
   /// GitHub authentication configuration.
   final GitHubAuthConfig? auth;
+
+  /// The local clone of the tests repository (`issuekit: tests_clone:`),
+  /// as written: absolute, or relative to the workspace root. `:aggregate`
+  /// writes the consolidated baseline and the regression report into it.
+  final String? testsClone;
+
+  /// [testsClone] as an absolute path, resolved against [workspaceRoot].
+  String? testsCloneIn(String workspaceRoot) {
+    final clone = testsClone;
+    if (clone == null || clone.isEmpty) return null;
+    return path.normalize(path.join(workspaceRoot, clone));
+  }
 
   /// Project configurations by project path.
   final Map<String, ProjectConfig> projectConfigs;
@@ -226,12 +249,14 @@ class IssueKitConfig {
   ///     tests_repo: owner/tests
   ///   github_auth:
   ///     token_file: ~/.tom/github_token
+  ///   tests_clone: ../tom_tests
   /// ```
   static Future<IssueKitConfig> load(String workspaceRoot) async {
     final master = File(path.join(workspaceRoot, kBuildkitMasterYaml));
 
     IssueTrackingConfig? issueTracking;
     GitHubAuthConfig? auth;
+    String? testsClone;
 
     if (master.existsSync()) {
       final yaml = loadYaml(await master.readAsString());
@@ -241,13 +266,19 @@ class IssueKitConfig {
           _plainMap(section['issue_tracking']),
         );
         auth = GitHubAuthConfig.tryParse(_plainMap(section['github_auth']));
+        final clone = section['tests_clone'];
+        if (clone != null) testsClone = '$clone';
       }
     }
 
     // If no auth config, use defaults
     auth ??= const GitHubAuthConfig();
 
-    return IssueKitConfig(issueTracking: issueTracking, auth: auth);
+    return IssueKitConfig(
+      issueTracking: issueTracking,
+      auth: auth,
+      testsClone: testsClone,
+    );
   }
 
   /// A YAML map as a plain `Map<String, dynamic>`, or null.

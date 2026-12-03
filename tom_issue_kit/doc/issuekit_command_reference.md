@@ -316,7 +316,8 @@ issuekit :aggregate
 
 | Option | Description |
 |--------|-------------|
-| `--output=<spec>` | Output format: `plain` (default), `csv`, `json`, `md`, or `<format>:<file>` |
+| `--output=<spec>` | How the consolidated table is printed: `plain` (default), `csv`, `json`, `md`, or `<format>:<file>` to write it to a file |
+| `-n`, `--dry-run` | Write no file; say what would be written |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
 | `-r, --recursive` | Also scan inside projects for nested projects (e.g. `test/` fixtures); folders without a `pubspec.yaml` are always scanned |
@@ -324,15 +325,22 @@ issuekit :aggregate
 | `-i, --include=<pattern>` | Include pattern |
 | `-o, --exclude=<pattern>` | Exclude pattern |
 
+Where the files go is the `issuekit:` setting `tests_clone` in `buildkit_master.yaml`: a local clone of the tests repository, absolute or relative to the workspace root.
+
+```yaml
+issuekit:
+  tests_clone: ../tom_tests
+```
+
 #### Summary
 
-Merges testkit baselines from all projects into a consolidated CSV in `tom_tests`. This gives a single-file, cross-project view of every issue-linked test with result history. Run after a test run (`:run-tests`), by hand or in a test workflow.
+Merges the testkit baselines of all projects into the consolidated baseline: one row per issue-linked test (Project, Test ID, Description, Issue) and one column per test run (`MMDD_HHMM`), each cell the run's result (`OK`, `X`, `-` skipped, empty where the project has no run then). It prints the table and the changes between each test's last two results — regressions (`OK → X`), fixes (`X → OK`), new failures (`-- → X`). With `tests_clone` set it writes the table to `<tests_clone>/baselines/consolidated_<MMDD_HHMM>.csv` and the changes to `<tests_clone>/reports/regression_report.md`; it commits nothing. This gives a single-file, cross-project view of every issue-linked test with result history. Run after a test run (`:run-tests`), by hand or in a test workflow.
 
 #### Use Case
 
 In a multi-project workspace, each project has its own testkit baselines in `testlog/baseline_*.csv` (`doc/` in older testkit versions). These show test results over time — but only for that one project. When tracking issues that span multiple projects, or when looking at the overall health of the workspace, you need a unified view.
 
-`:aggregate` solves this by traversing all projects, reading their most recent baselines, and merging them into a single CSV in the `tom_tests` repository:
+`:aggregate` solves this by traversing all projects, reading their most recent baselines, and merging them into a single CSV in the clone of the `tom_tests` repository:
 
 ```mermaid
 graph LR
@@ -348,23 +356,47 @@ graph LR
     B2 --> AGG
     B3 --> AGG
 
-    AGG --> CONS["tom_tests/baselines/<br/>baseline_0211_0800.csv"]
+    AGG --> CONS["tom_tests/baselines/<br/>consolidated_0211_0815.csv"]
     AGG --> REP["tom_tests/reports/<br/>regression_report.md"]
 ```
 
-The consolidated baseline looks like:
+Output (no `tests_clone` set):
 
-```csv
-Project,Test ID,Description,0210_0800,0211_0800
-D4,D4-42-PAR-7,Array parser crashes on empty arrays,X,OK
-D4,D4-42-PAR-8,Array parser crashes on null elements,X,OK
-BK,BK-42-BLD-12,Build recovers from parser crash,OK,OK
-CR,CR-103-ENC-4,Cipher fails on empty input,X,X
+```text
+$ issuekit :aggregate
+>>> tom_build_kit
+  -> :aggregate 2 issue-linked test(s)
+>>> tom_d4rt
+  -> :aggregate 2 issue-linked test(s)
+>>> tom_crypto_go
+  -> :aggregate 1 issue-linked test(s)
+Project  Test ID       Description                           Issue  0210_1430  0211_0800
+-------  ------------  ------------------------------------  -----  ---------  ---------
+BK       BK-42-BLD-12  Build with an empty pubspec list      #42    OK         OK
+BK       BK-56-BLD-3   Build in a path with spaces           #56    OK         X
+D4       D4-42-PAR-8   Array parser null element             #42    X          X
+D4       D4-42-PAR-7   Array parser crashes on empty arrays  #42    X          OK
+CR       CR-103-ENC-4  TestCipherEmptyInput                  #103   X          X
+
+Regression: BK-56-BLD-3 (#56) OK → X
+Fix: D4-42-PAR-7 (#42) X → OK
+No tests clone configured (issuekit: tests_clone: in buildkit_master.yaml): nothing written to the tests repository.
+
+Done. No errors.
 ```
 
-The `:aggregate` command also generates a regression report highlighting changes: `OK → X` (regression), `X → OK` (fix), `-- → X` (new failure).
+The description is the test's name after its ID; for a test with a `test-id:` marker it is the name of its declaration (`TestCipherEmptyInput`). Stubs (`D4-120`) are left out: they have no results. With `tests_clone` set, the last line names the two files written instead, and the consolidated baseline is the same table as CSV:
 
-This consolidated view is what `:sync` reads to detect regressions and state changes across the full workspace. It is also what a test workflow commits on a repository that runs one (`:run-tests --github`).
+```csv
+Project,Test ID,Description,Issue,0210_1430,0211_0800
+BK,BK-42-BLD-12,Build with an empty pubspec list,#42,OK,OK
+BK,BK-56-BLD-3,Build in a path with spaces,#56,OK,X
+D4,D4-42-PAR-8,Array parser null element,#42,X,X
+D4,D4-42-PAR-7,Array parser crashes on empty arrays,#42,X,OK
+CR,CR-103-ENC-4,TestCipherEmptyInput,#103,X,X
+```
+
+`:sync` reads the projects' baselines itself, not this file. The example test workflow in [issue_tracking.md](issue_tracking.md#a-test-workflow) commits it after the run.
 
 #### Examples
 
@@ -375,8 +407,11 @@ issuekit :aggregate
 # Aggregate only tom_d4rt and tom_crypto
 issuekit :aggregate -i "tom_d4rt" -i "tom_crypto"
 
-# Aggregate and write a JSON report
+# Aggregate and write the table as JSON as well
 issuekit :aggregate --output=json:tom_tests/reports/latest.json
+
+# Say which files would be written, write nothing
+issuekit :aggregate -n
 
 # Dry-run: list which projects would be included
 issuekit :aggregate -l
@@ -739,7 +774,7 @@ issuekit :import <file>
 
 | Option | Description |
 |--------|-------------|
-| `<file>` | Path to JSON or CSV file with entries to import (required) |
+| `<file>` | The entries to import (required): a JSON array of objects with `title`, `body` and `labels`, a `:snapshot` file, or text with one title per line |
 | `--dry-run` | Show what would be created without actually creating |
 | `--repo=<issues\|tests>` | Which tracker to import into (default: `issues`) |
 
@@ -1001,13 +1036,16 @@ graph TB
     end
 ```
 
-Output example (plain format):
+Output (plain format): one line per issue with its number, severity, project, state and title:
 
 ```text
-#42  [HIGH]     D4    TESTING    Array parser crashes on empty arrays
-#56  [NORMAL]   BK    ASSIGNED   Build fails on Windows with spaces in path
-#78  [LOW]      CR    NEW        Cipher documentation typo in example
-#103 [HIGH]     CR    ASSIGNED   Cipher fails on empty input
+#42  [HIGH]  D4  TESTING  Array parser crashes on empty arrays
+#56  [NORMAL]  BK  RESOLVED  Build fails on Windows with spaces in path
+#78  [LOW]  CR  NEW  Cipher documentation typo in example
+#103  [HIGH]  CR  ASSIGNED  Cipher fails on empty input
+#120  [NORMAL]  D4  ASSIGNED  Timeout in long-running scripts
+
+Done. No errors.
 ```
 
 #### Examples
@@ -1198,6 +1236,20 @@ The promotion:
 1. **Scans** each project for the test ID, in every language issuekit reads (the test's name or its `test-id:` marker comment)
 2. **Renames** the ID in the source file: `D4-PAR-15` → `D4-42-PAR-15`, only on the lines that spell it (the name, or the marker and a declaration below it that names it too) and only as a whole ID: `D4-PAR-150` is left alone
 3. **Preserves** the project-specific part (`PAR-15`) — this is the stable identity
+
+Output (`-n`; without it the line reads `Promoted D4-PAR-15 → D4-42-PAR-15 in ...`):
+
+```text
+$ issuekit :promote D4-PAR-15 --issue 42 -n
+>>> tom_build_kit
+  -> :promote Test D4-PAR-15 not found in project
+>>> tom_d4rt
+  -> :promote Would rename D4-PAR-15 → D4-42-PAR-15 in test/parser/array_parser_test.dart:5
+>>> tom_crypto_go
+  -> :promote Test D4-PAR-15 not found in project
+
+Done. No errors.
+```
 
 It touches neither the test entry @tests in tom_tests nor the baselines: a test whose ID is in its name appears under the new ID in the next testkit run; a test with a marker comment keeps its baseline row, which is found by its name.
 
@@ -1414,7 +1466,6 @@ issuekit :scan [<issue-number>] [options]
 | Option | Description |
 |--------|-------------|
 | `<issue-number>` | Scan for a specific issue's tests @code (optional) |
-| `--project=<name>` | Only scan within a specific project |
 | `--state=<state>` | Only scan for issues in a specific state |
 | `--missing-tests` | Show issues that have only stub test entries @tests (no test @code yet) |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` |
@@ -1427,7 +1478,7 @@ issuekit :scan [<issue-number>] [options]
 
 #### Summary
 
-Scans the workspace for tests @code linked to issues @issues via the ID convention. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` IDs in the test sources of every language testkit runs (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C, C++): at the start of a test's free-text name (`test('D4-42-PAR-7: ...')`), or in a marker comment above a test whose name is an identifier (`// test-id: D4-42-PAR-7` above `func TestParse`, `# test-id: ...` in Python). Which forms each language takes: [Test IDs in Every Language](issue_tracking.md#test-ids-in-every-language). Can also detect stubs (assigned issues with test entries @tests but no tests @code).
+Scans the workspace for tests @code linked to issues @issues via the ID convention, and prints per project each linked test's ID, file and line. This is the core discovery mechanism — it finds all `<PROJECT_ID>-<issue-number>-<project-specific>` IDs in the test sources of every language testkit runs (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C, C++): at the start of a test's free-text name (`test('D4-42-PAR-7: ...')`), or in a marker comment above a test whose name is an identifier (`// test-id: D4-42-PAR-7` above `func TestParse`, `# test-id: ...` in Python). Which forms each language takes: [Test IDs in Every Language](issue_tracking.md#test-ids-in-every-language). With `--missing-tests` it lists the stubs in the code (`D4-120`: an issue's test not written yet).
 
 #### Use Case
 
@@ -1457,22 +1508,27 @@ graph TB
 **Scanning for a specific issue:**
 
 ```text
-issuekit :scan 42
+$ issuekit :scan 42
+>>> tom_build_kit
+  -> :scan Found 1 test(s):
+BK-42-BLD-12     test/build/edge_cases_test.dart:4
+>>> tom_d4rt
+  -> :scan Found 2 test(s):
+D4-42-PAR-8      test/parser/array_null_test.dart:4
+D4-42-PAR-7      test/parser/array_parser_test.dart:6
+>>> tom_crypto_go
+  -> :scan No tests for issue #42
 
-Tests @code for issue #42 (tom_issues):
-
-Project       Test ID         File                                    Line  Status
------------   -------------   ------------------------------------    ----  ------
-tom_d4rt      D4-42-PAR-7     test/parser/array_parser_test.dart      45    FAIL
-tom_d4rt      D4-42-PAR-8     test/parser/array_null_test.dart        12    FAIL
-tom_build_kit BK-42-BLD-12    test/build/edge_cases_test.dart         88    PASS
+Done. No errors.
 ```
+
+Per project, each test ID with its file and line, relative to the project. `:scan` reads no baseline: whether the tests pass is what `:show` and `:verify` report.
 
 **Detecting missing tests:**
 
 ```mermaid
 graph LR
-    STUB["Test entry @tests D4-42<br/>(stub — no test @code)"]
+    STUB["Stub D4-120 in the code<br/>(no project-specific part yet)"]
     FULL["Test @code D4-42-PAR-7<br/>(full test ID)"]
 
     SC[":scan --missing-tests"]
@@ -1480,15 +1536,19 @@ graph LR
     SC -->|"does NOT flag"| FULL
 ```
 
+A stub is a test written with only the project ID and the issue number, `D4-120` (`test('D4-120: Timeout in long-running scripts', ..., skip: 'stub')`, or `// test-id: D4-120` above a declaration): the issue's place in the code before its reproduction test exists. `--missing-tests` lists the stubs:
+
 ```text
-issuekit :scan --missing-tests
+$ issuekit :scan --missing-tests
+>>> tom_build_kit
+  -> :scan No issue-linked tests found
+>>> tom_d4rt
+  -> :scan Found 1 test(s):
+D4-120           test/runtime/timeout_test.dart:4
+>>> tom_crypto_go
+  -> :scan No issue-linked tests found
 
-Issues @issues with missing tests @code:
-
-Issue   Project   Stub ID   State      Title
-------  --------  --------  ---------  -----
-#42     D4        D4-42     ASSIGNED   Array parser crashes on empty arrays
-#103    CR        CR-103    ASSIGNED   Cipher fails on empty input
+Done. No errors.
 ```
 
 This is the signal that drives test creation — Copilot or a developer sees which issues need reproduction tests.
@@ -1586,45 +1646,57 @@ No additional options. Shows all available information for the issue @issues.
 
 #### Summary
 
-Displays full details of a single issue @issues — GitHub Issue fields, analysis comments, linked tests @code (via workspace scan), and current test status from testkit baselines. This is the single-issue deep dive.
+Shows a single issue @issues with its linked tests @code: per project, each test linked to the issue with its latest testkit baseline status (`NOT RUN` when the baseline has no row of it) and its file and line; then the issue itself from tom_issues — title, state, labels, assignee, dates and description. This is the single-issue deep dive.
 
 #### Use Case
 
-`:show` combines data from three sources: the issue @issues in tom_issues (metadata, comments, labels), the test entry @tests in tom_tests (project, module, stub status), and the workspace (linked tests @code, test status). It's the command to run before starting work on an issue.
+`:show` combines two sources: the workspace (the linked tests @code and their status in each project's baseline) and the issue @issues in tom_issues. It's the command to run before starting work on an issue.
 
 ```mermaid
 graph TB
     SH[":show 42"]
 
-    subgraph "From tom_issues API (@issues)"
-        G1["Title, description, labels"]
-        G2["Analysis comments"]
-        G3["State history"]
-        G4["Reporter, assignee"]
-    end
-
-    subgraph "From tom_tests API (@tests)"
-        T1["Test entry D4-42"]
-        T2["Project: D4, Module: parser"]
-        T3["Stub status"]
-    end
-
-    subgraph "From Workspace Scan (@code)"
+    subgraph "From the workspace (@code)"
         W1["Linked tests: D4-42-PAR-7, D4-42-PAR-8"]
         W2["Test files and line numbers"]
-        W3["Pass/fail from baseline"]
+        W3["Status from the latest baseline"]
     end
 
-    SH --> G1 & G2 & G3 & G4
-    SH --> T1 & T2 & T3
+    subgraph "From tom_issues (@issues)"
+        G1["Title, description, labels"]
+        G2["State, assignee, dates"]
+    end
+
     SH --> W1 & W2 & W3
-
-    subgraph "Combined Output"
-        O["Issue @issues #42 — Array parser crashes on empty arrays<br/>State: TESTING | Severity: HIGH | Project: D4<br/>...<br/>Tests @code:<br/>  D4-42-PAR-7  FAIL  test/parser/array_parser_test.dart:45<br/>  D4-42-PAR-8  FAIL  test/parser/array_null_test.dart:12"]
-    end
-
-    G1 & T1 & W1 --> O
+    SH --> G1 & G2
 ```
+
+Output:
+
+```text
+$ issuekit :show 42
+>>> tom_build_kit
+  -> :show Issue #42 tests in project:
+BK-42-BLD-12     OK/OK    test/build/edge_cases_test.dart:4
+>>> tom_d4rt
+  -> :show Issue #42 tests in project:
+D4-42-PAR-8      X/OK     test/parser/array_null_test.dart:4
+D4-42-PAR-7      OK/OK    test/parser/array_parser_test.dart:6
+>>> tom_crypto_go
+  -> :show No tests for issue #42 in this project
+Issue #42: Array parser crashes on empty arrays
+State: open
+Labels: testing, severity:high, project:D4
+Assignee: unassigned
+Created: 2026-07-27 12:00:01.000Z
+Updated: 2026-07-27 12:00:01.000Z
+
+Parsing [] throws a RangeError instead of returning an empty list.
+
+Done. No errors.
+```
+
+The status is testkit's cell, result before expectation: `OK/OK` passes, `X/OK` fails where it should pass, `OK/X` passes where it was expected to fail (a reproduction test marked `(FAIL)` whose bug is fixed).
 
 #### Examples
 
@@ -1652,11 +1724,12 @@ issuekit :snapshot [options]
 |--------|-------------|
 | `--issues-only` | Only snapshot issues @issues from tom_issues |
 | `--tests-only` | Only snapshot test entries @tests from tom_tests |
-| `--output=<dir>` | Output directory (default: `tom_tests/snapshots/`) |
+| `--output=<dir>` | Output folder (default: `snapshots/` of the tests clone, `issuekit: tests_clone:`) |
+| `-n`, `--dry-run` | Fetch nothing, write nothing; say where it would write |
 
 #### Summary
 
-Exports all issues @issues from tom_issues and all test entries @tests from tom_tests to timestamped JSON files. These snapshots provide versioned backup and enable recovery. Run by hand (or by a workflow on a repository with GitHub Actions on), with results committed to tom_tests for git-based versioning.
+Exports all issues @issues from tom_issues and all test entries @tests from tom_tests, open and closed, to dated JSON files: `<folder>/issues/snapshot_<YYYYMMDD>.json` and `<folder>/tests/snapshot_<YYYYMMDD>.json`, the folder being `--output` or the tests clone's `snapshots/` (a second snapshot on the same day replaces the first). Without either it prints the counts and writes nothing. It commits nothing: the person or workflow that runs it commits the files to tom_tests for git-based versioning.
 
 #### Use Case
 
@@ -1701,8 +1774,8 @@ sequenceDiagram
     GA->>GH2: Fetch all test entries via API
     GA->>FS: Write snapshots/issues/snapshot_YYYYMMDD.json
     GA->>FS: Write snapshots/tests/snapshot_YYYYMMDD.json
-    GA->>GIT: git add snapshots/
-    GA->>GIT: git commit -m "Snapshot YYYY-MM-DD"
+    Note over GA,GIT: then, by hand or in the workflow
+    GA->>GIT: git add snapshots/ && git commit
     Note over GIT: Versioning via git history
 ```
 
@@ -1715,28 +1788,42 @@ sequenceDiagram
 | Full disaster recovery | Import both snapshots from previous date |
 | Audit/history | `git log --oneline snapshots/` to see daily changes |
 
+Output (workspace `/work/ws`, `tests_clone: ../tom_tests`):
+
+```text
+$ issuekit :snapshot
+Snapshot created: 5 issues, 1 tests
+Wrote /work/tom_tests/snapshots/issues/snapshot_20261203.json
+Wrote /work/tom_tests/snapshots/tests/snapshot_20261203.json
+
+Done. No errors.
+```
+
 **Snapshot file format:**
 
 ```json
 {
-  "snapshot_date": "2026-02-11T03:00:00Z",
-  "source": "tom_issues",
-  "total_count": 47,
-  "entries": [
+  "exported_at": "2026-12-03T10:18:31.045429Z",
+  "source": "al-the-bear/tom_issues",
+  "issues": [
     {
       "number": 42,
       "title": "Array parser crashes on empty arrays",
-      "state": "testing",
-      "severity": "high",
-      "labels": ["testing", "severity:high"],
-      "created_at": "2026-02-01T10:30:00Z",
-      "comments_count": 5
+      "state": "open",
+      "labels": [
+        "testing",
+        "severity:high",
+        "project:D4"
+      ],
+      "body": "Parsing `[]` throws a RangeError instead of returning an empty list.",
+      "created_at": "2026-07-27T12:00:01.000Z",
+      "updated_at": "2026-07-27T12:00:01.000Z"
     }
   ]
 }
 ```
 
-The snapshot files are read-only artifacts — they are not modified after creation. Each day's snapshot is a complete point-in-time export, enabling precise recovery to any date.
+`:import` reads a snapshot file: it creates an issue from each entry's title, body and labels (new numbers; comments are not in a snapshot). Each day's snapshot is a complete point-in-time export, enabling recovery to any date.
 
 #### Examples
 
@@ -1753,10 +1840,10 @@ issuekit :snapshot --tests-only
 # Custom output directory
 issuekit :snapshot --output=backups/2026-02/
 
-# Snapshot and commit
+# Snapshot and commit, in the tests clone
 issuekit :snapshot && \
-  git add snapshots/ && \
-  git commit -m "Snapshot $(date +%Y-%m-%d)"
+  git -C ../tom_tests add snapshots/ && \
+  git -C ../tom_tests commit -m "Snapshot $(date +%Y-%m-%d)"
 ```
 
 [TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#summary-18) | [Use Case](#use-case-18) | [Examples](#examples-18) — [:show](#show) | [:summary](#summary-cmd)
@@ -1779,7 +1866,7 @@ issuekit :summary [options]
 
 #### Summary
 
-Displays a dashboard overview of all issues @issues — counts by state, severity, and project. Highlights issues needing attention: missing tests @code, awaiting verification, Copilot-filed issues pending triage.
+Displays a dashboard overview of all issues @issues — counts by state, severity, and project. Highlights issues needing attention: assigned issues without a test @code yet, and issues awaiting verification.
 
 #### Use Case
 
@@ -1793,44 +1880,44 @@ graph TB
         S1["By State<br/>NEW: 3 | ASSIGNED: 5 | TESTING: 8<br/>VERIFYING: 2 | RESOLVED: 1"]
         S2["By Severity<br/>CRITICAL: 1 | HIGH: 4 | NORMAL: 10 | LOW: 4"]
         S3["By Project<br/>D4: 7 | BK: 3 | CR: 5 | BA: 2"]
-        S4["Attention Needed<br/>Missing tests: 3 | Awaiting verify: 2<br/>Copilot unreviewed: 1"]
+        S4["Attention<br/>Missing tests: 3 | Awaiting verify: 2"]
     end
 
     SUM --> S1 & S2 & S3 & S4
 ```
 
-Output (plain format):
+Output (plain format), here after `:verify 42` moved #42 to VERIFYING:
 
 ```text
 Issue Tracking Summary
 ======================
 
+Total: 5 issues
+
 By State:
-  NEW          3
-  ANALYZED     1
-  ASSIGNED     5
-  TESTING      8
-  VERIFYING    2
-  RESOLVED     1
-  BLOCKED      1
+  VERIFYING      1
+  RESOLVED       1
+  NEW            1
+  ASSIGNED       2
 
 By Severity:
-  CRITICAL     1    ⚠ Issue @issues #201: Server crash on startup
-  HIGH         4
-  NORMAL      10
-  LOW          4
+  HIGH           2
+  NORMAL         2
+  LOW            1
 
 By Project:
-  D4           7
-  BK           3
-  CR           5
-  BA           2
+  D4             2
+  BK             1
+  CR             2
 
 Attention:
-  Missing tests (stubs only):  3   → run :scan --missing-tests
-  Awaiting verification:            2   → run :verify on each
-  Copilot-filed, unreviewed:        1   → run :list --reporter copilot --state new
+  Missing tests:       2
+  Awaiting verify:     1
+
+Done. No errors.
 ```
+
+The counts cover every issue, open and closed. *Missing tests* counts the issues in ASSIGNED (an issue moves to TESTING when its test is found); *Awaiting verify* counts the issues in VERIFYING; a line whose count is 0 is left out.
 
 #### Examples
 
@@ -1856,9 +1943,8 @@ issuekit :sync [options]
 
 | Option | Description |
 |--------|-------------|
-| `--auto` | Automatically apply state transitions and reopens |
-| `--project=<name>` | Only sync issues for a specific project |
-| `--dry-run` | Show what would change without applying |
+| `--auto` | Apply the suggested changes: reopen the regressions, set the new states |
+| `--dry-run`, `-n` | With `--auto`: apply nothing |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
 | `-r, --recursive` | Recurse |
@@ -1868,7 +1954,15 @@ issuekit :sync [options]
 
 #### Summary
 
-Synchronizes issue @issues states with test @code results across the workspace. Detects fixes (tests now pass), regressions (tests now fail), and missing tests. Can automatically apply state transitions and reopen issues @issues on regression. This is the automation backbone — run after each test run.
+Synchronizes issue @issues states with test @code results across the workspace. Per project it reads the issue-linked tests and their latest testkit baseline status; then it reads each linked issue's state and prints the Sync Report: the issues whose state the tests call for changing. With `--auto` it applies the changes. This is the automation backbone — run after each test run.
+
+| Issue state | Tests | Suggested |
+|-------------|-------|-----------|
+| RESOLVED or CLOSED | a linked test fails | → NEW: a regression, the issue is reopened with a comment naming the failing tests |
+| NEW, ANALYZED or ASSIGNED | a full linked test exists | → TESTING |
+| TESTING | every linked test passes (none failing, none missing from the baselines) | → VERIFYING |
+
+Any other issue is left as it is: an issue in TESTING whose reproduction test still fails is what TESTING means. Stubs (`D4-120`) count as no test. An issue that cannot be read is named under *Not checked*.
 
 #### Use Case
 
@@ -1878,7 +1972,7 @@ Synchronizes issue @issues states with test @code results across the workspace. 
 graph TB
     SY[":sync"]
 
-    subgraph "For ASSIGNED Issues @issues"
+    subgraph "For NEW, ANALYZED, ASSIGNED Issues @issues"
         A1["Scan for full tests @code"]
         A2{"Full test found?"}
         A3["Suggest → TESTING"]
@@ -1925,26 +2019,39 @@ graph LR
 
 Without `--auto`, `:sync` reports suggested changes but doesn't apply them. With `--auto`, it applies transitions and reopens automatically — what a test workflow runs after the tests.
 
-Output (dry-run):
+Output: #42 is in TESTING with one reproduction test still failing (no change), #56 is RESOLVED and its test now fails, #103 is ASSIGNED and its test exists:
 
 ```text
+$ issuekit :sync
+>>> tom_build_kit
+  -> :sync 2 issue-linked test(s): 1 passing, 1 failing
+>>> tom_d4rt
+  -> :sync 2 issue-linked test(s): 1 passing, 1 failing
+>>> tom_crypto_go
+  -> :sync 1 issue-linked test(s): 1 failing
 Sync Report
 ===========
 
-Issue   Current     Suggested   Reason
-------  ----------  ----------  ------
-#42     ASSIGNED    → TESTING   Full test D4-42-PAR-7 found
-#56     TESTING     → VERIFYING All 2 tests pass
-#78     CLOSED      → NEW       Regression: CR-78-ENC-2 now fails (was OK)
+Issue  Current   Suggested  Reason
+-----  --------  ---------  -----------------------------
+#56    RESOLVED  → NEW      Regression: BK-56-BLD-3 fails
+#103   ASSIGNED  → TESTING  Full test CR-103-ENC-4 found
 
 Run with --auto to apply changes.
+
+Done. No errors.
 ```
+
+With `--auto` the last line is `Applied 2 change(s).`; with `--auto -n` it is `Dry run: nothing applied.`; when no issue needs a change the report says `No changes suggested.`
 
 #### Examples
 
 ```bash
-# Dry-run: show what would change
-issuekit :sync --dry-run
+# Show what would change (the default)
+issuekit :sync
+
+# --auto, applying nothing
+issuekit :sync --auto -n
 
 # Apply all changes automatically
 issuekit :sync --auto
@@ -1952,10 +2059,7 @@ issuekit :sync --auto
 # Sync only tom_d4rt issues
 issuekit :sync --project tom_d4rt
 
-# Sync without applying (default)
-issuekit :sync
-
-# Used in GitHub Action
+# In a test workflow, after the tests
 issuekit :sync --auto
 ```
 
@@ -1975,7 +2079,7 @@ No additional options. The issue @issues must be in `ASSIGNED` state.
 
 #### Summary
 
-Marks that a reproduction test @code has been created for an issue @issues. Verifies that at least one **full** test ID (not just a stub) matching the issue exists in the workspace, then updates the issue @issues label to `testing` and updates the test entry @tests in tom_tests to remove the `stub` label and add `has-tests`.
+Marks that a reproduction test @code has been created for an issue @issues. Per project it looks for the issue's tests: a project with at least one **full** test ID moves the issue @issues to TESTING (its state label becomes `testing`; severity, project and other labels stay), a project with only a stub (`D4-42`) fails with a message saying so. Under `-n` nothing is changed. The test entries @tests in tom_tests are not touched.
 
 #### Use Case
 
@@ -1985,7 +2089,6 @@ After an issue @issues is assigned (`:assign`), someone creates a reproduction t
 graph TB
     subgraph "Before :testing"
         I1["Issue @issues #42<br/>State: ASSIGNED"]
-        T1["Test entry @tests D4-42<br/>Labels: project:D4, stub"]
         C1["Developer created:<br/>test @code<br/>test('D4-42-PAR-7: ...') in source"]
     end
 
@@ -2000,13 +2103,10 @@ graph TB
 
     subgraph "After :testing"
         I2["Issue @issues #42<br/>State: TESTING<br/>Label: testing"]
-        T2["Test entry @tests D4-42<br/>Labels: project:D4, has-tests<br/>Comment: 'Test D4-42-PAR-7 found'"]
     end
 
     I1 --> TE --> C2 --> C3
-    T1 --> TE
     C3 -->|"Yes"| C4 --> I2
-    C4 --> T2
     C3 -->|"No"| C5
 ```
 
@@ -2014,7 +2114,7 @@ The distinction between a **stub test entry @tests** and a **full test @code**:
 
 | ID | Type | Has project-specific part? | `:testing` accepts? |
 |----|------|---------------------------|---------------------|
-| `D4-42` | Stub (test entry @tests) | No | No |
+| `D4-42` | Stub (in the code, or a test entry @tests) | No | No |
 | `D4-42-PAR-7` | Full test @code | Yes (`PAR-7`) | Yes |
 
 `:testing` refuses to proceed if only a stub exists. This ensures that the issue has an actual reproduction test, not just an assignment marker.
@@ -2028,8 +2128,36 @@ issuekit :testing 42
 # After creating the test in source:
 # test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10] (FAIL)', () { ... });
 issuekit :testing 42
-# → Success: Found D4-42-PAR-7 in tom_d4rt/test/parser/array_parser_test.dart:45
-# → Issue #42 updated to TESTING
+```
+
+Output:
+
+```text
+$ issuekit :testing 42
+>>> tom_build_kit
+  -> :testing Found 1 full test(s) for #42: BK-42-BLD-12
+>>> tom_d4rt
+  -> :testing Found 2 full test(s) for #42: D4-42-PAR-8, D4-42-PAR-7
+>>> tom_crypto_go
+  -> :testing No tests for issue #42
+
+Done. No errors.
+```
+
+With only a stub in a project:
+
+```text
+$ issuekit :testing 120
+>>> tom_build_kit
+  -> :testing No tests for issue #120
+>>> tom_d4rt
+  -> :testing ERROR: Only stub(s) found for #120: D4-120 — create a full test with project-specific ID
+>>> tom_crypto_go
+  -> :testing No tests for issue #120
+
+=== Errors ===
+  tom_d4rt :testing — Only stub(s) found for #120: D4-120 — create a full test with project-specific ID
+1 error(s) in 1 project(s).
 ```
 
 [TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#summary-22) | [Use Case](#use-case-21) | [Examples](#examples-21) — [:sync](#sync) | [:validate](#validate)
@@ -2046,7 +2174,6 @@ issuekit :validate [options]
 
 | Option | Description |
 |--------|-------------|
-| `--project=<name>` | Only validate a specific project |
 | `--fix` | Automatically fix simple conflicts (e.g., remove duplicate regular IDs after promotion) |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
@@ -2087,21 +2214,31 @@ graph TB
     VA --> C3 --> C3R
 ```
 
-Output:
+Output: in tom_d4rt, `D4-PAR-15` stands in two files and was also promoted to `D4-42-PAR-15`, and `D4-999-PAR-9` names an issue that does not exist:
 
 ```text
-Validation Report
-=================
+$ issuekit :validate
+>>> tom_build_kit
+  -> :validate 2 tests validated — no issues
+>>> tom_d4rt
+  -> :validate ERROR: 2 error(s):
+Duplicate D4-PAR-15: test/parser/array_parser_test.dart:5 AND test/parser/other_test.dart:4 AND test/parser/other_test.dart:5
+Conflict: regular D4-PAR-15 AND promoted D4-42-PAR-15
+1 warning(s):
+Issue #999 not found in tom_issues
+>>> tom_crypto_go
+  -> :validate 2 tests validated — no issues
 
-Errors (must fix):
-  D4  PAR-15    Duplicate: test/parser_test.dart:12 AND test/other_test.dart:45
-  D4  PAR-15    Conflict: regular D4-PAR-15 AND promoted D4-42-PAR-15
-
-Warnings:
-  D4  D4-999-PAR-7    Issue @issues #999 not found in tom_issues
-
-Summary: 2 errors, 1 warning across 47 tests in 8 projects
+=== Errors ===
+  tom_d4rt :validate — 2 error(s):
+Duplicate D4-PAR-15: test/parser/array_parser_test.dart:5 AND test/parser/other_test.dart:4 AND test/parser/other_test.dart:5
+Conflict: regular D4-PAR-15 AND promoted D4-42-PAR-15
+1 warning(s):
+Issue #999 not found in tom_issues
+1 error(s) in 1 project(s).
 ```
+
+The checks run per project; the paths are relative to the project. An error fails the project (exit 1); warnings alone do not.
 
 Run `:validate` after bulk promotions, imports, or test reorganizations to ensure the ID scheme is consistent.
 
@@ -2141,7 +2278,7 @@ issuekit :verify <issue-number> [options]
 
 #### Summary
 
-Checks whether all reproduction tests @code for an issue @issues now pass. Scans each project for the linked tests, reads the project's latest testkit baseline, and if **all pass**, transitions the issue to VERIFYING (its `verifying` label). If any still fail or did not run, reports which ones. This is the machine verification step.
+Checks whether all reproduction tests @code for an issue @issues now pass. Scans each project for the linked tests and reads the project's latest testkit baseline; a project whose tests do not all pass fails and names them (a test missing from the baseline is `NOT RUN`). After the last project, if no project failed and at least one had tests, it moves the issue to VERIFYING (its state label becomes `verifying`); under `-n` it says it would. This is the machine verification step.
 
 The baseline is `testlog/baseline_*.csv`, where testkit writes it, else `doc/baseline_*.csv` (older testkit versions); the latest by name is read, its last result column taken. A test's rows are found the way its runner reports it:
 
@@ -2194,19 +2331,35 @@ graph LR
 Only when ALL linked tests pass does the issue @issues move to VERIFYING:
 
 ```text
-issuekit :verify 42
+$ issuekit :verify 42
+>>> tom_build_kit
+  -> :verify ALL PASS — BK-42-BLD-12: OK
+>>> tom_d4rt
+  -> :verify ALL PASS — D4-42-PAR-8: OK, D4-42-PAR-7: OK
+>>> tom_crypto_go
+  -> :verify No tests for issue #42
+Issue #42 → VERIFYING: all 3 linked test(s) pass in 2 project(s)
 
-Verifying issue @issues #42: Array parser crashes on empty arrays
-
-Tests @code found:
-  D4-42-PAR-7   tom_d4rt       OK   ✓
-  D4-42-PAR-8   tom_d4rt       OK   ✓
-  BK-42-BLD-12  tom_build_kit  OK   ✓
-
-All 3 tests pass. Issue @issues #42 → VERIFYING
+Done. No errors.
 ```
 
-If testkit hasn't been run recently, `:verify` reports `NOT RUN` for those tests.
+While a test still fails, the issue stays where it is, although the tests of another project pass:
+
+```text
+$ issuekit :verify 42
+>>> tom_build_kit
+  -> :verify ALL PASS — BK-42-BLD-12: OK
+>>> tom_d4rt
+  -> :verify ERROR: SOME FAIL — D4-42-PAR-8: X/OK, D4-42-PAR-7: OK
+>>> tom_crypto_go
+  -> :verify No tests for issue #42
+
+=== Errors ===
+  tom_d4rt :verify — SOME FAIL — D4-42-PAR-8: X/OK, D4-42-PAR-7: OK
+1 error(s) in 1 project(s).
+```
+
+If testkit hasn't been run recently, `:verify` reports `NOT RUN` for those tests; a project without any baseline fails with `No testkit baseline found — run testkit :test first`.
 
 #### Examples
 
