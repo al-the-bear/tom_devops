@@ -47,8 +47,27 @@ const traversalOptions = <OptionDefinition>[...outputOptions];
 // Issue Management Command Options
 // =============================================================================
 
-/// Options for :new command.
-const newOptions = <OptionDefinition>[
+const _byOption = OptionDefinition.option(
+  name: 'by',
+  description:
+      'Who makes the move: user (default), agent or tool; checked against '
+      'the issue flow (_ai/processes/issue/issue.flow.yaml)',
+  valueName: 'actor',
+);
+
+const _noteOption = OptionDefinition.option(
+  name: 'note',
+  description: 'A note, written as a line into the issue\'s notes',
+  valueName: 'text',
+);
+
+const _questOption = OptionDefinition.option(
+  name: 'quest',
+  description: 'The quest (its folder under _ai/quests/)',
+  valueName: 'quest',
+);
+
+const _issueFieldOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'severity',
     description: 'Severity: critical, high, normal (default), low',
@@ -66,7 +85,7 @@ const newOptions = <OptionDefinition>[
   ),
   OptionDefinition.option(
     name: 'symptom',
-    description: 'Observable symptoms (defaults to title)',
+    description: 'The issue\'s text: what happens (its description)',
     valueName: 'text',
   ),
   OptionDefinition.option(
@@ -75,16 +94,29 @@ const newOptions = <OptionDefinition>[
     valueName: 't1,t2,...',
   ),
   OptionDefinition.option(
-    name: 'project',
-    description:
-        'Pre-assign to a project (its project_id, name or folder name; skips NEW → ASSIGNED)',
-    valueName: 'name',
+    name: 'labels',
+    description: 'Comma-separated labels (mirrored to a GitHub report)',
+    valueName: 'l1,l2,...',
   ),
+];
+
+/// Options for :new command.
+const newOptions = <OptionDefinition>[
+  _questOption,
+  OptionDefinition.option(
+    name: 'product',
+    description:
+        'The quest\'s product the issue belongs to (default: the quest\'s '
+        'own issues)',
+    valueName: 'product',
+  ),
+  ..._issueFieldOptions,
   OptionDefinition.option(
     name: 'reporter',
-    description: 'Reporter name (default: configured user)',
+    description: 'Reporter name (default: \$USER)',
     valueName: 'name',
   ),
+  _byOption,
 ];
 
 /// Options for :edit command.
@@ -94,47 +126,7 @@ const editOptions = <OptionDefinition>[
     description: 'Update issue title',
     valueName: 'text',
   ),
-  OptionDefinition.option(
-    name: 'severity',
-    description: 'Update severity: critical, high, normal, low',
-    valueName: 'level',
-  ),
-  OptionDefinition.option(
-    name: 'context',
-    description: 'Update discovery context',
-    valueName: 'text',
-  ),
-  OptionDefinition.option(
-    name: 'expected',
-    description: 'Update expected behavior',
-    valueName: 'text',
-  ),
-  OptionDefinition.option(
-    name: 'symptom',
-    description: 'Update observable symptoms',
-    valueName: 'text',
-  ),
-  OptionDefinition.option(
-    name: 'tags',
-    description: 'Replace tags (comma-separated)',
-    valueName: 't1,t2,...',
-  ),
-  OptionDefinition.option(
-    name: 'project',
-    description:
-        'Reassign to a different project (its project_id, name or folder name); also moves the test entry',
-    valueName: 'name',
-  ),
-  OptionDefinition.option(
-    name: 'module',
-    description: 'Set the module on the issue\'s test entry in tom_tests',
-    valueName: 'name',
-  ),
-  OptionDefinition.option(
-    name: 'assignee',
-    description: 'Update assignee',
-    valueName: 'name',
-  ),
+  ..._issueFieldOptions,
 ];
 
 /// Options for :analyze command.
@@ -147,7 +139,8 @@ const analyzeOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'project',
     description:
-        'Identified target project (its project_id, name or folder name; triggers assignment)',
+        'Identified target project (its project_id, name or folder name; '
+        'adds its test entry and moves on to assigned)',
     valueName: 'name',
   ),
   OptionDefinition.option(
@@ -155,11 +148,8 @@ const analyzeOptions = <OptionDefinition>[
     description: 'Identified target module within the project',
     valueName: 'name',
   ),
-  OptionDefinition.option(
-    name: 'note',
-    description: 'Additional analysis notes',
-    valueName: 'text',
-  ),
+  _noteOption,
+  _byOption,
 ];
 
 /// Options for :assign command.
@@ -175,33 +165,60 @@ const assignOptions = <OptionDefinition>[
     description: 'Target module within the project',
     valueName: 'name',
   ),
-  OptionDefinition.option(
-    name: 'assignee',
-    description: 'Person or entity responsible for the fix',
-    valueName: 'name',
-  ),
+  _noteOption,
+  _byOption,
 ];
+
+/// Options of a flow transition (:testing, :verify, :close, :reopen,
+/// :block, :wontfix, :status).
+const transitionOptions = <OptionDefinition>[_noteOption, _byOption];
 
 /// Options for :resolve command.
 const resolveOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'fix',
-    description: 'Short description of the fix applied',
+    description: 'Short description of the fix applied (its resolution)',
     valueName: 'text',
   ),
-  OptionDefinition.option(
-    name: 'note',
-    description: 'Additional notes',
-    valueName: 'text',
-  ),
+  _noteOption,
+  _byOption,
 ];
 
-/// Options for :reopen command.
-const reopenOptions = <OptionDefinition>[
+/// Options for :duplicate command.
+const duplicateOptions = <OptionDefinition>[
   OptionDefinition.option(
-    name: 'note',
-    description: 'Reason for reopening',
-    valueName: 'text',
+    name: 'of',
+    description: 'The issue it duplicates (required)',
+    valueName: 'issue id',
+  ),
+  _noteOption,
+  _byOption,
+];
+
+/// Options for :status command.
+const statusOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'of',
+    description: 'With duplicate: the issue it duplicates',
+    valueName: 'issue id',
+  ),
+  _noteOption,
+  _byOption,
+];
+
+/// Options for :archive command.
+const archiveOptions = <OptionDefinition>[_questOption];
+
+/// Options for :move-issue command.
+const moveIssueOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'product',
+    description: 'The product whose file it moves to',
+    valueName: 'product',
+  ),
+  OptionDefinition.flag(
+    name: 'own',
+    description: 'Move it to the quest\'s own issues',
   ),
 ];
 
@@ -211,12 +228,18 @@ const reopenOptions = <OptionDefinition>[
 
 /// Options for :list command.
 const listOptions = <OptionDefinition>[
+  _questOption,
+  OptionDefinition.option(
+    name: 'product',
+    description: 'Only the issues of this product',
+    valueName: 'product',
+  ),
   OptionDefinition.option(
     name: 'state',
     description:
-        'Filter by state: new, analyzed, assigned, testing, '
-        'verifying, resolved',
-    valueName: 'state',
+        'Filter by flow status: new, analyzed, assigned, testing, verifying, '
+        'resolved, blocked, closed, duplicate, wontfix',
+    valueName: 'status',
   ),
   OptionDefinition.option(
     name: 'severity',
@@ -224,28 +247,21 @@ const listOptions = <OptionDefinition>[
     valueName: 'level',
   ),
   OptionDefinition.option(
-    name: 'project',
-    description:
-        'Filter by assigned project (its project_id, name or folder name)',
-    valueName: 'name',
-  ),
-  OptionDefinition.option(
     name: 'tags',
-    description: 'Filter by tags/labels',
+    description: 'Only issues with all these tags',
     valueName: 't1,t2',
-  ),
-  OptionDefinition.option(
-    name: 'reporter',
-    description: 'Filter by reporter (e.g., copilot)',
-    valueName: 'name',
   ),
   OptionDefinition.flag(
     name: 'all',
-    description: 'Include closed issues (default: only open)',
+    description: 'Include ended issues (closed, duplicate, wontfix)',
+  ),
+  OptionDefinition.flag(
+    name: 'archived',
+    description: 'Include the archived issues',
   ),
   OptionDefinition.option(
     name: 'sort',
-    description: 'Sort by: created, severity, state, project',
+    description: 'Sort by: id (default), severity, status, title',
     valueName: 'field',
   ),
   OptionDefinition.option(
@@ -253,25 +269,30 @@ const listOptions = <OptionDefinition>[
     description: 'Output format: plain, csv, json, md, or <format>:<file>',
     valueName: 'format',
   ),
-  OptionDefinition.option(
-    name: 'repo',
-    description: 'Which tracker to list from: issues (default), tests',
-    valueName: 'issues|tests',
-  ),
 ];
 
 /// Options for :search command.
 const searchOptions = <OptionDefinition>[
+  _questOption,
+  OptionDefinition.flag(
+    name: 'archived',
+    description: 'Search the archived issues too',
+  ),
   OptionDefinition.option(
     name: 'output',
     description: 'Output format: plain, csv, json, md, or <format>:<file>',
     valueName: 'format',
   ),
-  OptionDefinition.option(
-    name: 'repo',
-    description: 'Which tracker to search: issues (default), tests',
-    valueName: 'issues|tests',
+];
+
+/// Options for :summary command.
+const summaryOptions = <OptionDefinition>[
+  _questOption,
+  OptionDefinition.flag(
+    name: 'archived',
+    description: 'Count the archived issues too',
   ),
+  ...outputOptions,
 ];
 
 /// Options for :scan command.
@@ -322,19 +343,15 @@ const validateOptions = <OptionDefinition>[
 /// Options for :link command.
 const linkOptions = <OptionDefinition>[
   OptionDefinition.option(
-    name: 'test-id',
-    description: 'The test ID to link (required)',
-    valueName: 'id',
+    name: 'candidate',
+    description: 'The candidate todo filed for the issue, <quest>/<todo id>',
+    valueName: 'ref',
   ),
   OptionDefinition.option(
-    name: 'test-file',
-    description: 'Path to the test file (optional)',
-    valueName: 'path',
-  ),
-  OptionDefinition.option(
-    name: 'note',
-    description: 'Reason for the explicit link',
-    valueName: 'text',
+    name: 'change-item',
+    description:
+        'A change item that takes the issue, <product>@<version>#<item id>',
+    valueName: 'ref',
   ),
 ];
 
@@ -475,133 +492,259 @@ const runTestsOptions = <OptionDefinition>[
 // Issue Management Commands
 const newCommand = CommandDefinition(
   name: 'new',
-  description: 'Create a new issue in tom_issues via GitHub API',
+  description: 'Create an issue in a quest (an issue item, its flow at new)',
   options: newOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
-    'issuekit :new "Memory leak in server"',
-    'issuekit :new "Parser crash" --severity high --tags "parser,crash"',
-    'issuekit :new "Timeout issue" --project tom_d4rt',
+    'issuekit :new "Memory leak in server" --quest tom_core',
+    'issuekit :new "Parser crash" --quest tom_specs --product tom_uam --severity high',
   ],
 );
 
 const editCommand = CommandDefinition(
   name: 'edit',
-  description: 'Edit an existing issue\'s fields',
+  description: "Edit an issue's fields",
   options: editOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
-    'issuekit :edit 42 --severity critical',
-    'issuekit :edit 42 --project tom_basics --module collections',
+    'issuekit :edit TC-alfkqd --severity critical',
+    'issuekit :edit TC-alfkqd --labels regression',
   ],
 );
 
 const analyzeCommand = CommandDefinition(
   name: 'analyze',
-  description: 'Record analysis results (root cause, affected project)',
+  description: 'Record the analysis (root cause; with --project the assignment)',
   options: analyzeOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
-    'issuekit :analyze 42 --root-cause "Missing null check" '
-        '--project tom_d4rt --module parser',
-    'issuekit :analyze 42 --note "Needs more investigation"',
+    'issuekit :analyze TC-alfkqd --root-cause "Missing null check"',
+    'issuekit :analyze TC-alfkqd --project tom_d4rt --module parser',
   ],
 );
 
 const assignCommand = CommandDefinition(
   name: 'assign',
-  description: 'Assign an issue to a project (creates stub test ID)',
+  description: "Add a project's test entry; a new or analyzed issue moves to assigned",
   options: assignOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
-    'issuekit :assign 42 --project tom_d4rt',
-    'issuekit :assign 42 --project tom_d4rt --module parser',
+    'issuekit :assign TC-alfkqd --project tom_d4rt',
+    'issuekit :assign TC-alfkqd --project tom_d4rt --module parser',
   ],
 );
 
 const testingCommand = CommandDefinition(
   name: 'testing',
-  description: 'Mark that a reproduction test has been created',
-  options: [],
-  worksWithNatures: testedNatures,
-  supportsProjectTraversal: true,
-  examples: ['issuekit :testing 42'],
+  description: 'Move to testing: a reproduction test exists',
+  options: transitionOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :testing TC-alfkqd',
+  ],
 );
 
 const verifyCommand = CommandDefinition(
   name: 'verify',
-  description: 'Check if linked tests pass — move to VERIFYING if all pass',
-  options: [],
-  worksWithNatures: testedNatures,
-  supportsProjectTraversal: true,
-  examples: ['issuekit :verify 42'],
+  description: 'Move to verifying: every linked test passes',
+  options: transitionOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :verify TC-alfkqd',
+  ],
 );
 
 const resolveCommand = CommandDefinition(
   name: 'resolve',
-  description: 'Confirm the original issue is fixed after verification',
+  description: 'Move to resolved: the fix is confirmed',
   options: resolveOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: ['issuekit :resolve 42 --fix "Added null check in parser"'],
+  examples: [
+    'issuekit :resolve TC-alfkqd --fix "Added null check in parser"',
+  ],
 );
 
 const closeCommand = CommandDefinition(
   name: 'close',
-  description: 'Close and archive a resolved issue',
-  options: [],
+  description: 'Move to closed (the issue item is completed)',
+  options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: ['issuekit :close 42'],
+  examples: [
+    'issuekit :close TC-alfkqd',
+  ],
 );
 
 const reopenCommand = CommandDefinition(
   name: 'reopen',
-  description: 'Reopen a closed or resolved issue',
-  options: reopenOptions,
+  description: 'Reopen an issue (back to new); an archived one moves back to its live file',
+  options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: ['issuekit :reopen 42 --note "Regression detected"'],
+  examples: [
+    'issuekit :reopen TC-alfkqd --note "Regression detected"',
+  ],
 );
 
-// Discovery and Querying Commands
+const blockCommand = CommandDefinition(
+  name: 'block',
+  description: 'Move to blocked: waiting on something outside',
+  options: transitionOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :block TC-alfkqd --note "Waits for the SDK fix"',
+  ],
+);
+
+const duplicateCommand = CommandDefinition(
+  name: 'duplicate',
+  description: 'Move to duplicate of another issue',
+  options: duplicateOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :duplicate TC-alfkqd --of TC-alfkqa',
+  ],
+);
+
+const wontfixCommand = CommandDefinition(
+  name: 'wontfix',
+  description: 'Move to wontfix: intended behaviour or out of scope',
+  options: transitionOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :wontfix TC-alfkqd --note "Works as specified"',
+  ],
+);
+
+const statusCommand = CommandDefinition(
+  name: 'status',
+  description: 'Move an issue to a status by name (any transition the flow allows)',
+  options: statusOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :status TC-alfkqd testing',
+    'issuekit :status TC-alfkqd new --by tool',
+  ],
+);
+
+const archiveCommand = CommandDefinition(
+  name: 'archive',
+  description: 'Move ended issues (closed, duplicate, wontfix) to the -archived file',
+  options: archiveOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :archive --quest tom_core',
+    'issuekit :archive TC-alfkqd',
+  ],
+);
+
+const moveIssueCommand = CommandDefinition(
+  name: 'move-issue',
+  description: "Move an issue to another product's file of its quest (keeps its id)",
+  options: moveIssueOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :move-issue TC-alfkqd --product tom_uam',
+    'issuekit :move-issue TC-alfkqd --own',
+  ],
+);
+
+const renameIssueCommand = CommandDefinition(
+  name: 'rename-issue',
+  description: 'Rename an issue (after an id clash between machines)',
+  options: [],
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :rename-issue TC-alfkqd TC-alfkqdb',
+  ],
+);
+
 const listCommand = CommandDefinition(
   name: 'list',
-  description: 'List issues with filtering and sorting',
+  description: "List the quests' issues with filtering and sorting",
   options: listOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
-    'issuekit :list --state new',
-    'issuekit :list --project tom_d4rt --severity high',
-    'issuekit :list --reporter copilot',
+    'issuekit :list --quest tom_core',
+    'issuekit :list --state testing --severity high',
+    'issuekit :list --all --archived --output=csv',
   ],
 );
 
 const showCommand = CommandDefinition(
   name: 'show',
-  description: 'Show full details of one issue',
+  description: 'Show everything an issue item holds',
   options: [],
-  worksWithNatures: testedNatures,
-  supportsProjectTraversal: true,
-  examples: ['issuekit :show 42'],
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :show TC-alfkqd',
+  ],
 );
 
 const searchCommand = CommandDefinition(
   name: 'search',
-  description: 'Full-text search across all issues',
+  description: "Search the issues' title, text, notes and context",
   options: searchOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
     'issuekit :search "RangeError"',
-    'issuekit :search "parser" --repo tests',
+    'issuekit :search parser --quest tom_d4rt --archived',
   ],
 );
+
+const summaryCommand = CommandDefinition(
+  name: 'summary',
+  description: 'Dashboard: counts by status, severity, quest and product',
+  options: summaryOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :summary',
+    'issuekit :summary --quest tom_core --output=md:summary.md',
+  ],
+);
+
+const linkCommand = CommandDefinition(
+  name: 'link',
+  description: "Record an issue's candidate todo or a change item",
+  options: linkOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :link TC-alfkqd --candidate tom_core/04_cand_alix-empty-arrays',
+    'issuekit :link TC-alfkqd --change-item tom_uam@1.2.0#CHI-ITEM-4',
+  ],
+);
+
+
+
+
+
+
+
+
+
+
+// Discovery and Querying Commands
+
+
 
 const scanCommand = CommandDefinition(
   name: 'scan',
@@ -616,14 +759,6 @@ const scanCommand = CommandDefinition(
   ],
 );
 
-const summaryCommand = CommandDefinition(
-  name: 'summary',
-  description: 'Dashboard: counts by state, severity, project',
-  options: outputOptions,
-  requiresTraversal: false,
-  supportsProjectTraversal: false,
-  examples: ['issuekit :summary', 'issuekit :summary --output=md:summary.md'],
-);
 
 // Test Management Commands
 const promoteCommand = CommandDefinition(
@@ -640,21 +775,15 @@ const promoteCommand = CommandDefinition(
 
 const validateCommand = CommandDefinition(
   name: 'validate',
-  description: 'Check test ID uniqueness across the workspace',
+  description:
+      'Check test ID uniqueness across the workspace, and the quests\' issue '
+      'files, issue ids and keys',
   options: validateOptions,
   worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: ['issuekit :validate', 'issuekit :validate --project tom_d4rt'],
 );
 
-const linkCommand = CommandDefinition(
-  name: 'link',
-  description: 'Explicitly link a test to an issue (override for non-standard)',
-  options: linkOptions,
-  requiresTraversal: false,
-  supportsProjectTraversal: false,
-  examples: ['issuekit :link 42 --test-id "legacy_parser_test"'],
-);
 
 // Workflow Integration Commands
 const syncCommand = CommandDefinition(
@@ -768,7 +897,7 @@ final issuekitTool = ToolDefinition(
   ),
   globalOptions: const [],
   commands: const [
-    // Issue Management
+    // Issue Management (issues kept in the quests)
     newCommand,
     editCommand,
     analyzeCommand,
@@ -778,6 +907,14 @@ final issuekitTool = ToolDefinition(
     resolveCommand,
     closeCommand,
     reopenCommand,
+    blockCommand,
+    duplicateCommand,
+    wontfixCommand,
+    statusCommand,
+    archiveCommand,
+    moveIssueCommand,
+    renameIssueCommand,
+    linkCommand,
     // Discovery and Querying
     listCommand,
     showCommand,
@@ -787,7 +924,6 @@ final issuekitTool = ToolDefinition(
     // Test Management
     promoteCommand,
     validateCommand,
-    linkCommand,
     // Workflow Integration
     syncCommand,
     aggregateCommand,
@@ -798,13 +934,18 @@ final issuekitTool = ToolDefinition(
     runTestsCommand,
   ],
   helpFooter: '''
+Issues:
+  _ai/quests/<quest>/issues[.<product>].<quest>.todo.yaml — the issue items, ids <quest key>-<date code>
+  _ai/processes/issue/issue.flow.yaml — the issue flow (statuses, transitions, who makes them)
+
 Configuration:
+  _ai/quests/<quest>/quest.yaml — key, products
   buildkit_master.yaml (workspace level) — issuekit: issue_tracking: issues_repo, tests_repo
   buildkit.yaml (project level) — project_id
 
 Repositories:
-  tom_issues — Public issue intake (@issues)
-  tom_tests — Test entries (@tests), baselines, snapshots
+  tom_issues — Public issue intake
+  tom_tests — Baselines, reports, snapshots
 
 Documentation:
   issue_tracking.md — Concept and workflow

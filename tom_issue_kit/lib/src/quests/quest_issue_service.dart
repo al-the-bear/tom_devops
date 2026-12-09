@@ -1,0 +1,761 @@
+/// Issues kept in the quests (build_tom `issues_in_quests.md` § 2–5): the
+/// issue items in a quest's issue files, created, moved by the issue flow,
+/// archived, moved between products, renamed, linked and checked.
+///
+/// Every write goes through `tom_todo_model`'s file store, which reads the
+/// file again before it splices the item in, and an issue file is written
+/// whole by renaming a temporary file over it. Creating an issue and renaming
+/// one hold the quest's issue lock ([IssueLock]) while they read the ids and
+/// write.
+library;
+
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:tom_todo_model/tom_todo_model.dart';
+
+import 'issue_files.dart';
+import 'issue_flow.dart';
+import 'issue_ids.dart';
+import 'quest_records.dart';
+
+/// An operation on issues that cannot be done; [message] says why.
+class QuestIssueException implements Exception {
+  QuestIssueException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// The `processes` entries of [item].
+List<TomTodoProcess> processesOf(TomItem item) =>
+    item.workflow?.processes ?? const [];
+
+/// One issue item and the file it is in.
+class QuestIssue {
+  QuestIssue(this.item, this.file);
+
+  final TomItem item;
+  final IssueFile file;
+
+  String get id => item.id;
+  String get quest => file.quest;
+  String? get product => file.product;
+  bool get archived => file.archived;
+
+  /// Its `issue` process entry, or null when it has none.
+  TomTodoProcess? get flow {
+    for (final e in processesOf(item)) {
+      if (e.process == issueProcessId && e.owner == null) return e;
+    }
+    return null;
+  }
+
+  /// Its issue-flow status (`new` when the entry has none).
+  String get status => flow?.status ?? 'new';
+
+  TomItemIssue get issue => item.issue ?? TomItemIssue();
+}
+
+/// How an id resolves (§ 4.6).
+class IssueResolution {
+  const IssueResolution._({this.issue, this.retiredQuest, this.error});
+
+  /// The issue, live or archived.
+  final QuestIssue? issue;
+
+  /// The retired quest the id's key belongs to.
+  final String? retiredQuest;
+
+  /// Why the id does not resolve.
+  final String? error;
+
+  bool get resolves => issue != null || retiredQuest != null;
+}
+
+/// One finding of [QuestIssueService.validate].
+class IssueFinding {
+  const IssueFinding(this.kind, this.subject, this.message);
+
+  /// `file`, `item`, `type`, `key`, `product`, `flow`, `status`,
+  /// `duplicate-id`, `duplicate-key`, `key-is-project`, `missing-key`.
+  final String kind;
+
+  /// The file, id or key it is about.
+  final String subject;
+  final String message;
+
+  @override
+  String toString() => '$kind $subject: $message';
+}
+
+/// Issues kept in the quests of one `_ai` folder.
+class QuestIssueService {
+  QuestIssueService({
+    required this.aiRoot,
+    DateTime Function()? clock,
+    QuestRecords? records,
+    FlowFacets? facets,
+  }) : _clock = clock ?? DateTime.now,
+       _records = records,
+       facets = facets ?? FlowFacets(aiRoot);
+
+  /// The `_ai` folder.
+  final String aiRoot;
+
+  final DateTime Function() _clock;
+  QuestRecords? _records;
+
+  /// The flow facets of `_ai/processes/`.
+  final FlowFacets facets;
+
+  /// The quest records, read on first use.
+  QuestRecords get records => _records ??= QuestRecords.load(aiRoot);
+
+  FlowFacet get _flow => facets.issue;
+
+  // ─── reading ────────────────────────────────────────────────────────────
+
+  /// The issues of [quest] (every present quest when null), live ones and,
+  /// with [includeArchived], archived ones.
+  List<QuestIssue> issues({String? quest, bool includeArchived = false}) {
+    final quests = quest == null
+        ? records.quests.values.toList()
+        : [records.quest(quest)];
+    final out = <QuestIssue>[];
+    for (final q in quests) {
+      for (final f in issueFilesIn(q.folder!)) {
+        if (f.archived && !includeArchived) continue;
+        out.addAll(_read(f));
+      }
+    }
+    return out;
+  }
+
+  List<QuestIssue> _read(IssueFile f) {
+    final file = _parse(f);
+    return [
+      for (final e in file.entries)
+        if (e.item != null && e.item!.hasStoredType(TomItemType.issue))
+          QuestIssue(e.item!, f),
+    ];
+  }
+
+  TomTodoFile _parse(IssueFile f) =>
+      TomTodoFile.parse(File(f.path).readAsStringSync());
+
+  /// How [id] resolves: its key names a quest, and the item is in that
+  /// quest's issue files, live first, then archived.
+  IssueResolution resolve(String id) {
+    final parts = parseIssueId(id);
+    if (parts == null) {
+      return IssueResolution._(error: '"$id" is no issue id');
+    }
+    final q = records.byKey(parts.key);
+    if (q == null) {
+      return IssueResolution._(error: 'no quest has the key ${parts.key}');
+    }
+    if (q.isRetired) return IssueResolution._(retiredQuest: q.id);
+    final files = issueFilesIn(q.folder!)
+      ..sort((a, b) => (a.archived ? 1 : 0).compareTo(b.archived ? 1 : 0));
+    for (final f in files) {
+      for (final i in _read(f)) {
+        if (i.id == id) return IssueResolution._(issue: i);
+      }
+    }
+    return IssueResolution._(error: 'no issue $id in quest ${q.id}');
+  }
+
+  /// The issue [id]; throws [QuestIssueException] when it does not resolve to
+  /// an issue.
+  QuestIssue get(String id) {
+    final r = resolve(id);
+    if (r.issue != null) return r.issue!;
+    throw QuestIssueException(
+      r.retiredQuest != null
+          ? 'Issue $id belongs to the retired quest ${r.retiredQuest}'
+          : 'Issue $id not found: ${r.error}',
+    );
+  }
+
+  // ─── creating ───────────────────────────────────────────────────────────
+
+  /// Creates an issue in [quest] (in [product]'s file, else the quest's own),
+  /// its flow at `new`.
+  Future<QuestIssue> create({
+    required String quest,
+    String? product,
+    required String title,
+    String? description,
+    String? severity,
+    String? context,
+    String? expected,
+    List<String> tags = const [],
+    List<String> labels = const [],
+    String? reporter,
+    String? author,
+    FlowActor by = FlowActor.user,
+  }) async {
+    final q = records.quest(quest);
+    _checkProduct(q, product);
+    if (title.trim().isEmpty) {
+      throw QuestIssueException('An issue needs a title');
+    }
+    final now = _clock();
+    return IssueLock(q.folder!).run(() async {
+      final taken = [
+        for (final f in issueFilesIn(q.folder!))
+          for (final e in _parse(f).entries) e.id,
+      ];
+      final id = allocateIssueId(q.key!, now, taken);
+      final entry = TomTodoProcess(
+        process: issueProcessId,
+        status: _flow.start,
+        history: [
+          TomTodoProcessMove(
+            status: _flow.start,
+            at: flowMoment(now),
+            by: by.name,
+          ),
+        ],
+      );
+      final item = TomItem.fromMap({
+        'id': id,
+        'item_types': [TomTodoItemTypes.issue],
+        'title': title.trim(),
+        'description': ?description,
+        'status': coreStatusFor([entry], facets.of)!.wire,
+        if (tags.isNotEmpty) 'tags': tags,
+        'product': ?product,
+        'processes': [entry.toMap()],
+        'issue': {
+          'severity': ?severity,
+          if (reporter != null || author != null)
+            'reporter': {'name': reporter ?? author},
+          if (labels.isNotEmpty) 'labels': labels,
+          'context': ?context,
+          'expected': ?expected,
+        },
+        'created': _date(now),
+        'updated': _date(now),
+        'author': ?author,
+      });
+      final file = _fileFor(q.id, product, archived: false);
+      await _store(file).write(item);
+      return QuestIssue(item, file);
+    });
+  }
+
+  // ─── the flow ───────────────────────────────────────────────────────────
+
+  /// Moves issue [id]'s flow to [to] by [by], with an optional [note] (a
+  /// line in its `notes`). A reopen of an archived issue moves it back to its
+  /// live file. [resolution], [rootCause] and [duplicateOf] are written with
+  /// the move; `duplicate` requires [duplicateOf].
+  Future<QuestIssue> transition(
+    String id,
+    String to, {
+    FlowActor by = FlowActor.user,
+    String? note,
+    String? resolution,
+    String? rootCause,
+    String? duplicateOf,
+  }) async {
+    final issue = get(id);
+    final from = issue.status;
+    final refusal = _flow.refusal(from, to, by);
+    if (refusal != null) throw QuestIssueException('$id: $refusal');
+    if (to == 'duplicate') {
+      if (duplicateOf == null) {
+        throw QuestIssueException('$id: a duplicate names its original (--of)');
+      }
+      if (duplicateOf == id) {
+        throw QuestIssueException('$id cannot duplicate itself');
+      }
+      get(duplicateOf);
+    }
+    final reopen = _flow.transition(from, to)!.reopen;
+    final now = _clock();
+    final at = flowMoment(now);
+    final map = issue.item.toMap();
+    final entry = (issue.flow ?? TomTodoProcess(process: issueProcessId)).copy()
+      ..status = to;
+    entry.addMove(
+      TomTodoProcessMove(status: to, at: at, by: by.name),
+      limit: _flow.historyLimit,
+    );
+    final processes = [
+      for (final e in processesOf(issue.item))
+        if (!(e.process == issueProcessId && e.owner == null)) e,
+      entry,
+    ];
+    map['processes'] = [for (final e in processes) e.toMap()];
+    final core = coreStatusFor(processes, facets.of, justMoved: entry)!;
+    map['status'] = core.wire;
+    if (core == TomTodoStatus.completed) {
+      map['completed_date'] = _date(now);
+    } else {
+      map.remove('completed_date');
+    }
+    final text = note?.trim();
+    if (text != null && text.isNotEmpty) {
+      map['notes'] = _appendLine(
+        map['notes'] as String?,
+        '[$at] $issueProcessId: $from → $to (${by.name}): $text',
+      );
+    }
+    final extra = Map<String, Object?>.of(
+      (map['issue'] as Map?)?.cast<String, Object?>() ?? {},
+    );
+    if (resolution != null) extra['resolution'] = resolution;
+    if (rootCause != null) extra['root_cause'] = rootCause;
+    if (to == 'duplicate') {
+      extra['duplicate_of'] = duplicateOf;
+    } else if (reopen) {
+      extra.remove('duplicate_of');
+    }
+    map['issue'] = extra;
+    map['updated'] = _date(now);
+    if (reopen && issue.archived) {
+      map.remove('archived');
+      final live = _fileFor(issue.quest, issue.product, archived: false);
+      return _relocate(issue, TomItem.fromMap(map), live);
+    }
+    final item = TomItem.fromMap(map);
+    await _store(issue.file).write(item);
+    return QuestIssue(item, issue.file);
+  }
+
+  /// Adds a test entry for [project] (or sets its [module]) and moves a `new`
+  /// or `analyzed` issue to `assigned`.
+  Future<QuestIssue> assign(
+    String id, {
+    required String project,
+    String? module,
+    FlowActor by = FlowActor.user,
+    String? note,
+  }) async {
+    var issue = get(id);
+    if (issue.status == 'new' || issue.status == 'analyzed') {
+      issue = await transition(id, 'assigned', by: by, note: note);
+    }
+    final map = issue.item.toMap();
+    final extra = Map<String, Object?>.of(
+      (map['issue'] as Map?)?.cast<String, Object?>() ?? {},
+    );
+    final tests = [
+      for (final t in (extra['tests'] as List? ?? const []))
+        Map<String, Object?>.of((t as Map).cast<String, Object?>()),
+    ];
+    final existing = tests.where((t) => t['project'] == project).firstOrNull;
+    if (existing == null) {
+      tests.add({'project': project, 'module': ?module});
+    } else if (module != null) {
+      existing['module'] = module;
+    }
+    extra['tests'] = tests;
+    map['issue'] = extra;
+    map['updated'] = _date(_clock());
+    final item = TomItem.fromMap(map);
+    await _store(issue.file).write(item);
+    return QuestIssue(item, issue.file);
+  }
+
+  // ─── editing and linking ────────────────────────────────────────────────
+
+  /// Sets the fields given; a blank [title] is refused.
+  Future<QuestIssue> edit(
+    String id, {
+    String? title,
+    String? description,
+    String? severity,
+    String? context,
+    String? expected,
+    List<String>? tags,
+    List<String>? labels,
+  }) async {
+    final issue = get(id);
+    final map = issue.item.toMap();
+    if (title != null) {
+      if (title.trim().isEmpty) throw QuestIssueException('$id: empty title');
+      map['title'] = title.trim();
+    }
+    if (description != null) map['description'] = description;
+    if (tags != null) map['tags'] = tags;
+    final extra = Map<String, Object?>.of(
+      (map['issue'] as Map?)?.cast<String, Object?>() ?? {},
+    );
+    if (severity != null) extra['severity'] = severity;
+    if (context != null) extra['context'] = context;
+    if (expected != null) extra['expected'] = expected;
+    if (labels != null) extra['labels'] = labels;
+    map['issue'] = extra;
+    map['updated'] = _date(_clock());
+    final item = TomItem.fromMap(map);
+    await _store(issue.file).write(item);
+    return QuestIssue(item, issue.file);
+  }
+
+  /// Records the candidate todo ([candidate], `<quest>/<id>`) and adds the
+  /// change item ([changeItem], `<product>@<version>#<item id>`).
+  Future<QuestIssue> link(
+    String id, {
+    String? candidate,
+    String? changeItem,
+  }) async {
+    if (candidate == null && changeItem == null) {
+      throw QuestIssueException('$id: link a --candidate or a --change-item');
+    }
+    final issue = get(id);
+    final map = issue.item.toMap();
+    final extra = Map<String, Object?>.of(
+      (map['issue'] as Map?)?.cast<String, Object?>() ?? {},
+    );
+    if (candidate != null) extra['candidate'] = candidate;
+    if (changeItem != null) {
+      final items = [
+        for (final c in (extra['change_items'] as List? ?? const [])) '$c',
+      ];
+      if (!items.contains(changeItem)) items.add(changeItem);
+      extra['change_items'] = items;
+    }
+    map['issue'] = extra;
+    map['updated'] = _date(_clock());
+    final item = TomItem.fromMap(map);
+    await _store(issue.file).write(item);
+    return QuestIssue(item, issue.file);
+  }
+
+  // ─── archive, move, rename ──────────────────────────────────────────────
+
+  /// Moves the ended issues (`closed`, `duplicate`, `wontfix`) of [quest]
+  /// (every quest when null), or only [ids], to their archived siblings.
+  Future<List<QuestIssue>> archive({String? quest, List<String>? ids}) async {
+    final candidates = ids == null
+        ? issues(quest: quest)
+        : [for (final id in ids) get(id)];
+    final moved = <QuestIssue>[];
+    for (final issue in candidates) {
+      if (issue.archived) continue;
+      if (!_flow.isEnd(issue.status)) {
+        if (ids != null) {
+          throw QuestIssueException(
+            '${issue.id} is ${issue.status}: only a closed, duplicate or '
+            'wontfix issue is archived',
+          );
+        }
+        continue;
+      }
+      final map = issue.item.toMap()..['archived'] = _date(_clock());
+      final target = _fileFor(issue.quest, issue.product, archived: true);
+      moved.add(await _relocate(issue, TomItem.fromMap(map), target));
+    }
+    return moved;
+  }
+
+  /// Moves issue [id] to [product]'s file of its quest (the quest's own
+  /// file when [product] is null), keeping its id and its archive state.
+  Future<QuestIssue> moveIssue(String id, {String? product}) async {
+    final issue = get(id);
+    final q = records.quest(issue.quest);
+    _checkProduct(q, product);
+    if (issue.product == product) {
+      throw QuestIssueException(
+        '$id is in the file of ${product ?? 'the quest\'s own issues'} '
+        'already',
+      );
+    }
+    final map = issue.item.toMap();
+    if (product == null) {
+      map.remove('product');
+    } else {
+      map['product'] = product;
+    }
+    map['updated'] = _date(_clock());
+    final target = _fileFor(issue.quest, product, archived: issue.archived);
+    return _relocate(issue, TomItem.fromMap(map), target);
+  }
+
+  /// Renames issue [oldId] to [newId] (an issue id of the same quest key,
+  /// free ignoring case), keeping the old id in its `notes` and following
+  /// every `duplicate_of` that names it.
+  Future<QuestIssue> renameIssue(String oldId, String newId) async {
+    final issue = get(oldId);
+    final oldParts = parseIssueId(oldId)!;
+    final newParts = parseIssueId(newId);
+    if (newParts == null) {
+      throw QuestIssueException('"$newId" is no issue id');
+    }
+    if (newParts.key != oldParts.key) {
+      throw QuestIssueException(
+        '$newId must keep the key ${oldParts.key} of quest ${issue.quest}',
+      );
+    }
+    final q = records.quest(issue.quest);
+    return IssueLock(q.folder!).run(() async {
+      for (final f in issueFilesIn(q.folder!)) {
+        for (final e in _parse(f).entries) {
+          if (e.id.toLowerCase() == newId.toLowerCase()) {
+            throw QuestIssueException('$newId is taken (${e.id})');
+          }
+        }
+      }
+      final now = _clock();
+      final map = issue.item.toMap()
+        ..['id'] = newId
+        ..['updated'] = _date(now);
+      map['notes'] = _appendLine(
+        map['notes'] as String?,
+        '[${flowMoment(now)}] renamed from $oldId',
+      );
+      final store = _store(issue.file);
+      await store.write(TomItem.fromMap(map));
+      await store.delete(oldId);
+      for (final other in issues(includeArchived: true)) {
+        if (other.issue.duplicateOf != oldId) continue;
+        final m = other.item.toMap();
+        (m['issue'] as Map)['duplicate_of'] = newId;
+        await _store(other.file).write(TomItem.fromMap(m));
+      }
+      return get(newId);
+    });
+  }
+
+  // ─── checking ───────────────────────────────────────────────────────────
+
+  /// Every finding over the workspace's issue files: files that do not
+  /// read, items that are no issues or that break the model, ids whose key
+  /// is not their quest's, a product other than their file's, a flow entry
+  /// missing or at an unknown status, a core status the flow does not give,
+  /// ids that clash ignoring case, keys missing, held by two quests or equal
+  /// to one of [projectIds].
+  List<IssueFinding> validate({Iterable<String> projectIds = const []}) {
+    final findings = <IssueFinding>[];
+    final seen = <String, String>{};
+    for (final q in records.quests.values) {
+      if (q.key == null) {
+        findings.add(
+          IssueFinding('missing-key', q.id, 'quest.yaml has no key'),
+        );
+      }
+      final dir = Directory(q.folder!);
+      for (final f in dir.listSync().whereType<File>()) {
+        final name = TomTodoFileName.parse(p.basename(f.path));
+        if (name == null) continue;
+        final isIssueFile = name.family == TomTodoFileFamily.issues;
+        final rel = p.relative(f.path, from: aiRoot);
+        final text = f.readAsStringSync();
+        // Why: a quest's other todo files reach many megabytes (an archive);
+        // only one that names the item type `issue` can hold an issue item.
+        if (!isIssueFile && !_namesIssueType(text)) continue;
+        final TomTodoFile file;
+        try {
+          file = TomTodoFile.parse(text);
+        } on TomTodoFileFormatException catch (e) {
+          if (isIssueFile) findings.add(IssueFinding('file', rel, '$e'));
+          continue;
+        }
+        for (final e in file.entries) {
+          final item = e.item;
+          if (item == null) {
+            if (isIssueFile) {
+              findings.add(IssueFinding('item', '$rel ${e.id}', e.error!));
+            }
+            continue;
+          }
+          final isIssue = item.hasStoredType(TomItemType.issue);
+          if (isIssue != isIssueFile) {
+            findings.add(
+              IssueFinding(
+                'type',
+                '$rel ${item.id}',
+                isIssue
+                    ? 'an issue item outside an issue file'
+                    : 'an item that is no issue in an issue file',
+              ),
+            );
+            continue;
+          }
+          if (!isIssue) continue;
+          findings.addAll(
+            _checkIssue(QuestIssue(item, _issueFile(f, name)), q, rel),
+          );
+          final folded = item.id.toLowerCase();
+          final other = seen[folded];
+          if (other != null) {
+            findings.add(
+              IssueFinding(
+                'duplicate-id',
+                item.id,
+                'clashes (ignoring case) with $other',
+              ),
+            );
+          } else {
+            seen[folded] = '${item.id} in $rel';
+          }
+        }
+      }
+    }
+    final projects = projectIds.toSet();
+    for (final MapEntry(key: key, value: holders) in records.keys.entries) {
+      if (holders.length > 1) {
+        findings.add(
+          IssueFinding('duplicate-key', key, 'held by ${holders.join(', ')}'),
+        );
+      }
+      if (projects.contains(key)) {
+        findings.add(
+          IssueFinding(
+            'key-is-project',
+            key,
+            'the key of ${holders.join(', ')} is also a project id',
+          ),
+        );
+      }
+    }
+    return findings;
+  }
+
+  List<IssueFinding> _checkIssue(QuestIssue issue, QuestRecord q, String rel) {
+    final out = <IssueFinding>[];
+    final id = issue.id;
+    final parts = parseIssueId(id);
+    if (parts == null || parts.key != q.key) {
+      out.add(
+        IssueFinding(
+          'key',
+          id,
+          'an issue of quest ${q.id} carries its key ${q.key ?? '(none)'}',
+        ),
+      );
+    }
+    if (issue.item.workflow?.product != issue.product) {
+      out.add(
+        IssueFinding(
+          'product',
+          id,
+          'product ${issue.item.workflow?.product ?? '(none)'} in the file of '
+              '${issue.product ?? 'the quest\'s own issues'} ($rel)',
+        ),
+      );
+    }
+    if (issue.product != null && !q.products.contains(issue.product)) {
+      out.add(
+        IssueFinding(
+          'product',
+          rel,
+          'quest ${q.id} has no product ${issue.product}',
+        ),
+      );
+    }
+    final flow = issue.flow;
+    if (flow == null) {
+      out.add(IssueFinding('flow', id, 'no "issue" entry in processes'));
+      return out;
+    }
+    if (!_flow.hasStatus(issue.status)) {
+      out.add(
+        IssueFinding('flow', id, 'status "${issue.status}" is no issue status'),
+      );
+      return out;
+    }
+    final core = coreStatusFor(processesOf(issue.item), facets.of);
+    if (core != null && core != issue.item.status) {
+      out.add(
+        IssueFinding(
+          'status',
+          id,
+          'core status ${issue.item.status.wire}, the flow gives ${core.wire}',
+        ),
+      );
+    }
+    return out;
+  }
+
+  // ─── helpers ────────────────────────────────────────────────────────────
+
+  /// Whether [text] has an `item_types` naming `issue`, in flow form
+  /// (`[todo, issue]`) or as a block list; one pass over the lines.
+  static bool _namesIssueType(String text) {
+    if (!text.contains('issue')) return false;
+    var inTypes = false;
+    for (final raw in text.split('\n')) {
+      final line = raw.trim();
+      if (inTypes) {
+        if (line.startsWith('- ')) {
+          if (line.substring(2).trim() == 'issue') return true;
+          continue;
+        }
+        inTypes = false;
+      }
+      final at = line.indexOf('item_types:');
+      if (at == -1) continue;
+      final rest = line.substring(at + 'item_types:'.length).trim();
+      if (rest.isEmpty) {
+        inTypes = true;
+      } else if (RegExp(r'\bissue\b').hasMatch(rest)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _checkProduct(QuestRecord q, String? product) {
+    if (product == null || q.products.contains(product)) return;
+    throw QuestIssueException(
+      'Quest ${q.id} has no product "$product"'
+      '${q.products.isEmpty ? ' (it has none)' : ' (${q.products.join(', ')})'}',
+    );
+  }
+
+  IssueFile _issueFile(File f, TomTodoFileName name) => IssueFile(
+    f.path,
+    name.quest!,
+    name.product,
+    name.sibling == TomTodoFileSibling.archived,
+  );
+
+  IssueFile _fileFor(String quest, String? product, {required bool archived}) {
+    final folder = records.quest(quest).folder!;
+    return IssueFile(
+      p.join(
+        folder,
+        issueFileName(quest, product: product, archived: archived),
+      ),
+      quest,
+      product,
+      archived,
+    );
+  }
+
+  TomTodoFileStore _store(IssueFile f) => TomTodoFileStore(
+    storeId: f.path,
+    text: DiskTodoFileText(
+      f.path,
+      seed: newIssueFileText(f.quest, product: f.product),
+    ),
+  );
+
+  /// Writes [item] into [target], then removes [issue] from its file (the
+  /// target first, so a failure leaves the issue in at least one file).
+  Future<QuestIssue> _relocate(
+    QuestIssue issue,
+    TomItem item,
+    IssueFile target,
+  ) async {
+    await _store(target).write(item);
+    await _store(issue.file).delete(issue.id);
+    return QuestIssue(item, target);
+  }
+
+  static String _date(DateTime t) {
+    final l = t.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${l.year}-${two(l.month)}-${two(l.day)}';
+  }
+
+  static String _appendLine(String? notes, String line) =>
+      notes == null || notes.trim().isEmpty
+      ? line
+      : '${notes.trimRight()}\n$line';
+}

@@ -26,10 +26,37 @@ void main(List<String> args) async {
   await runWithConsoleMarkdown(() => _runCli(normalizedArgs));
 }
 
-/// The commands that touch neither tracker: `:scan` (without `--state`) and
-/// `:promote` read and rewrite test sources, `:aggregate` reads baselines and
-/// writes a CSV.
-const _workspaceOnlyCommands = {'scan', 'promote', 'aggregate'};
+/// The commands that touch no GitHub tracker: the issues kept in the quests
+/// (their files under `_ai/quests/`), `:scan` (without `--state`) and
+/// `:promote` read and rewrite test sources, `:validate` checks test ids and
+/// the quests' issue files, `:aggregate` reads baselines and writes a CSV.
+const _workspaceOnlyCommands = {
+  'new',
+  'edit',
+  'analyze',
+  'assign',
+  'testing',
+  'verify',
+  'resolve',
+  'close',
+  'reopen',
+  'block',
+  'duplicate',
+  'wontfix',
+  'status',
+  'archive',
+  'move-issue',
+  'rename-issue',
+  'link',
+  'list',
+  'show',
+  'search',
+  'summary',
+  'scan',
+  'promote',
+  'validate',
+  'aggregate',
+};
 
 /// Run the issuekit CLI flow through the v2 [ToolRunner].
 Future<void> _runCli(List<String> normalizedArgs) async {

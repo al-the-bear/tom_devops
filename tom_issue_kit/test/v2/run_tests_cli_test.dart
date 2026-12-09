@@ -1,9 +1,9 @@
 /// `issuekit :run-tests` without `--github` runs testkit locally, so it needs
 /// neither a GitHub token nor the `issuekit:` section; `--github` still does.
 /// The same holds for the commands that touch only the workspace (`:scan`,
-/// `:promote`, `:aggregate`).
+/// `:promote`, `:aggregate`) and for the issues kept in the quests.
 ///
-/// Test IDs: IK-RTCLI-1..5.
+/// Test IDs: IK-RTCLI-1..6.
 @TestOn('vm')
 @Timeout(Duration(minutes: 3))
 library;
@@ -93,7 +93,7 @@ void main() {
   test('IK-RTCLI-4: a command that reaches a tracker still needs the token, '
       'also beside a workspace-only one [2026-12-03]', () async {
     for (final args in [
-      [':verify', '1'],
+      [':export', '--output=json'],
       [':scan', ':sync'],
     ]) {
       final r = await issuekit(args);
@@ -109,5 +109,19 @@ void main() {
     final out = '${r.stdout}${r.stderr}';
     expect(r.exitCode, isNot(0), reason: out);
     expect(out, contains('No GitHub token'));
+  });
+
+  test('IK-RTCLI-6: the issues kept in the quests need no token and no '
+      'issuekit section [2026-12-09]', () async {
+    File(p.join(root.path, '_ai', 'quests', 'alpha', 'quest.yaml'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('type: folder\nkey: ALP\n');
+    final created = await issuekit([':new', 'Crash on start', '--quest', 'alpha']);
+    final out = '${created.stdout}${created.stderr}';
+    expect(created.exitCode, 0, reason: out);
+    expect(out, contains(RegExp(r'Created issue ALP-[a-z]')));
+    final listed = await issuekit([':list', '--quest', 'alpha']);
+    expect(listed.exitCode, 0, reason: '${listed.stdout}${listed.stderr}');
+    expect('${listed.stdout}', contains('Crash on start'));
   });
 }

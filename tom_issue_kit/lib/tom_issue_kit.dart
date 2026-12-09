@@ -30,6 +30,13 @@ export 'src/config/issuekit_config.dart';
 // Services
 export 'src/services/issue_service.dart';
 
+// Issues kept in the quests (issue items, ids, the issue flow)
+export 'src/quests/issue_files.dart';
+export 'src/quests/issue_flow.dart';
+export 'src/quests/issue_ids.dart';
+export 'src/quests/quest_issue_service.dart';
+export 'src/quests/quest_records.dart';
+
 // Utilities
 export 'src/util/output_formatter.dart';
 

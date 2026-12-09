@@ -1,0 +1,718 @@
+part of 'issuekit_executors.dart';
+
+// =============================================================================
+// Issues kept in the quests (build_tom issues_in_quests.md § 2–5, § 10)
+// =============================================================================
+
+/// Gives the commands the issues of the workspace a run works in.
+typedef QuestIssuesFor = QuestIssueService Function(CliArgs args);
+
+/// The issues of the workspace [args] runs in: the `_ai` folder at or above
+/// its root (`-R`, else `TOM_WORKSPACE_ROOT`, the nearest
+/// `buildkit_master.yaml`, the current directory).
+QuestIssueService workspaceQuestIssues(CliArgs args) {
+  final root =
+      args.root ??
+      IssueKitConfig.workspaceRootFor(
+        Directory.current.path,
+        Platform.environment,
+      );
+  final ai = QuestRecords.findAiRoot(root);
+  if (ai == null) {
+    throw QuestIssueException('No _ai/quests folder at or above $root');
+  }
+  return QuestIssueService(aiRoot: ai);
+}
+
+/// The base of the commands on quest issues: run once, without traversal.
+abstract class _QuestIssueExecutor extends CommandExecutor {
+  _QuestIssueExecutor(this.issuesFor, this.command);
+
+  final QuestIssuesFor issuesFor;
+  final String command;
+
+  @override
+  Future<ItemResult> execute(CommandContext context, CliArgs args) async =>
+      ItemResult.failure(
+        path: context.path,
+        name: context.name,
+        error: ':$command is a non-traversal command',
+      );
+
+  @override
+  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
+    try {
+      return await run(issuesFor(args), args, args.optionsFor(command));
+    } on QuestIssueException catch (e) {
+      return ToolResult.failure(e.message);
+    } on QuestRecordException catch (e) {
+      return ToolResult.failure(e.message);
+    } on FlowFacetException catch (e) {
+      return ToolResult.failure('The issue flow facet: ${e.message}');
+    } on ProjectIdException catch (e) {
+      return ToolResult.failure(e.message);
+    }
+  }
+
+  Future<ToolResult> run(
+    QuestIssueService issues,
+    CliArgs args,
+    Map<String, dynamic> opts,
+  );
+
+  /// The positional argument [index], or a refusal naming [what].
+  String positional(CliArgs args, int index, String what) {
+    if (args.positionalArgs.length <= index) {
+      throw QuestIssueException('Missing required argument: $what');
+    }
+    return args.positionalArgs[index];
+  }
+
+  /// `--by`: who makes the move, `user` by default.
+  FlowActor actor(Map<String, dynamic> opts) {
+    final value = (opts['by'] as String?) ?? 'user';
+    return FlowActor.tryParse(value) ??
+        (throw QuestIssueException(
+          'Unknown --by "$value": user, agent or tool',
+        ));
+  }
+
+  ToolResult done(QuestIssue issue, String message) => ToolResult(
+    success: true,
+    processedCount: 1,
+    itemResults: [
+      ItemResult.success(
+        path: issue.file.path,
+        name: issue.id,
+        message: message,
+      ),
+    ],
+  );
+
+  ToolResult preview(String message) => ToolResult(
+    success: true,
+    processedCount: 0,
+    itemResults: [
+      ItemResult.success(path: command, name: ':$command', message: message),
+    ],
+  );
+}
+
+/// `issuekit :new <title> --quest <q> [--product <p>]`: an issue created in
+/// the quest, its flow at `new`.
+class NewIssueExecutor extends _QuestIssueExecutor {
+  NewIssueExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'new');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final title = positional(args, 0, 'title');
+    final quest = opts['quest'] as String?;
+    if (quest == null) {
+      throw QuestIssueException(
+        'Name the quest the issue belongs to (--quest)',
+      );
+    }
+    final product = opts['product'] as String?;
+    if (args.dryRun) {
+      return preview(
+        '[DRY RUN] Would create issue "$title" in quest $quest'
+        '${product == null ? '' : ', product $product'}',
+      );
+    }
+    final reporter =
+        opts['reporter'] as String? ?? Platform.environment['USER'];
+    final issue = await issues.create(
+      quest: quest,
+      product: product,
+      title: title,
+      description: opts['symptom'] as String?,
+      severity: opts['severity'] as String?,
+      context: opts['context'] as String?,
+      expected: opts['expected'] as String?,
+      tags: _splitTags(opts['tags'] as String?),
+      labels: _splitTags(opts['labels'] as String?),
+      reporter: reporter,
+      author: reporter,
+      by: actor(opts),
+    );
+    return done(issue, 'Created issue ${issue.id}: ${issue.item.headline}');
+  }
+}
+
+/// `issuekit :edit <id>`: the issue's fields.
+class EditIssueExecutor extends _QuestIssueExecutor {
+  EditIssueExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'edit');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final tags = opts['tags'] as String?;
+    final labels = opts['labels'] as String?;
+    if ([
+      'title',
+      'severity',
+      'context',
+      'expected',
+      'symptom',
+      'tags',
+      'labels',
+    ].every((k) => opts[k] == null)) {
+      throw QuestIssueException(
+        'Nothing to edit: give --title, --severity, --context, --expected, '
+        '--symptom, --tags or --labels',
+      );
+    }
+    if (args.dryRun) {
+      issues.get(id);
+      return preview('[DRY RUN] Would edit issue $id');
+    }
+    final issue = await issues.edit(
+      id,
+      title: opts['title'] as String?,
+      description: opts['symptom'] as String?,
+      severity: opts['severity'] as String?,
+      context: opts['context'] as String?,
+      expected: opts['expected'] as String?,
+      tags: tags == null ? null : _splitTags(tags),
+      labels: labels == null ? null : _splitTags(labels),
+    );
+    return done(issue, 'Updated issue ${issue.id}: ${issue.item.headline}');
+  }
+}
+
+/// A command that moves an issue's flow to one status.
+class TransitionExecutor extends _QuestIssueExecutor {
+  TransitionExecutor(super.issuesFor, super.command, this.to);
+
+  /// The status it moves to.
+  final String to;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final by = actor(opts);
+    final note = opts['note'] as String?;
+    if (args.dryRun) {
+      final issue = issues.get(id);
+      final refusal = issues.facets.issue.refusal(issue.status, to, by);
+      if (refusal != null) throw QuestIssueException('$id: $refusal');
+      return preview('[DRY RUN] Would move $id: ${issue.status} → $to');
+    }
+    final from = issues.get(id).status;
+    final issue = await issues.transition(
+      id,
+      to,
+      by: by,
+      note: note,
+      resolution: opts['fix'] as String?,
+      rootCause: opts['root-cause'] as String?,
+      duplicateOf: opts['of'] as String?,
+    );
+    return done(issue, '${issue.id}: $from → $to');
+  }
+}
+
+/// `issuekit :status <id> <status>`: any allowed move by name.
+class StatusExecutor extends _QuestIssueExecutor {
+  StatusExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'status');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final to = positional(args, 1, 'status');
+    final by = actor(opts);
+    final from = issues.get(id).status;
+    if (args.dryRun) {
+      final refusal = issues.facets.issue.refusal(from, to, by);
+      if (refusal != null) throw QuestIssueException('$id: $refusal');
+      return preview('[DRY RUN] Would move $id: $from → $to');
+    }
+    final issue = await issues.transition(
+      id,
+      to,
+      by: by,
+      note: opts['note'] as String?,
+      duplicateOf: opts['of'] as String?,
+    );
+    return done(issue, '${issue.id}: $from → $to');
+  }
+}
+
+/// `issuekit :analyze <id> [--root-cause <text>] [--project <p>]`: moves to
+/// `analyzed`; with a project also adds its test entry and moves on to
+/// `assigned`.
+class AnalyzeExecutor extends _QuestIssueExecutor {
+  AnalyzeExecutor(QuestIssuesFor issuesFor, {this.projects})
+    : super(issuesFor, 'analyze');
+
+  final ProjectIdResolver? projects;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final o = await _resolveProject(
+      _optionsWithProject(args, command),
+      projects,
+    );
+    final by = actor(o);
+    final project = o['project'] as String?;
+    if (args.dryRun) {
+      return preview(
+        '[DRY RUN] Would analyze $id'
+        '${project == null ? '' : ' and assign it to $project'}',
+      );
+    }
+    var issue = await issues.transition(
+      id,
+      'analyzed',
+      by: by,
+      note: o['note'] as String?,
+      rootCause: o['root-cause'] as String?,
+    );
+    if (project != null) {
+      issue = await issues.assign(
+        id,
+        project: project,
+        module: o['module'] as String?,
+        by: by,
+      );
+    }
+    return done(
+      issue,
+      '${issue.id}: analyzed'
+      '${project == null ? '' : ', assigned to $project'}',
+    );
+  }
+}
+
+/// `issuekit :assign <id> --project <p> [--module <m>]`: a test entry for the
+/// project; a `new` or `analyzed` issue moves to `assigned`.
+class AssignExecutor extends _QuestIssueExecutor {
+  AssignExecutor(QuestIssuesFor issuesFor, {this.projects})
+    : super(issuesFor, 'assign');
+
+  final ProjectIdResolver? projects;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final o = await _resolveProject(
+      _optionsWithProject(args, command),
+      projects,
+    );
+    final project = o['project'] as String?;
+    if (project == null) {
+      throw QuestIssueException('Missing required option: --project');
+    }
+    if (args.dryRun) {
+      issues.get(id);
+      return preview('[DRY RUN] Would assign $id to $project');
+    }
+    final issue = await issues.assign(
+      id,
+      project: project,
+      module: o['module'] as String?,
+      by: actor(o),
+      note: o['note'] as String?,
+    );
+    return done(
+      issue,
+      'Assigned ${issue.id} to $project '
+      '(${issue.status}; test entries: '
+      '${issue.issue.tests.map((t) => t['project']).join(', ')})',
+    );
+  }
+}
+
+/// The issues a listing command reads: `--quest` (else every quest),
+/// `--archived` adds the archive.
+List<QuestIssue> _issuesFor(QuestIssueService issues, Map<String, dynamic> o) =>
+    issues.issues(
+      quest: o['quest'] as String?,
+      includeArchived: o['archived'] == true,
+    );
+
+/// One issue as a record of the listing commands.
+Map<String, Object?> _record(QuestIssue i) => {
+  'id': i.id,
+  'status': i.status,
+  'severity': i.issue.effectiveSeverity.name,
+  'quest': i.quest,
+  'product': i.product,
+  'title': i.item.headline,
+  'archived': i.archived,
+  'tags': i.item.tags,
+  'labels': i.issue.labels,
+};
+
+const _listColumns = ['id', 'status', 'severity', 'quest', 'product', 'title'];
+
+/// `issuekit :list`: the quests' issues, filtered and sorted.
+class ListExecutor extends _QuestIssueExecutor {
+  ListExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'list');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final output = _outputSpec(opts['output'] as String?);
+    if (output.error != null) return ToolResult.failure(output.error!);
+    final state = opts['state'] as String?;
+    final severity = opts['severity'] as String?;
+    final product = opts['product'] as String?;
+    final tags = _splitTags(opts['tags'] as String?);
+    final all = opts['all'] == true;
+    final facet = issues.facets.issue;
+    final list = [
+      for (final i in _issuesFor(issues, opts))
+        if ((state == null || i.status == state) &&
+            (state != null || all || !facet.isEnd(i.status)) &&
+            (severity == null || i.issue.effectiveSeverity.name == severity) &&
+            (product == null || i.product == product) &&
+            tags.every(i.item.tags.contains))
+          i,
+    ]..sort(_sorter(opts['sort'] as String?));
+    final records = [for (final i in list) _record(i)];
+    if (output.spec != null) {
+      return _emitOutput(
+        output.spec!,
+        _renderRecords(records, [
+          ..._listColumns,
+          'archived',
+        ], output.spec!.format),
+        count: records.length,
+        what: 'issue(s)',
+        dryRun: args.dryRun,
+      );
+    }
+    if (records.isEmpty) return const ToolResult(success: true);
+    return preview(
+      _renderRecords(records, _listColumns, OutputFormat.plain).trimRight(),
+    );
+  }
+
+  static int Function(QuestIssue, QuestIssue) _sorter(String? sort) =>
+      switch (sort) {
+        'severity' => (a, b) => a.issue.effectiveSeverity.index.compareTo(
+          b.issue.effectiveSeverity.index,
+        ),
+        'status' => (a, b) => a.status.compareTo(b.status),
+        'title' => (a, b) => a.item.headline.compareTo(b.item.headline),
+        _ => (a, b) => a.id.compareTo(b.id),
+      };
+}
+
+/// `issuekit :search <text>`: the issues whose title, text, notes or
+/// context contain the text (any case).
+class SearchExecutor extends _QuestIssueExecutor {
+  SearchExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'search');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final query = positional(args, 0, 'search text').toLowerCase();
+    final output = _outputSpec(opts['output'] as String?);
+    if (output.error != null) return ToolResult.failure(output.error!);
+    bool hit(QuestIssue i) => [
+      i.id,
+      i.item.headline,
+      i.item.description,
+      i.item.notes,
+      i.issue.context,
+      i.issue.expected,
+      i.issue.rootCause,
+      i.issue.resolution,
+    ].any((t) => t != null && t.toLowerCase().contains(query));
+    final records = [
+      for (final i in _issuesFor(issues, opts))
+        if (hit(i)) _record(i),
+    ]..sort((a, b) => '${a['id']}'.compareTo('${b['id']}'));
+    if (output.spec != null) {
+      return _emitOutput(
+        output.spec!,
+        _renderRecords(records, [
+          ..._listColumns,
+          'archived',
+        ], output.spec!.format),
+        count: records.length,
+        what: 'issue(s)',
+        dryRun: args.dryRun,
+      );
+    }
+    if (records.isEmpty) return const ToolResult(success: true);
+    return preview(
+      _renderRecords(records, _listColumns, OutputFormat.plain).trimRight(),
+    );
+  }
+}
+
+/// `issuekit :show <id>`: everything the issue item holds.
+class ShowExecutor extends _QuestIssueExecutor {
+  ShowExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'show');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final r = issues.resolve(id);
+    if (r.retiredQuest != null) {
+      return preview('$id belongs to the retired quest ${r.retiredQuest}');
+    }
+    final i = issues.get(id);
+    final x = i.issue;
+    final b = StringBuffer()
+      ..writeln('${i.id}: ${i.item.headline}')
+      ..writeln(
+        '  Quest: ${i.quest}${i.product == null ? '' : ', product ${i.product}'}'
+        '${i.archived ? ' (archived ${_day(i.item.workflow?.archived)})' : ''}',
+      )
+      ..writeln('  Status: ${i.status} (${i.item.status.wire})')
+      ..writeln('  Severity: ${x.effectiveSeverity.name}');
+    void line(String label, Object? value) {
+      if (value == null || (value is Iterable && value.isEmpty)) return;
+      b.writeln('  $label: ${value is Iterable ? value.join(', ') : value}');
+    }
+
+    final reporter = x.reporter;
+    line('Reporter', reporter?['login'] ?? reporter?['name']);
+    final report = x.report;
+    if (report != null) {
+      line(
+        'Report',
+        '${report['repo']}#${report['number']} ${report['url'] ?? ''}'.trim(),
+      );
+    }
+    line('Created', i.item.created == null ? null : _day(i.item.created!));
+    line('Updated', i.item.updated == null ? null : _day(i.item.updated!));
+    line('Tags', i.item.tags);
+    line('Labels', x.labels);
+    line('Context', x.context);
+    line('Expected', x.expected);
+    line('Root cause', x.rootCause);
+    line('Resolution', x.resolution);
+    line('Duplicate of', x.duplicateOf);
+    line('Candidate', x.candidate);
+    line('Change items', x.changeItems);
+    if (x.migratedFrom != null) {
+      line(
+        'Migrated from',
+        '${x.migratedFrom!['repo']}#${x.migratedFrom!['number']}',
+      );
+    }
+    if (x.tests.isNotEmpty) {
+      b.writeln('  Test entries:');
+      for (final t in x.tests) {
+        final ids = (t['ids'] as List?)?.join(', ');
+        b.writeln(
+          '    ${t['project']}${t['module'] == null ? '' : ' (${t['module']})'}'
+          '${ids == null || ids.isEmpty ? ' — no test yet' : ': $ids'}',
+        );
+      }
+    }
+    final flow = i.flow;
+    if (flow != null && flow.history.isNotEmpty) {
+      b.writeln('  History:');
+      for (final h in flow.history) {
+        b.writeln(
+          '    ${h.at}  ${h.status}${h.by == null ? '' : ' (${h.by})'}',
+        );
+      }
+    }
+    if ((i.item.description ?? '').isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln(i.item.description!.trimRight());
+    }
+    if ((i.item.notes ?? '').isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln('Notes:')
+        ..writeln(i.item.notes!.trimRight());
+    }
+    return done(i, b.toString().trimRight());
+  }
+}
+
+/// `issuekit :summary`: counts by status, severity, quest and product.
+class SummaryExecutor extends _QuestIssueExecutor {
+  SummaryExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'summary');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final output = _outputSpec(opts['output'] as String?);
+    if (output.error != null) return ToolResult.failure(output.error!);
+    final list = _issuesFor(issues, opts);
+    Map<String, int> count(String? Function(QuestIssue) key) {
+      final out = <String, int>{};
+      for (final i in list) {
+        final k = key(i);
+        if (k != null) out[k] = (out[k] ?? 0) + 1;
+      }
+      return out;
+    }
+
+    final groups = {
+      'status': count((i) => i.status),
+      'severity': count((i) => i.issue.effectiveSeverity.name),
+      'quest': count((i) => i.quest),
+      'product': count(
+        (i) => i.product == null ? null : '${i.quest}/${i.product}',
+      ),
+    };
+    final assignedWithoutTest = list
+        .where(
+          (i) =>
+              i.status == 'assigned' &&
+              i.issue.tests.every((t) => (t['ids'] as List? ?? []).isEmpty),
+        )
+        .length;
+    final b = StringBuffer()
+      ..writeln('Issue Tracking Summary')
+      ..writeln('=' * 22)
+      ..writeln()
+      ..writeln('Total: ${list.length} issues')
+      ..writeln();
+    for (final g in groups.entries) {
+      if (g.value.isEmpty) continue;
+      b.writeln('By ${g.key[0].toUpperCase()}${g.key.substring(1)}:');
+      final keys = g.value.keys.toList()..sort();
+      for (final k in keys) {
+        b.writeln('  ${k.padRight(20)} ${g.value[k]}');
+      }
+      b.writeln();
+    }
+    b.writeln('Missing tests: $assignedWithoutTest');
+    if (output.spec != null) {
+      final text = output.spec!.format == OutputFormat.plain
+          ? '${b.toString().trimRight()}\n'
+          : output.spec!.format == OutputFormat.json
+          ? '${OutputFormatter.formatJson({'total': list.length, for (final g in groups.entries) 'by${g.key[0].toUpperCase()}${g.key.substring(1)}': g.value, 'missingTests': assignedWithoutTest})}\n'
+          : _renderRecords(
+              [
+                {'group': 'total', 'name': 'issues', 'count': list.length},
+                for (final g in groups.entries)
+                  for (final e in g.value.entries)
+                    {'group': g.key, 'name': e.key, 'count': e.value},
+                {
+                  'group': 'attention',
+                  'name': 'missing-tests',
+                  'count': assignedWithoutTest,
+                },
+              ],
+              const ['group', 'name', 'count'],
+              output.spec!.format,
+            );
+      return _emitOutput(
+        output.spec!,
+        text,
+        count: list.length,
+        what: 'issue(s)',
+        dryRun: args.dryRun,
+      );
+    }
+    return preview(b.toString().trimRight());
+  }
+}
+
+/// `issuekit :archive [<id>...] [--quest <q>]`: ended issues to the archive.
+class ArchiveExecutor extends _QuestIssueExecutor {
+  ArchiveExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'archive');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final ids = args.positionalArgs.isEmpty ? null : args.positionalArgs;
+    final quest = opts['quest'] as String?;
+    if (args.dryRun) {
+      final facet = issues.facets.issue;
+      final would = [
+        for (final i
+            in ids == null ? issues.issues(quest: quest) : ids.map(issues.get))
+          if (!i.archived && facet.isEnd(i.status)) i.id,
+      ];
+      return preview(
+        '[DRY RUN] Would archive ${would.length} issue(s)'
+        '${would.isEmpty ? '' : ': ${would.join(', ')}'}',
+      );
+    }
+    final moved = await issues.archive(quest: quest, ids: ids);
+    return preview(
+      moved.isEmpty
+          ? 'No ended issue to archive'
+          : 'Archived ${moved.length} issue(s): '
+                '${moved.map((i) => i.id).join(', ')}',
+    );
+  }
+}
+
+/// `issuekit :move-issue <id> --product <p> | --own`.
+class MoveIssueExecutor extends _QuestIssueExecutor {
+  MoveIssueExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'move-issue');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final product = opts['product'] as String?;
+    final own = opts['own'] == true;
+    if ((product == null) == !own) {
+      throw QuestIssueException(
+        'Give --product <product> or --own (the quest\'s own issues)',
+      );
+    }
+    if (args.dryRun) {
+      issues.get(id);
+      return preview(
+        '[DRY RUN] Would move $id to ${product ?? 'the quest\'s own issues'}',
+      );
+    }
+    final issue = await issues.moveIssue(id, product: product);
+    return done(issue, 'Moved ${issue.id} to ${p.basename(issue.file.path)}');
+  }
+}
+
+/// `issuekit :rename-issue <old id> <new id>`.
+class RenameIssueExecutor extends _QuestIssueExecutor {
+  RenameIssueExecutor(QuestIssuesFor issuesFor)
+    : super(issuesFor, 'rename-issue');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final oldId = positional(args, 0, 'issue id');
+    final newId = positional(args, 1, 'new issue id');
+    if (args.dryRun) {
+      issues.get(oldId);
+      return preview('[DRY RUN] Would rename $oldId to $newId');
+    }
+    final issue = await issues.renameIssue(oldId, newId);
+    return done(issue, 'Renamed $oldId to ${issue.id}');
+  }
+}
+
+/// `issuekit :link <id> --candidate <quest>/<todo> | --change-item <item>`.
+class LinkExecutor extends _QuestIssueExecutor {
+  LinkExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'link');
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final candidate = opts['candidate'] as String?;
+    final changeItem = opts['change-item'] as String?;
+    if (args.dryRun) {
+      issues.get(id);
+      return preview(
+        '[DRY RUN] Would link $id to '
+        '${[?candidate, ?changeItem].join(' and ')}',
+      );
+    }
+    final issue = await issues.link(
+      id,
+      candidate: candidate,
+      changeItem: changeItem,
+    );
+    return done(
+      issue,
+      'Linked ${issue.id}: candidate ${issue.issue.candidate ?? '-'}, '
+      'change items ${issue.issue.changeItems.isEmpty ? '-' : issue.issue.changeItems.join(', ')}',
+    );
+  }
+}
+
+String _day(DateTime? t) => t == null
+    ? ''
+    : '${t.year}-${t.month.toString().padLeft(2, '0')}-'
+          '${t.day.toString().padLeft(2, '0')}';

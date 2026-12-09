@@ -7,38 +7,40 @@ This document defines the issue tracking process supported by Tom Issue Kit's `i
 ## Table of Contents
 
 1. [Overview](#overview)
-2. [Terminology](#terminology)
-3. [The Problem](#the-problem)
-4. [Architecture](#architecture)
-5. [Design Principles](#design-principles)
-6. [ID Scheme](#id-scheme)
-7. [Issue Lifecycle](#issue-lifecycle)
-8. [The Issue-to-Resolution Pipeline](#the-issue-to-resolution-pipeline)
-9. [Convention-Based Test Linking](#convention-based-test-linking)
-10. [Copilot-Driven Issue Reporting](#copilot-driven-issue-reporting)
-11. [Consolidated Test Tracking](#consolidated-test-tracking)
-12. [Regression Detection and Automated Reopening](#regression-detection-and-automated-reopening)
-13. [Command Reference](#command-reference)
-14. [Integration with Testkit and Buildkit](#integration-with-testkit-and-buildkit)
-15. [Test Runs — Local and GitHub Actions](#test-runs--local-and-github-actions)
-16. [Backup and Versioning](#backup-and-versioning)
-17. [Initial Setup from Existing Codebase](#initial-setup-from-existing-codebase)
-18. [Configuration](#configuration)
-19. [Project Traversal](#project-traversal)
+2. [Issues Kept in the Quests](#issues-kept-in-the-quests)
+3. [Terminology](#terminology)
+4. [The Problem](#the-problem)
+5. [Architecture](#architecture)
+6. [Design Principles](#design-principles)
+7. [ID Scheme](#id-scheme)
+8. [Issue Lifecycle](#issue-lifecycle)
+9. [The Issue-to-Resolution Pipeline](#the-issue-to-resolution-pipeline)
+10. [Convention-Based Test Linking](#convention-based-test-linking)
+11. [Copilot-Driven Issue Reporting](#copilot-driven-issue-reporting)
+12. [Consolidated Test Tracking](#consolidated-test-tracking)
+13. [Regression Detection and Automated Reopening](#regression-detection-and-automated-reopening)
+14. [Command Reference](#command-reference)
+15. [Integration with Testkit and Buildkit](#integration-with-testkit-and-buildkit)
+16. [Test Runs — Local and GitHub Actions](#test-runs--local-and-github-actions)
+17. [Backup and Versioning](#backup-and-versioning)
+18. [Initial Setup from Existing Codebase](#initial-setup-from-existing-codebase)
+19. [Configuration](#configuration)
+20. [Project Traversal](#project-traversal)
 
 ---
 
 ## Overview
 
-`issuekit` bridges the gap between **discovering a problem** and **confirming it is fixed**. It orchestrates issue tracking across a multi-repository workspace by using GitHub Issues as the database, convention-based test linking for traceability, and automated scanning for synchronization.
+`issuekit` bridges the gap between **discovering a problem** and **confirming it is fixed**. It keeps every accepted issue as an **issue item** in the quest that owns it, moves it through the issue flow, links it to tests by convention-based test ids, and synchronizes states with the test results.
 
-The tool operates across three GitHub repositories and any number of project repositories:
+Issues and tests live in these places:
 
-| Repository | Visibility | Purpose |
-| --- | --- | --- |
-| **`tom_issues`** | Public | External issue (@issues) intake — reporters file issues here |
-| **`tom_tests`** | Private | Test entries (@tests) as GitHub Issues — project/module metadata, consolidated baselines, regression tracking, snapshots |
-| **Project repos** | Public or private | Contain the actual code and tests (@code) |
+| Place | Purpose |
+| --- | --- |
+| **The quests' issue files** (`_ai/quests/<quest>/issues[.<product>].<quest>.todo.yaml`) | Every accepted issue (@issues) as an issue item, with its test entries (@tests): which projects and modules it concerns ([Issues Kept in the Quests](#issues-kept-in-the-quests)) |
+| **`tom_issues`** (public) | Reports from outside |
+| **`tom_tests`** (private) | Consolidated baselines, regression reports, snapshots |
+| **Project repos** (public or private) | The actual code and tests (@code) |
 
 Tom Issue Kit fills the space that neither `testkit` nor `buildkit` covers:
 
@@ -46,9 +48,98 @@ Tom Issue Kit fills the space that neither `testkit` nor `buildkit` covers:
 | --- | --- |
 | **testkit** | Runs tests (@code), tracks test results over time, detects regressions |
 | **buildkit** | Builds, analyzes, and manages projects |
-| **issuekit** | Records discovered problems (@issues), tracks them as test entries (@tests), orchestrates their lifecycle across GitHub repos, and synchronizes states with test results (@code) |
+| **issuekit** | Records discovered problems as issue items in the quests (@issues), tracks the projects they concern as test entries (@tests), moves them through the issue flow, and synchronizes states with test results (@code) |
 
 `testkit` tells you _what_ failed. `issuekit` tells you _why_ it matters, _where_ it belongs, _what_ to do about it, and — critically — **whether the fix actually resolved the original problem**.
+
+---
+
+## Issues Kept in the Quests
+
+An accepted issue is an **issue item** in the quest that owns it: an item of the todo model's item format (`tom_todo_model`) whose stored item type is `issue`. It is not a todo — the quest's todo views and queue walks pass it by; the work an issue leads to is its candidate todo. The design is `_ai/quests/build_tom/issues_in_quests.md`.
+
+### Where issues live
+
+| File | Holds |
+| --- | --- |
+| `_ai/quests/<quest>/issues.<quest>.todo.yaml` | The quest's own issues (no `product`) |
+| `_ai/quests/<quest>/issues.<product>.<quest>.todo.yaml` | The issues of one product of the quest (`product: <product>` on each) |
+| `issues-archived.<quest>.todo.yaml`, `issues-archived.<product>.<quest>.todo.yaml` | Archived issues, stamped `archived: <date>`; an issue is never deleted |
+
+Issue files hold only issue items, and issue items live only in issue files. They are written through `tom_todo_model`'s file store, which reads the file again before it splices an item in, and written whole by renaming a temporary file over the file. Creating and renaming an issue hold the quest's lock `_ai/quests/<quest>/.issues.lock` while they read the ids and write.
+
+### The issue item
+
+```yaml
+todos:
+  - id: TC-alfkqd
+    item_types:
+      - issue
+    title: Array parser crashes on empty arrays
+    description: The parser throws a RangeError on `[]`.
+    status: in-progress
+    product: parser
+    created: "2026-12-06"
+    updated: "2026-12-07"
+    author: alexis
+    processes:
+      - process: issue
+        status: assigned
+        history:
+          - {status: new, at: "2026-12-06T11:42:29+01:00", by: user}
+          - {status: assigned, at: "2026-12-07T09:10:02+01:00", by: agent}
+    issue:
+      severity: high
+      reporter: {name: alexis}
+      context: Discovered while running the tom_d4rt tests
+      tests:
+        - {project: D4SRC, module: parser}
+```
+
+The keys under `issue:` are `severity` (`critical`, `high`, `normal` by default, `low`), `reporter` (`login` for a report from outside, `name` for an issue filed in the workspace), `report` (`repo`, `number`, `url` of the GitHub report it was accepted from), `labels`, `context`, `expected`, `root_cause`, `resolution`, `duplicate_of`, `candidate` (`<quest>/<todo id>`), `change_items` (`<product>@<version>#<item id>`), `tests` (one entry per project: `project`, `module`, `ids`, `scanned`, `spec_sections`), `mirror` and `migrated_from`.
+
+### The issue id
+
+An issue id is `<quest key>-<date code>`, with a clash letter appended when needed: `TC-alfkqd`, `TC-alfkqda`. The quest key is the `key:` of the quest's record `_ai/quests/<quest>/quest.yaml`. The date code is six characters from the creation time in UTC; every position's alphabet is in Unicode code-point order, so the ids of one quest sort by time:
+
+| Position | Alphabet | Values |
+| --- | --- | --- |
+| 1 year | `a` … `z` | 2026 … 2051 |
+| 2 month | `a` … `l` | January … December |
+| 3 day | `a` … `z`, `ß`, `ä`, `ñ`, `ö`, `ü` | 1 … 26, 27 … 31 |
+| 4 hour | `a` … `x` | 0 … 23 |
+| 5 minute, 6 second | `A` … `Z`, `a` … `z`, `Ä`, `Ö`, `Ü`, `ä`, `ö`, `ü`, `Œ`, `œ` | 0 … 59 |
+
+`TC-alfkqd` was created on 2026-12-06 at 10:42:29 UTC. issuekit appends `a`, `b`, … when the id is taken in the quest — **ignoring case**, because GitHub labels are unique without regard to case. Two machines creating an issue of one quest in the same second can still allocate the same id; `:validate` reports it and `:rename-issue` renames the later one.
+
+A quest key and a buildkit `project_id` are one namespace: `buildkit :projects --check-ids` and `issuekit :validate` report a project id that is also a quest key. When a quest with issues (or tests carrying its key) is retired, the descriptor `_ai/quest_repos/<quest>.quest.yaml` keeps its `key` with `retired: <date>`, so the key stays reserved and its ids still resolve.
+
+**Resolving an id:** the key names the quest; the item is looked up in that quest's issue files, live first, then archived. An id of an archived issue resolves; an id of a retired quest resolves to that quest; an id whose key no quest has does not resolve.
+
+### The issue flow
+
+An issue's lifecycle is the state-only process `issue` — the flow facet [`_ai/processes/issue/issue.flow.yaml`](../../../../_ai/processes/issue/issue.flow.yaml), which issuekit bundles for a workspace that has none. Its state lives in the item's `processes` entry `{process: issue, status, history}`; the history keeps up to 1000 moves, each with its time and who made it.
+
+| From | To | By |
+| --- | --- | --- |
+| `new` | `analyzed`, `assigned`, `duplicate`, `wontfix` | agent, user |
+| `analyzed` | `assigned`, `duplicate`, `wontfix` | agent, user |
+| `assigned` | `testing` | tool, agent, user |
+| `assigned`, `testing` | `blocked` | agent, user |
+| `blocked` | `assigned`, `testing` | agent, user |
+| `testing` | `verifying` | tool, agent, user |
+| `verifying` | `testing` | tool, agent, user |
+| `verifying` | `resolved` | user |
+| `resolved` | `closed` | user, tool |
+| `resolved` | `new` | tool (a regression) |
+| `closed` | `new` | tool, user — a reopen |
+| `duplicate`, `wontfix` | `new` | user — a reopen |
+
+`closed`, `duplicate` and `wontfix` are the end statuses. While the flow is not at an end the item's core `status` is `in-progress`; `closed` makes it `completed`, `duplicate` and `wontfix` `cancelled`. A reopen leaves an end status — the only transitions that may — and moves an archived issue back to its live file. Every command that moves the flow checks the move and the actor (`--by user|agent|tool`, default `user`) against the facet and refuses anything else with the reason; `--note` adds a line `[<time>] issue: <from> → <to> (<by>): <note>` to the item's notes. An issue is changed through issuekit, not through the extension's generic flow tool.
+
+### Commands on issue items
+
+`:new`, `:edit`, `:analyze`, `:assign`, `:testing`, `:verify`, `:resolve`, `:close`, `:reopen`, `:block`, `:duplicate`, `:wontfix`, `:status`, `:archive`, `:move-issue`, `:rename-issue`, `:link`, `:list`, `:show`, `:search` and `:summary` work on the issue items and need no GitHub token; `:validate` checks the issue files after its traversal. Each is described in the [command reference](issuekit_command_reference.md).
 
 ---
 
@@ -58,39 +149,34 @@ This document uses precise terminology to distinguish three different concepts t
 
 | Term | Annotation | Definition |
 | --- | --- | --- |
-| **Issue** | @issues | An entry in the GitHub Issue tracker of `tom_issues`. Represents a discovered problem — filed by a reporter or Copilot. |
-| **Test** (GitHub) | @tests | An entry in the GitHub Issue tracker of `tom_tests`. Represents the test tracking side of a problem — may or may not yet have a corresponding test in code. Contains project/module metadata via labels. |
+| **Issue** | @issues | An issue item in the quest that owns it ([Issues Kept in the Quests](#issues-kept-in-the-quests)). Represents a discovered problem — filed by a reporter or an agent. |
+| **Test entry** | @tests | An entry of the issue item's `issue.tests`: one project (and module) the issue concerns. May or may not yet have a corresponding test in code. |
 | **Test** (code) | @code | An actual test in a project's source code, in any language testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)), that exercises the behavior described by an issue (@issues). |
 
 ### The Three Layers
 
 ```mermaid
 graph TB
-    subgraph "@issues — tom_issues"
-        I["Issue #42<br/>Problem description<br/>Severity, context, symptoms<br/>State: NEW → ... → CLOSED"]
-    end
-
-    subgraph "@tests — tom_tests"
-        T["Test entry D4-42<br/>Labels: project:D4, module:parser<br/>Links to issue #42 via ID convention<br/>May have sub-entries: D4-42-PAR-7, D4-42-PAR-8"]
+    subgraph "@issues and @tests — the quest's issue file"
+        I["Issue item TC-alfkqd<br/>Problem description, severity, context<br/>Flow: new → ... → closed<br/>Test entries: D4SRC (parser), BK"]
     end
 
     subgraph "@code — project repos"
         C["test/parser/array_parser_test.dart<br/>test('D4-42-PAR-7: Array parser crashes...', () { ... })"]
     end
 
-    I ---|"ID convention<br/>(issue number in test ID)"| T
-    T ---|"ID convention<br/>(test ID in test description)"| C
+    I ---|"ID convention<br/>(test ID in test description)"| C
 ```
 
 ### Source of Truth Rules
 
 | Information | Source of Truth | NOT stored in |
 | --- | --- | --- |
-| Problem description, severity, symptoms | @issues (`tom_issues`) | @tests, @code |
-| Project assignment, module | @tests (`tom_tests`) labels | @issues |
+| Problem description, severity, symptoms | @issues (the issue item) | @code |
+| Project assignment, module | @tests (the issue item's `issue.tests`) | @code |
 | Test implementation | @code (the projects' test sources) | @issues, @tests |
 | Test results (pass/fail) | @code via testkit baselines | @issues, @tests (derived) |
-| Issue-to-test links | ID convention (scanned, not stored) | — |
+| Issue-to-test links | ID convention (scanned; the last scan's ids recorded in `issue.tests[].ids`) | — |
 
 **Key rule**: Adding a second test (@code) for an issue (@issues) is done by simply creating a test with a corresponding ID (e.g., `D4-42-PAR-8`). issuekit discovers it automatically by scanning. There are no link records to maintain — the codebase IS the link.
 
@@ -117,69 +203,50 @@ In all these cases, the person (or AI) who discovers the problem may not have ti
 
 ## Architecture
 
-### The Three Repositories
+### Where Each Part Lives
 
 ```mermaid
 graph TB
-    subgraph "Public"
-        TI["tom_issues<br/>GitHub Issues tab<br/>Problem reports (@issues)<br/>+ README + templates"]
+    subgraph "The workspace's _ai"
+        Q["_ai/quests/&lt;quest&gt;/issues[.&lt;product&gt;].&lt;quest&gt;.todo.yaml<br/>Issue items (@issues) with their test entries (@tests)"]
+        F["_ai/processes/issue/issue.flow.yaml<br/>The issue flow"]
     end
 
-    subgraph "Private"
-        TT["tom_tests<br/>GitHub Issues tab<br/>Test entries (@tests)<br/>+ Consolidated baselines<br/>+ Snapshots"]
+    subgraph "GitHub"
+        TI["tom_issues<br/>Reports from outside"]
+        TT["tom_tests<br/>Consolidated baselines, reports, snapshots"]
     end
 
     subgraph "Project Repositories (public or private)"
         P1["tom_module_d4rt<br/>Code + tests (@code)"]
         P2["tom_module_basics<br/>Code + tests (@code)"]
-        P3["tom_module_crypto<br/>Code + tests (@code)"]
-        PN["... other repos"]
     end
 
-    Reporter -->|files issue @issues| TI
-    Copilot -->|"files issue @issues via issuekit"| TI
-
     IK["issuekit CLI"]
-
-    TI <-->|"GitHub API<br/>read/update issues @issues"| IK
-    TT <-->|"GitHub API<br/>read/update tests @tests"| IK
+    IK <-->|"read / write issue items"| Q
+    IK -->|"checks every move against"| F
     IK -->|"scan for tests @code"| P1
     IK -->|"scan for tests @code"| P2
-    IK -->|"scan for tests @code"| P3
-    IK -->|aggregate baselines + snapshots| TT
-
-    GA["GitHub Action<br/>in tom_tests"] -->|"checkout all repos<br/>run testkit"| P1
-    GA -->|"checkout all repos<br/>run testkit"| P2
-    GA -->|"checkout all repos<br/>run testkit"| P3
-    GA -->|commit baselines + snapshots| TT
-    GA -->|"update issues @issues via API"| TI
+    IK -->|"aggregate baselines + snapshots"| TT
+    Reporter -->|"files a report"| TI
 ```
 
-### `tom_issues` — Public Issue Intake (@issues)
+### The Quests' Issue Files (@issues, @tests)
 
-- **Contains:** README, issue templates, possibly a `CONTRIBUTING.md` explaining how to report issues.
-- **The Issues tab is the primary artifact.** Each GitHub Issue is a tracked problem report (@issues).
-- **Anyone can file an issue (@issues).** This is the public-facing intake point.
-- **Issue labels** map to lifecycle states (`new`, `analyzed`, `assigned`, `testing`, `verifying`, `resolved`) and severity (`severity:critical`, `severity:high`, etc.).
-- **No project or module labels.** Project and module information is stored on test entries (@tests) in `tom_tests`. To find which project(s) an issue relates to, query `tom_tests` for test entries with the matching issue number in their ID.
-- **Reporters can see** their issue's (@issues) status and any cross-reference comments linking to internal work, but they cannot see test entries (@tests) or internal project details.
-- **File attachments** (screenshots, logs, repro scripts) are attached directly to the GitHub Issue — no need for separate storage.
+Every accepted issue is an issue item in the quest that owns it, with its test entries — the projects and modules it concerns — in its `issue.tests` ([Issues Kept in the Quests](#issues-kept-in-the-quests)). This is the single source of truth for an issue and its project assignment. An issue's id names its quest, never a package or a repository.
 
-### `tom_tests` — Test Entries and Consolidated View (@tests)
+### `tom_issues` — Reports from Outside
 
-`tom_tests` serves two purposes: it is both a **GitHub Issue tracker** (for test entries) and a **file repository** (for baselines and snapshots).
+- **Anyone can file a report.** This is the public-facing intake point; reporters see their report's status and comments.
+- **File attachments** (screenshots, logs, repro scripts) are attached directly to the report.
+- **Issue labels** map to lifecycle states (`new`, `analyzed`, `assigned`, `testing`, `verifying`, `resolved`) and severity (`severity:critical`, `severity:high`, etc.); `issuekit :init` sets them up.
 
-**As a GitHub Issue tracker (@tests):**
+### `tom_tests` — Consolidated View
 
-- Each test entry is a GitHub Issue in `tom_tests`. It represents one tracked test — linked to an issue (@issues) via the ID convention.
-- **Labels carry the metadata:** `project:<ID>` (e.g., `project:D4`), `module:<name>` (e.g., `module:parser`), and state labels mirroring the issue lifecycle.
-- A test entry (@tests) may or may not yet have a corresponding test (@code). When an issue (@issues) is assigned to a project, a **stub** test entry is created in `tom_tests` (e.g., `D4-42`). Once a developer writes the test (@code), the test entry is updated to a full ID (e.g., `D4-42-PAR-7`).
-- **This is the single source of truth for project and module assignment.** To find which project owns issue #42, query `tom_tests` for test entries with `42` in the ID and read their `project:` labels.
+`tom_tests` is a **file repository** for what issuekit collects across the projects:
 
-**As a file repository:**
-
-- **Baselines:** Aggregated baseline CSVs from all projects.
-- **Snapshots:** JSON exports of all issues (@issues) and test entries (@tests) for backup and versioning.
+- **Baselines:** Aggregated baseline CSVs from all projects (`:aggregate`).
+- **Snapshots:** JSON exports for backup and versioning (`:snapshot`).
 - **Reports:** Regression reports, issue-to-test mapping.
 
 **No test code.** Tests (@code) live in their respective project repositories.
@@ -188,20 +255,13 @@ graph TB
 tom_tests/
 ├── baselines/
 │   ├── consolidated_0211_0800.csv
-│   ├── consolidated_0212_0800.csv
 │   └── ...
 ├── snapshots/
-│   ├── issues/                        # Export of all @issues
-│   │   ├── snapshot_20260211.json
-│   │   └── snapshot_20260212.json
-│   └── tests/                         # Export of all @tests entries
-│       ├── snapshot_20260211.json
-│       └── snapshot_20260212.json
+│   ├── issues/
+│   └── tests/
 ├── reports/
 │   ├── regression_report.md
 │   └── issue_status.md
-├── config/
-│   └── workspace.yaml                 # Repository list, Project ID mappings
 └── README.md
 ```
 
@@ -209,48 +269,24 @@ tom_tests/
 
 - **Contain:** The actual code and the tests (@code) linked to issues via IDs.
 - **Tests (@code) use the `<PROJECT_ID>-<issue-number>-<project-specific-ids>` naming convention** in test descriptions to link back to issues (@issues).
-- **Issue trackers on project repos are for internal use only.** On public repos, Issues can be disabled or gated to collaborators.
-- **Projects are identified by Project ID**, not by repository. When a project moves between repos, its tests (@code) and Project ID move with it. The consolidated view in `tom_tests` remains valid.
+- **Projects are identified by Project ID**, not by repository. When a project moves between repos, its tests (@code) and Project ID move with it.
 
 ### Why This Separation Matters
 
-The Project ID is the stable anchor — not the repository path. If `tom_d4rt` moves from `tom_module_d4rt` to its own repo, the test (@code) `D4-42-PAR-7` still has the same ID. The test entry (@tests) in `tom_tests` doesn't break because it references the Project ID, not the repo. The issue (@issues) doesn't need updating at all — it never stored project information.
-
-```mermaid
-graph LR
-    subgraph "Stable (ID-based)"
-        ISS["tom_issues #42<br/>(@issues)"]
-        TEST["tom_tests: D4-42-PAR-7<br/>(@tests)<br/>labels: project:D4, module:parser"]
-        CODE["Test in code<br/>(@code)<br/>D4-42-PAR-7"]
-        RESULT["tom_tests baseline<br/>D4-42-PAR-7: OK"]
-    end
-
-    subgraph "Can Change (repo structure)"
-        R1["tom_module_d4rt repo<br/>(today)"]
-        R2["tom_d4rt repo<br/>(tomorrow)"]
-    end
-
-    ISS ---|"convention link"| TEST
-    TEST ---|"convention link"| CODE
-    CODE ---|"results aggregated to"| RESULT
-    CODE -.->|"lives in"| R1
-    CODE -.->|"after move, lives in"| R2
-```
+Neither the issue nor its test entries store a repository path. An issue's id is its quest's key and a date code, its test entries name projects by Project ID, and its tests are found by scanning. When `tom_d4rt` moves from `tom_module_d4rt` to its own repository, nothing about the issue changes.
 
 ---
 
 ## Design Principles
 
-### 1. GitHub as the Database — Two Issue Trackers
+### 1. The Quest as the Home of an Issue
 
-Issues (@issues) are stored as GitHub Issues in `tom_issues`. Test entries (@tests) are stored as GitHub Issues in `tom_tests`. There is no local database. This gives us:
+Issues (@issues) and their test entries (@tests) are issue items in the quest that owns them, in the workspace's `_ai` files. This gives us:
 
-- A web UI for free (GitHub Issues interface) — for both repos
-- API access for automation (REST and GraphQL)
-- Notifications, @mentions, cross-repo references
-- File attachments on issues (@issues) for screenshots, logs
-- Visibility control: `tom_issues` is public, `tom_tests` is private
-- Labels as structured metadata — states, severity, project, module
+- Ids that never depend on a GitHub number, a package, a project or a repository, so tests keep their links when packages move
+- One home for an issue, its todos, its candidate and its tests, versioned with the quest
+- An archive that keeps every issue readable and its id resolvable
+- GitHub still where people outside report problems (`tom_issues`), and where the consolidated baselines and reports live (`tom_tests`)
 
 ### 2. Codebase as Source of Truth for Test Linking
 
@@ -268,12 +304,12 @@ Each piece of information has exactly one authoritative location:
 
 | Information | Source of Truth |
 | --- | --- |
-| Problem description, severity, symptoms | @issues (`tom_issues`) |
-| Project assignment, module | @tests (`tom_tests`) labels |
+| Problem description, severity, symptoms | @issues (the issue item) |
+| Project assignment, module | @tests (the issue item's `issue.tests`) |
 | Test implementation | @code (the projects' test sources) |
 | Test results (pass/fail) | @code via testkit baselines |
 
-Project and module are stored **only** on test entries (@tests) in `tom_tests`, never on issues (@issues) in `tom_issues`. This avoids sync issues — when a project assignment changes, it changes in one place only.
+Project and module are stored **only** in the issue item's test entries (@tests). When a project assignment changes, it changes in one place only.
 
 ### 5. Verified Resolution
 
@@ -281,7 +317,7 @@ An issue (@issues) is not resolved just because someone says "I fixed it." Resol
 
 ### 6. Repository-Independent Tracking
 
-Issues (@issues) are tracked by Project ID, not by repository path. Projects can move between repositories, repositories can be split or merged, and the tracking remains intact. The `tom_tests` consolidated view never references repository paths — only Project IDs and test IDs.
+Issues (@issues) are tracked by Project ID, not by repository path. Projects can move between repositories, repositories can be split or merged, and the tracking remains intact. An issue's id names its quest, its test entries name Project IDs, and the `tom_tests` consolidated view references only Project IDs and test IDs — never a repository path.
 
 ### 7. Every Issue Has a Test
 
@@ -319,17 +355,11 @@ project_id: D4
 
 ### Issue ID
 
-Issues are GitHub Issues in `tom_issues`. Their number is their ID — no prefix, no padding:
-
-```text
-#1, #2, ..., #42, #156
-```
-
-In issuekit commands, the issue is referenced by its number:
+An issue's id is its quest's key and a date code, `TC-alfkqd` ([The issue id](#the-issue-id)). In issuekit commands the issue is referenced by its id:
 
 ```bash
-issuekit :show 42
-issuekit :verify 156
+issuekit :show TC-alfkqd
+issuekit :verify TC-alfkqd
 ```
 
 ### Test IDs
@@ -471,7 +501,7 @@ No database. No link records. The codebase is the source of truth.
 
 ## Issue Lifecycle
 
-An issue moves through the following lifecycle:
+An issue moves through the issue flow `_ai/processes/issue/issue.flow.yaml` ([The issue flow](#the-issue-flow) lists its transitions and who makes each); its status is kept in the issue item's `processes` entry:
 
 ```mermaid
 stateDiagram-v2
@@ -496,6 +526,11 @@ stateDiagram-v2
     RESOLVED --> NEW: Regression detected (reopen)
 
     CLOSED --> NEW: Regression detected (reopen)
+    DUPLICATE --> NEW: Reopened
+    WONTFIX --> NEW: Reopened
+
+    ANALYZED --> DUPLICATE: Same as existing issue
+    ANALYZED --> WONTFIX: Out of scope
 
     BLOCKED --> ASSIGNED: Blocker removed
     BLOCKED --> TESTING: Blocker removed
@@ -505,13 +540,13 @@ stateDiagram-v2
 
 | State | Meaning | Entry Condition | Exit Criteria |
 | --- | --- | --- | --- |
-| **NEW** | Issue discovered and recorded in `tom_issues` | Issue filed (by reporter or Copilot) | Symptom and context provided |
+| **NEW** | Issue discovered and recorded as an issue item in its quest | Issue filed (by a reporter, a user or an agent) | Symptom and context provided |
 | **ANALYZED** | Root cause identified or narrowed down | Root cause determined | Affected project identified |
-| **ASSIGNED** | Ownership clear — belongs to a specific project. Stub test ID (`D4-42`) generated. | Project identified | Developer can act on it |
-| **TESTING** | Full reproduction test exists in the target project (stub promoted to `D4-42-PAR-7`) | Test created with `(FAIL)` expectation | Developer works on fix |
+| **ASSIGNED** | Ownership clear — a test entry for each project it concerns | Project identified | Developer can act on it |
+| **TESTING** | Full reproduction test exists in the target project | Test created with `(FAIL)` expectation | Developer works on fix |
 | **VERIFYING** | Fix applied — reproduction test now passes | All linked tests pass | Original reporter confirms fix addresses the symptom |
 | **RESOLVED** | Original issue confirmed fixed | Reporter confirms the original symptom is gone | Awaiting archival |
-| **CLOSED** | Archived | Issue closed after resolution | N/A |
+| **CLOSED** | Done; `:archive` moves it to the archive file | Issue closed after resolution | A regression reopens it |
 
 **Key distinction between VERIFYING and RESOLVED:**
 
@@ -523,8 +558,10 @@ stateDiagram-v2
 | State | Meaning |
 | --- | --- |
 | **BLOCKED** | Cannot proceed — waiting on external factor (dependency, information, decision) |
-| **DUPLICATE** | Same root cause as another issue — linked to original |
-| **WONTFIX** | Intentional behavior or out of scope — documented and closed |
+| **DUPLICATE** | Same root cause as another issue — linked to original (`issue.duplicate_of`); an end status |
+| **WONTFIX** | Intentional behavior or out of scope — documented and ended |
+
+CLOSED, DUPLICATE and WONTFIX end the flow: the issue item's core status becomes `completed` (CLOSED) or `cancelled`. Until then it is `in-progress`.
 
 ---
 
@@ -534,55 +571,58 @@ This is the complete workflow from problem discovery to confirmed resolution.
 
 ```mermaid
 graph TB
-    A["1. Issue (@issues) reported<br/>in tom_issues (#42)"] --> B["2. Triage<br/>(analyze + assign to project)"]
-    B --> B2["2b. Test entry (@tests) created<br/>in tom_tests: D4-42 stub<br/>labels: project:D4, module:parser"]
+    A["1. Issue (@issues) recorded<br/>as an issue item in its quest (D4R-alixqd)"] --> B["2. Triage<br/>(analyze + assign to project)"]
+    B --> B2["2b. Test entry (@tests) added<br/>to the issue item: project D4, module parser"]
     B2 --> C["3. issuekit detects missing test<br/>(stub has no project-specific ID)"]
     C --> C2["3b. Developer creates test (@code)<br/>D4-42-PAR-7 (FAIL)"]
     C2 --> D["4. Developer fixes bug"]
     D --> E["5. testkit detects test passes<br/>(OK/X in baseline)"]
-    E --> F["6. issuekit :verify 42<br/>scans workspace, confirms all tests pass"]
+    E --> F["6. issuekit :verify D4R-alixqd<br/>the linked tests pass → verifying"]
     F --> G["7. Reporter confirms fix<br/>(human verification)"]
-    G --> H["8. issuekit :resolve + :close<br/>updates issue @issues via API"]
+    G --> H["8. issuekit :resolve + :close<br/>the issue item → closed"]
     H --> I["9. Test D4-42-PAR-7 remains<br/>as permanent regression guard"]
     I --> J{"Regression?"}
-    J -->|"test fails later"| K["issuekit :sync detects<br/>reopens issue @issues #42"]
+    J -->|"test fails later"| K["issuekit :sync detects<br/>the regression: reopen"]
     K --> C2
     J -->|"test keeps passing"| L["Issue @issues stays closed"]
 ```
 
 ### Step 1: Record the Issue (→ NEW)
 
-Someone discovers a problem. They file it in `tom_issues` (via GitHub UI) or via issuekit:
+Someone discovers a problem and records it in the quest that owns it:
 
 ```bash
 issuekit :new "JSON parser crashes on empty arrays" \
+  --quest tom_d4rt \
   --severity high \
   --context "Discovered while running tom_d4rt tests, test D4-PAR-12 fails with RangeError" \
   --expected "Empty arrays should parse to an empty list" \
   --tags "parser,json,crash"
 ```
 
-issuekit creates issue (@issues) `#42` in `tom_issues` via the API, applying state and severity labels.
+issuekit creates the issue item (@issues) `D4R-alixqd` in `_ai/quests/tom_d4rt/issues.tom_d4rt.todo.yaml` (with `--product`, in that product's file), its flow at `new`.
 
 ### Step 2: Triage — Analyze and Assign (→ ANALYZED → ASSIGNED)
 
 Triage determines the root cause and which project owns it:
 
 ```bash
-issuekit :analyze 42 \
+issuekit :analyze D4R-alixqd \
   --root-cause "Array parser does not handle length-0 case in _parseArrayElements()" \
   --project tom_d4rt \
   --module parser
 ```
 
-When the issue (@issues) is assigned to a project, issuekit creates a **test entry (@tests)** in `tom_tests` as a GitHub Issue with the stub ID and project/module labels:
+`:analyze` records the root cause and moves the issue to `analyzed`; with `--project` it adds the project's **test entry (@tests)** to the issue item and moves on to `assigned`:
 
-```text
-D4-42    → test entry (@tests) in tom_tests
-           labels: project:D4, module:parser
+```yaml
+    issue:
+      root_cause: Array parser does not handle length-0 case in _parseArrayElements()
+      tests:
+        - {project: D4, module: parser}
 ```
 
-issuekit updates the issue (@issues) in `tom_issues` with the `assigned` state label and adds a comment with the analysis. The project and module are stored **only** on the test entry (@tests) in `tom_tests` — not on the issue (@issues).
+`:assign D4R-alixqd --project <p>` adds a further project's test entry. The project and module are stored **only** in the test entries.
 
 ### Step 3: Detect Missing Test and Create Reproduction Test (→ TESTING)
 
@@ -617,13 +657,11 @@ test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL
 });
 ```
 
-The issue (@issues) transitions to `TESTING` when issuekit detects a test (@code) matching issue #42 in the codebase:
+Once the reproduction test exists, the issue (@issues) moves to `testing`:
 
 ```bash
-issuekit :testing 42
+issuekit :testing D4R-alixqd --note "D4-42-PAR-7 reproduces it"
 ```
-
-issuekit verifies that a full test ID (not just a stub) exists as a test (@code), updates the issue (@issues) label to `testing`, and adds a comment noting which tests were found.
 
 **Multiple tests per issue:** One issue (@issues) can spawn multiple tests (@code), potentially across projects:
 
@@ -652,24 +690,21 @@ If the test (@code) now passes, testkit shows it as `OK/X` (passed unexpectedly 
 
 ### Step 5: Verify the Fix (→ VERIFYING)
 
+When the linked tests pass in the testkit baselines (`issuekit :sync` reports it per issue), the issue moves to `verifying`:
+
 ```bash
-issuekit :verify 42
+issuekit :verify D4R-alixqd
 ```
-
-The `:verify` command:
-
-1. Scans the workspace for all tests (@code) linked to issue (@issues) `#42`
-2. Checks testkit baselines in each relevant project
-3. If **all pass**, updates the issue (@issues) label to `verifying`
-4. If any test still fails, reports which ones
 
 ### Step 6: Confirm Resolution (→ RESOLVED)
 
 Once the reporter or reviewer confirms the fix:
 
 ```bash
-issuekit :resolve 42 --fix "Added empty check in ArrayParser._parseArrayElements()"
+issuekit :resolve D4R-alixqd --fix "Added empty check in ArrayParser._parseArrayElements()"
 ```
+
+Only the user moves an issue to `resolved` (the flow refuses `--by agent`).
 
 The developer updates the test (@code) expectation from `(FAIL)` to `(PASS)` or removes it:
 
@@ -682,10 +717,11 @@ Now testkit tracks it as `OK/OK` — a healthy test. Any future regression will 
 ### Step 7: Close the Issue (→ CLOSED)
 
 ```bash
-issuekit :close 42
+issuekit :close D4R-alixqd
+issuekit :archive --quest tom_d4rt
 ```
 
-issuekit closes the issue (@issues) via the GitHub API and adds a resolution summary comment. The test (@code) **remains in the codebase permanently** as a regression guard.
+The issue item is `closed` (its core status `completed`); `:archive` moves it to `issues-archived.tom_d4rt.todo.yaml`, where its id still resolves. The test (@code) **remains in the codebase permanently** as a regression guard.
 
 ---
 
@@ -695,12 +731,12 @@ This is the key mechanism that connects issues (@issues) to tests (@code) withou
 
 ### How It Works
 
-1. **Assign an issue (@issues)** to a project → issuekit creates a test entry (@tests) in `tom_tests` with the stub ID (`D4-42`) and project/module labels
+1. **Assign an issue (@issues)** to a project → issuekit adds a test entry (@tests) with the project and module to the issue item
 2. **Create the test (@code)** with an issue-linked ID: `D4-42-PAR-7`
 3. **issuekit discovers it** by scanning the test sources of every project testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)) for `<PROJECT_ID>-<issue-number>-` in test names and marker comments
 4. **testkit tracks it** as a normal test — the ID format is transparent to testkit
 5. **issuekit reads testkit baselines** to check if linked tests pass or fail
-6. **issuekit updates the issue (@issues)** in `tom_issues` based on test results
+6. **issuekit reports the fixes and regressions** (`:sync`)
 
 ### Scanning
 
@@ -772,73 +808,75 @@ Copilot often works on one project and discovers a bug in another. It cannot fix
 
 ```mermaid
 sequenceDiagram
-    participant C1 as Copilot Session 1<br/>(working on tom_d4rt)
-    participant GH1 as tom_issues<br/>(@issues)
-    participant GH2 as tom_tests<br/>(@tests)
-    participant C2 as Copilot Session 2<br/>(triage session)
-    participant C3 as Copilot Session 3<br/>(working on tom_crypto)
+    participant C1 as Agent Session 1<br/>(working on tom_d4rt)
+    participant Q as Quest tom_crypto<br/>(issue items)
+    participant C2 as Agent Session 2<br/>(triage session)
+    participant C3 as Agent Session 3<br/>(working on tom_crypto)
 
     Note over C1: Discovers bug in tom_crypto<br/>while working on tom_d4rt
-    C1->>GH1: issuekit :new "Cipher fails on empty input"<br/>--tags "crypto,edge-case"
+    C1->>Q: issuekit :new "Cipher fails on empty input"<br/>--quest tom_crypto --by agent
 
     Note over C2: Triage session reviews new issues
-    C2->>GH1: issuekit :list --state new
-    C2->>GH1: issuekit :analyze 103<br/>--project tom_crypto --module cipher
-    Note over GH2: Test entry CR-103 (@tests) created<br/>labels: project:CR, module:cipher
-    C2->>GH1: issuekit :assign 103
+    C2->>Q: issuekit :list --quest tom_crypto --state new
+    C2->>Q: issuekit :analyze TCR-alixqd<br/>--project tom_crypto --module cipher --by agent
+    Note over Q: Test entry (@tests) CR, module cipher<br/>the issue is assigned
 
     Note over C3: Working on tom_crypto,<br/>checks for assigned issues
-    C3->>GH2: issuekit :scan --missing-tests
-    Note over C3: Sees CR-103 stub (no test yet)
-    C3->>C3: Creates test CR-103-ENC-4 (@code)
-    C3->>GH1: issuekit :testing 103
+    C3->>Q: issuekit :list --quest tom_crypto --state assigned
+    C3->>C3: Creates the reproduction test (@code)
+    C3->>Q: issuekit :testing TCR-alixqd --by agent
     Note over C3: Fixes bug, test passes
-    C3->>GH1: issuekit :verify 103
+    C3->>Q: issuekit :verify TCR-alixqd --by agent
 ```
 
-### How Copilot Files an Issue
+### How an Agent Files an Issue
 
-When Copilot discovers a bug in another project, it runs:
+When an agent discovers a bug in another project, it records it in the quest that owns that project:
 
 ```bash
 issuekit :new "Cipher fails on empty input" \
+  --quest tom_crypto \
   --severity high \
   --context "Discovered while implementing D4RT bridge encryption. CipherEngine.encrypt('') throws ArgumentError instead of returning empty ciphertext." \
   --expected "Empty input should produce empty output" \
   --tags "crypto,cipher,edge-case" \
-  --reporter copilot
+  --reporter copilot \
+  --by agent
 ```
 
-This creates an issue (@issues) `#103` in `tom_issues` with the `new` label and `reporter:copilot` label.
+This creates the issue item `TCR-alixqd` in `_ai/quests/tom_crypto/issues.tom_crypto.todo.yaml`, its flow at `new`, `reporter.name: copilot`.
 
 ### Triage Session
 
-A separate Copilot session (or the developer manually) reviews new issues (@issues):
+A separate agent session (or the developer) reviews new issues (@issues):
 
-1. **List unprocessed issues:** `issuekit :list --state new`
+1. **List unprocessed issues:** `issuekit :list --quest tom_crypto --state new`
 2. **Analyze each one:** Determine root cause, identify the target project
-3. **Assign:** `issuekit :assign 103 --project tom_crypto`
-4. Test entry (@tests) `CR-103` is created in `tom_tests` with labels (`project:CR`, `module:cipher`). The issue (@issues) gets the `assigned` label.
+3. **Assign:** `issuekit :analyze TCR-alixqd --project tom_crypto --module cipher --by agent` (or `:assign`)
+4. The issue item gets the test entry (@tests) `{project: CR, module: cipher}` and moves to `assigned`.
 
-### Detection by the Project Copilot
+### Detection by the Project's Agent
 
-When Copilot starts working on a project, it checks for work:
+When an agent starts working on a project, it checks for work:
 
 ```bash
+issuekit :list --quest tom_crypto --state assigned
 issuekit :scan --missing-tests --project tom_crypto
 ```
 
-This reveals issues (@issues) assigned to `tom_crypto` that still have only stub IDs (no test @code). Copilot can then:
+Its agent can then:
 
-1. Read the issue (@issues) details (symptom, context, expected behavior)
+1. Read the issue (@issues) details (`issuekit :show TCR-alixqd`: symptom, context, expected behavior)
 2. Investigate the bug
-3. Create a test (@code): `CR-103-ENC-4` (promoting the stub)
+3. Create a reproduction test (@code)
 4. Fix the bug
-5. Verify: `issuekit :verify 103`
+5. Move it on: `issuekit :testing TCR-alixqd --by agent`, then `:verify`
+
+An agent may move an issue to every status but `resolved`: confirming the fix is the user's.
 
 ### Issues Without Tests
 
-When an issue (@issues) is first filed, it has no test (@code). At `ASSIGNED`, a stub test entry (@tests) exists (`CR-103`) but no project-specific test. The rule **every issue must have a test** applies at the transition to `TESTING` — issuekit requires at least one full test ID (not just a stub) as a test (@code) before allowing the transition.
+When an issue (@issues) is first filed, it has no test (@code). At `assigned`, its test entries (@tests) name the projects but no test exists yet; `:summary` counts such issues as _Missing tests_.
 
 ---
 
@@ -846,10 +884,7 @@ When an issue (@issues) is first filed, it has no test (@code). At `ASSIGNED`, a
 
 ### How `tom_tests` Works
 
-`tom_tests` is a private repository that serves two purposes:
-
-1. **Issue tracker for test entries (@tests)** — each test entry is a GitHub Issue with project/module labels
-2. **File repository for baselines and snapshots** — aggregated results, exports
+`tom_tests` is a private **file repository** for the baselines, reports and snapshots issuekit collects across the projects; `issuekit: tests_clone:` in `buildkit_master.yaml` names its local clone:
 
 ```text
 tom_tests/
@@ -858,56 +893,33 @@ tom_tests/
 │   ├── consolidated_0212_0800.csv    # Full workspace baseline from Feb 12, 08:00
 │   └── ...
 ├── snapshots/
-│   ├── issues/                       # Export of all @issues from tom_issues
-│   │   ├── snapshot_20260211.json
-│   │   └── snapshot_20260212.json
-│   └── tests/                        # Export of all @tests from tom_tests
-│       ├── snapshot_20260211.json
-│       └── snapshot_20260212.json
+│   ├── issues/
+│   └── tests/
 ├── reports/
 │   ├── regression_report.md          # Current regression status
 │   └── issue_status.md               # Current issue-to-test mapping
-├── config/
-│   └── workspace.yaml                # Repository list, Project ID mappings
 └── README.md
 ```
 
-### Test Entries (@tests) as GitHub Issues
+### Test Entries (@tests) in the Issue Item
 
-Each test entry (@tests) is stored as a GitHub Issue in `tom_tests`. This provides:
-
-- **Labels for metadata**: `project:D4`, `module:parser`, state labels
-- **Searchable**: Query via GitHub API or UI
-- **Comments**: Audit trail for state changes
-- **No local database**: All data is in GitHub
-
-When an issue (@issues) is assigned to a project, a test entry (@tests) is created:
+An issue's test entries are part of its issue item: `issue.tests`, one entry per project it concerns. When an issue (@issues) is assigned to a project, its test entry is added:
 
 ```text
-$ issuekit :assign 120 --project D4 --module runtime
-Assigned issue #120 to project D4
-Test entry created: #1
+$ issuekit :assign D4R-alixqd --project D4 --module runtime
+Assigned D4R-alixqd to D4 (assigned; test entries: D4)
 
 Done. No errors.
 ```
 
-The test entry (tom_tests #1):
-
-```text
-Title:  [D4-120] Timeout in long-running scripts
-Labels: stub, project:D4, module:runtime
-Body:
-## Test Entry
-
-- **Issue**: #120
-- **Project**: D4
-- **Module**: runtime
-- **Status**: Stub (no test yet)
-
-## Linked Tests
-
-_No tests linked yet. Create a test with ID `D4-120-XXX-N` to link it._
+```yaml
+    issue:
+      tests:
+        - project: D4
+          module: runtime
 ```
+
+Each entry holds `project` and `module`, the test ids found in the project at the last scan (`ids`, `scanned`) and the specification sections its tests were derived from (`spec_sections`).
 
 ### Consolidated Baselines
 
@@ -990,32 +1002,38 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 
 | Command | Description |
 | --- | --- |
-| `:new` | Create a new issue in `tom_issues` via GitHub API |
-| `:edit` | Edit an existing issue's fields |
-| `:analyze` | Record analysis results (root cause, affected project) |
-| `:assign` | Assign an issue to a project (creates stub test ID) |
-| `:testing` | Mark that a reproduction test has been created |
-| `:verify` | Check if linked tests pass — move to VERIFYING if all pass |
-| `:resolve` | Confirm the original issue is fixed after verification |
-| `:close` | Close and archive a resolved issue |
-| `:reopen` | Reopen a closed or resolved issue |
+| `:new` | Create an issue item in a quest (`--quest`, `--product`), its flow at `new` |
+| `:edit` | Edit an issue's fields |
+| `:analyze` | Record the analysis → `analyzed`; with `--project` its test entry → `assigned` |
+| `:assign` | Add a project's test entry; a `new` or `analyzed` issue → `assigned` |
+| `:testing` | → `testing`: a reproduction test exists |
+| `:verify` | → `verifying`: every linked test passes |
+| `:resolve` | → `resolved`: the fix is confirmed (the user only) |
+| `:close` | → `closed` |
+| `:reopen` | → `new` from an end status; an archived issue moves back to its live file |
+| `:block`, `:duplicate`, `:wontfix` | → `blocked`, `duplicate` (`--of`), `wontfix` |
+| `:status` | Any transition the flow allows, by name |
+| `:archive` | Move ended issues to the `-archived` file |
+| `:move-issue` | Move an issue to another product's file of its quest |
+| `:rename-issue` | Rename an issue after an id clash |
+| `:link` | Record the candidate todo or a change item |
 
 ### Discovery and Querying
 
 | Command | Description |
 | --- | --- |
-| `:list` | List issues with filtering and sorting |
-| `:show` | Show full details of one issue |
-| `:search` | Full-text search across all issues |
+| `:list` | List the quests' issues with filtering and sorting |
+| `:show` | Show everything an issue item holds |
+| `:search` | Search the issues' title, text, notes and context |
 | `:scan` | Scan workspace for tests linked to issues via ID convention |
-| `:summary` | Dashboard: counts by state, severity, project |
+| `:summary` | Dashboard: counts by status, severity, quest, product |
 
 ### Test Management
 
 | Command | Description |
 | --- | --- |
 | `:promote` | Promote a regular test to issue-linked (insert issue number) |
-| `:validate` | Check test ID uniqueness across the workspace |
+| `:validate` | Check test ID uniqueness across the workspace, and the quests' issue files, ids and keys |
 
 ### Workflow Integration
 
@@ -1023,7 +1041,6 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 | --- | --- |
 | `:sync` | Sync issue states with test results — detect fixes and regressions |
 | `:aggregate` | Aggregate testkit baselines into `tom_tests` consolidated view |
-| `:link` | Explicitly link a test to an issue (override for non-standard IDs) |
 | `:export` | Export issues as CSV, JSON, or Markdown |
 | `:import` | Import issues from a file |
 | `:init` | Initialize a project repo for issue tracking (set up templates, labels) |
@@ -1037,12 +1054,12 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 ```mermaid
 graph TB
     subgraph "Issue Lifecycle"
-        I1["#42 created<br/>in tom_issues"]
-        I2["Stub D4-42 created<br/>(assigned, no test)"]
+        I1["Issue item D4R-alixqd<br/>created in quest tom_d4rt"]
+        I2["Test entry D4 added<br/>(assigned, no test)"]
         I3["Test D4-42-PAR-7 created<br/>in tom_d4rt (FAIL)"]
         I4["Developer fixes bug"]
         I5["testkit :test<br/>D4-42-PAR-7: OK/X"]
-        I6["issuekit :verify 42<br/>all tests pass → VERIFYING"]
+        I6["issuekit :verify D4R-alixqd<br/>all tests pass → verifying"]
         I7["Reporter confirms<br/>→ RESOLVED → CLOSED"]
     end
 
@@ -1050,7 +1067,7 @@ graph TB
         R1["Later test runs"]
         R2{"D4-42-PAR-7<br/>still passes?"}
         R3["All clear"]
-        R4["issuekit :sync<br/>reopens #42"]
+        R4["issuekit :sync<br/>reports the regression → reopen"]
     end
 
     I1 --> I2 --> I3 --> I4 --> I5 --> I6 --> I7
@@ -1410,7 +1427,7 @@ Labels are split between the two issue trackers to maintain the one-source-of-tr
 | `severity:low` | gray | Low severity |
 | `reporter:copilot` | purple | Filed by Copilot |
 
-**Note:** `tom_issues` does NOT have `project:` or `module:` labels. Project and module are stored on test entries (@tests) in `tom_tests`.
+**Note:** `tom_issues` does NOT have `project:` or `module:` labels. Project and module are stored in the issue item's test entries (@tests).
 
 **tom_tests labels (@tests)** — created by `:init --repo tom_tests`:
 
@@ -1423,7 +1440,7 @@ Labels are split between the two issue trackers to maintain the one-source-of-tr
 | `all-pass` | green | All linked tests pass |
 | `some-fail` | red | At least one test fails |
 
-To find which project owns issue #42, query `tom_tests` for issues with `D4-42` or `*-42-*` in the title.
+To find which projects an issue concerns, read its test entries: `issuekit :show <id>`.
 
 ---
 

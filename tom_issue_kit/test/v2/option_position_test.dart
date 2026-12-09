@@ -16,155 +16,119 @@ library;
 
 import 'dart:io';
 
-import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
+import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
 
-import '../helpers/fixtures.dart';
+import '../helpers/quest_fixture.dart';
 
 CliArgs _parse(List<String> argv) =>
     CliArgParser(toolDefinition: issuekitTool).parse(argv);
 
 void main() {
-  late MockIssueService service;
-  setUp(() => service = MockIssueService());
+  late QuestFixture fx;
+  late QuestIssueService issues;
 
-  void stubList() {
-    when(
-      () => service.listIssues(
-        state: any(named: 'state'),
-        severity: any(named: 'severity'),
-        project: any(named: 'project'),
-        tags: any(named: 'tags'),
-        reporter: any(named: 'reporter'),
-        includeAll: any(named: 'includeAll'),
-        sort: any(named: 'sort'),
-      ),
-    ).thenAnswer((_) async => []);
+  setUp(() async {
+    fx = QuestFixture();
+    issues = fx.service();
+    final a = await issues.create(quest: 'alpha', title: 'Crash', severity: 'high');
+    fx.now = fx.now.add(const Duration(seconds: 1));
+    final b = await issues.create(quest: 'alpha', title: 'Parser hangs');
+    await issues.transition(a.id, 'analyzed');
+    await issues.transition(b.id, 'wontfix');
+  });
+  tearDown(() => fx.dispose());
+
+  /// What `:list` printed for [argv].
+  Future<String> list(List<String> argv) async {
+    final result = await ListExecutor(
+      (_) => issues,
+    ).executeWithoutTraversal(_parse(argv));
+    return [for (final r in result.itemResults) ?r.message].join('\n');
   }
 
   group('SCF13: options after the command name reach the executor', () {
-    test('F-SCF13-1: `:list --state closed --severity high` filters by both '
+    test('F-SCF13-1: `:list --state analyzed --severity high` filters by both '
         '[2026-09-29] (PASS)', () async {
-      stubList();
-      final args = _parse([':list', '--state', 'closed', '--severity', 'high']);
+      final args = _parse([':list', '--state', 'analyzed', '--severity', 'high']);
       expect(
         args.extraOptions['state'],
         isNull,
         reason: 'the fixture must exercise the trailing position',
       );
-      await ListExecutor(service).executeWithoutTraversal(args);
-      verify(
-        () => service.listIssues(
-          state: 'closed',
-          severity: 'high',
-          project: null,
-          tags: null,
-          reporter: null,
-          includeAll: false,
-          sort: null,
-        ),
-      ).called(1);
+      final out = await list([':list', '--state', 'analyzed', '--severity', 'high']);
+      expect(out, contains('Crash'));
+      expect(out, isNot(contains('Parser hangs')));
+      expect(await list([':list', '--state', 'analyzed', '--severity', 'low']), isEmpty);
     });
 
     test('F-SCF13-2: the leading position still works, and per-command wins '
         'when both are given [2026-09-29] (PASS)', () async {
-      stubList();
-      await ListExecutor(
-        service,
-      ).executeWithoutTraversal(_parse(['--state', 'new', ':list']));
-      verify(
-        () => service.listIssues(
-          state: 'new',
-          severity: null,
-          project: null,
-          tags: null,
-          reporter: null,
-          includeAll: false,
-          sort: null,
-        ),
-      ).called(1);
-
-      stubList();
-      await ListExecutor(service).executeWithoutTraversal(
-        _parse(['--state', 'new', ':list', '--state', 'closed']),
-      );
-      verify(
-        () => service.listIssues(
-          state: 'closed',
-          severity: null,
-          project: null,
-          tags: null,
-          reporter: null,
-          includeAll: false,
-          sort: null,
-        ),
-      ).called(1);
+      expect(await list(['--state', 'wontfix', ':list']), contains('Parser hangs'));
+      final both = await list(['--state', 'wontfix', ':list', '--state', 'analyzed']);
+      expect(both, contains('Crash'));
+      expect(both, isNot(contains('Parser hangs')));
     });
 
     test('F-SCF13-5: `--project` reaches a command that visits no projects, '
         'before or after its name, although the parser files it as the '
         'project filter [2026-12-03]', () async {
-      for (final argv in [
-        [':list', '--project', 'D4'],
-        ['--project', 'D4', ':list'],
-        [':list', '-p', 'D4'],
+      final id = issues.issues(quest: 'alpha').firstWhere((i) => i.status == 'analyzed').id;
+      for (final (argv, project) in [
+        ([':assign', id, '--project', 'D4'], 'D4'),
+        (['--project', 'BK', ':assign', id], 'BK'),
+        ([':assign', id, '-p', 'CR'], 'CR'),
       ]) {
-        stubList();
-        await ListExecutor(service).executeWithoutTraversal(_parse(argv));
-        verify(
-          () => service.listIssues(
-            state: null,
-            severity: null,
-            project: 'D4',
-            tags: null,
-            reporter: null,
-            includeAll: false,
-            sort: null,
-          ),
-        ).called(1);
+        final result = await AssignExecutor(
+          (_) => issues,
+        ).executeWithoutTraversal(_parse(argv));
+        expect(result.success, isTrue, reason: '$argv: ${result.errorMessage}');
+        expect(
+          issues.get(id).issue.tests.map((t) => t['project']),
+          contains(project),
+        );
       }
     });
 
     test(
-      'F-SCF13-4: `:search parser --repo tests` — a positional and a '
+      'F-SCF13-4: `:search parser --quest alpha` — a positional and a '
       'trailing option together, the documented shape [2026-09-29] (PASS)',
       () async {
-        when(
-          () => service.searchIssues(
-            query: any(named: 'query'),
-            repo: any(named: 'repo'),
-          ),
-        ).thenAnswer((_) async => createTestSearchResult(totalCount: 0));
-        await SearchExecutor(service).executeWithoutTraversal(
-          _parse([':search', 'parser', '--repo', 'tests']),
-        );
-        verify(
-          () => service.searchIssues(query: 'parser', repo: 'tests'),
-        ).called(1);
+        final result = await SearchExecutor(
+          (_) => issues,
+        ).executeWithoutTraversal(_parse([':search', 'parser', '--quest', 'alpha']));
+        final out = [for (final r in result.itemResults) ?r.message].join();
+        expect(out, contains('Parser hangs'));
+        final none = await SearchExecutor(
+          (_) => issues,
+        ).executeWithoutTraversal(_parse([':search', 'parser', '--quest', 'beta']));
+        expect(none.itemResults, isEmpty);
       },
     );
 
     test('F-SCF13-3: no executor reads `args.extraOptions` directly '
         '[2026-09-29] (PASS)', () {
-      // The 27 options are read through 18 sites, most as
-      // `final opts = args.extraOptions;` with the option named far below —
-      // so a check for one command cannot vouch for the others. Every site
-      // now goes through `CliArgs.optionsFor(<command>)`.
-      final source = File(
+      // Every site goes through `CliArgs.optionsFor(<command>)`, so the
+      // trailing position counts.
+      for (final file in [
         'lib/src/v2/issuekit_executors.dart',
-      ).readAsStringSync();
-      final direct = RegExp(r'args\.extraOptions').allMatches(source).length;
-      expect(
-        direct,
-        0,
-        reason:
-            'read options with args.optionsFor(<command>) so the trailing '
-            'position counts; extraOptions alone is only the leading one',
-      );
+        'lib/src/v2/quest_issue_executors.dart',
+      ]) {
+        final source = File(file).readAsStringSync();
+        final direct = RegExp(r'args\.extraOptions').allMatches(source).length;
+        expect(
+          direct,
+          0,
+          reason:
+              '$file: read options with args.optionsFor(<command>) so the '
+              'trailing position counts; extraOptions alone is only the '
+              'leading one',
+        );
+      }
     });
   });
 }

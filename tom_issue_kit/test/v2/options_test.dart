@@ -1,7 +1,8 @@
 /// The options that were declared but read by no command, and `--project`
 /// as a project's id, name or folder name: each through issuekit's real
-/// parser and ToolRunner, IssueService on tom_github_api's FakeGitHubServer,
-/// the project resolver on a temporary workspace.
+/// parser and ToolRunner — the issues kept in the quests of the temporary
+/// workspace's `_ai`, `:scan`'s tracker on tom_github_api's FakeGitHubServer,
+/// the project resolver on the same workspace.
 ///
 /// Test IDs: IK-OPTS-1..7.
 @TestOn('vm')
@@ -17,6 +18,7 @@ import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
 import 'package:tom_github_api/testing.dart';
 import 'package:tom_github_api/tom_github_api.dart';
+import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/services/issue_service.dart';
 import 'package:tom_issue_kit/src/services/project_ids.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
@@ -29,6 +31,8 @@ void main() {
   late Directory ws;
   late FakeGitHubServer server;
   late IssueService service;
+  late QuestIssueService quests;
+  late DateTime now;
 
   void write(String rel, String text) => File(p.join(ws.path, rel))
     ..parent.createSync(recursive: true)
@@ -80,7 +84,31 @@ void main() {
       issuesRepo: _issues,
       testsRepo: _tests,
     );
+    write('_ai/quests/alpha/quest.yaml', 'type: folder\nkey: ALP\n');
+    now = DateTime.utc(2026, 12, 9, 14, 37, 20);
+    quests = QuestIssueService(
+      aiRoot: p.join(ws.path, '_ai'),
+      clock: () => now,
+    );
   });
+
+  /// Three issues of quest alpha: high/testing, normal/resolved, low/new.
+  Future<List<String>> seed() async {
+    final ids = <String>[];
+    for (final (title, severity, path) in [
+      ('Array parser crashes', 'high', ['assigned', 'testing']),
+      ('Build fails', 'normal', ['assigned', 'testing', 'verifying', 'resolved']),
+      ('Docs typo', 'low', <String>[]),
+    ]) {
+      final i = await quests.create(quest: 'alpha', title: title, severity: severity);
+      for (final s in path) {
+        await quests.transition(i.id, s);
+      }
+      ids.add(i.id);
+      now = now.add(const Duration(seconds: 1));
+    }
+    return ids;
+  }
   tearDown(() => ws.deleteSync(recursive: true));
 
   /// Runs issuekit; what it printed and its result.
@@ -92,6 +120,7 @@ void main() {
         executors: createIssuekitExecutors(
           service: service,
           projects: ProjectIdResolver(ws.path),
+          issues: (_) => quests,
         ),
       ).run([...args, '-R', ws.path, '-s', ws.path]),
       zoneSpecification: ZoneSpecification(
@@ -108,41 +137,38 @@ void main() {
   }
 
   test('IK-OPTS-1: :list --output writes the issues in a format, to a file '
-      'when named; --repo tests lists the test entries [2026-12-03]', () async {
+      'when named [2026-12-09]', () async {
+    final ids = await seed();
     final (csv, _) = await run([':list', '--output=csv', '--all']);
-    expect(csv, contains('number,severity,project,state,title,labels'));
-    expect(csv, contains('42,high,ALPHA,testing,Array parser crashes,'));
+    expect(csv, contains('id,status,severity,quest,product,title,archived'));
+    expect(csv, contains('${ids[0]},testing,high,alpha,,Array parser crashes,false'));
 
     final file = p.join(ws.path, 'issues.json');
     final (wrote, _) = await run([':list', '--output=json:$file', '--all']);
     expect(wrote, contains('Wrote 3 issue(s) as json to $file'));
     final json = jsonDecode(File(file).readAsStringSync()) as List;
-    expect([for (final r in json) (r as Map)['number']], [42, 56, 78]);
+    expect([for (final r in json) (r as Map)['id']], ids);
 
-    final (tests, _) = await run([':list', '--repo', 'tests']);
-    expect(tests, contains('#1'));
-    expect(tests, contains('[ALPHA-42] Array parser crashes'));
-
-    final (_, bad) = await run([':list', '--repo', 'nope']);
-    expect(bad.success, isFalse);
     final (_, badOut) = await run([':list', '--output=xml']);
     expect(badOut.errorMessage, contains('Unknown --output format "xml"'));
   });
 
   test('IK-OPTS-2: :search --output writes the matches in a format '
-      '[2026-12-03]', () async {
+      '[2026-12-09]', () async {
+    final ids = await seed();
     final (md, _) = await run([':search', 'parser', '--output=md']);
-    expect(md, contains('| number | title | state | labels | url |'));
-    expect(md, contains('| 42 | Array parser crashes | open |'));
+    expect(md, contains('| id | status | severity | quest | product | title |'));
+    expect(md, contains('| ${ids[0]} | testing | high | alpha |'));
   });
 
   test('IK-OPTS-3: :summary --output gives the counts as JSON or rows, and '
-      'the dashboard as plain [2026-12-03]', () async {
+      'the dashboard as plain [2026-12-09]', () async {
+    await seed();
     final (json, _) = await run([':summary', '--output=json']);
     final counts = jsonDecode(json.trim().split('\nDone').first) as Map;
     expect(counts['total'], 3);
-    expect(counts['byState'], {'testing': 1, 'resolved': 1, 'new': 1});
-    expect(counts['byProject'], {'ALPHA': 2});
+    expect(counts['byStatus'], {'testing': 1, 'resolved': 1, 'new': 1});
+    expect(counts['byQuest'], {'alpha': 3});
 
     final (csv, _) = await run([':summary', '--output=csv']);
     expect(csv, contains('group,name,count'));
@@ -183,68 +209,51 @@ void main() {
     expect(none, contains('No tests of issues in state verifying'));
   });
 
-  test('IK-OPTS-6: :edit --module and --project move the test entry; an issue '
-      'without one changes nothing [2026-12-03]', () async {
+  test('IK-OPTS-6: :edit sets the fields given and refuses an edit with none '
+      '[2026-12-09]', () async {
+    final ids = await seed();
     final (out, result) = await run([
       ':edit',
-      '42',
-      '--module',
-      'parser',
-      '--project',
-      'BETA',
+      ids[2],
+      '--severity',
+      'critical',
+      '--labels',
+      'regression,docs',
     ]);
     expect(result.success, isTrue, reason: out);
-    expect(
-      out,
-      contains('Updated test entry #1: [BETA-42] Array parser crashes'),
-    );
-    final entry = server.repo(_tests).issues[1]!;
-    expect(entry.labels, {'stub', 'project:BETA', 'module:parser'});
-    expect(entry.body, contains('- **Project**: BETA\n- **Module**: parser\n'));
-    expect(entry.body, contains('`BETA-42-XXX-N`'));
-    expect(server.repo(_issues).issues[42]!.labels, contains('project:BETA'));
-
-    await run([':edit', '42', '--module', 'lexer']);
-    expect(server.repo(_tests).issues[1]!.labels, contains('module:lexer'));
-    expect(
-      server.repo(_tests).issues[1]!.body,
-      contains('- **Module**: lexer\n'),
-    );
-
-    final (missing, failed) = await run([':edit', '78', '--module', 'docs']);
+    final issue = quests.get(ids[2]);
+    expect(issue.issue.severity, 'critical');
+    expect(issue.issue.labels, ['regression', 'docs']);
+    final (none, failed) = await run([':edit', ids[2]]);
     expect(failed.success, isFalse);
-    expect(missing, contains('issue #78 has no test entry in tom_tests'));
+    expect(none, contains('Nothing to edit'));
   });
 
   test('IK-OPTS-7: --project takes a project\'s id, name or folder name and '
-      'stores its project_id; anything else is refused [2026-12-03]', () async {
+      'stores its project_id; anything else is refused [2026-12-09]', () async {
+    final ids = await seed();
     for (final (value, id) in [
       ('tom_alpha', 'ALPHA'),
       ('ALPHA', 'ALPHA'),
       ('tom_beta', 'BETA'),
       ('beta_pkg', 'BETA'),
     ]) {
-      server.repo(_issues).nextIssueNumber = 100;
-      final (out, result) = await run([':new', 'Issue', '--project', value]);
+      final (out, result) = await run([':assign', ids[2], '--project', value]);
       expect(result.success, isTrue, reason: '$value: $out');
-      final created = server.repo(_issues).issues.values.last;
-      expect(created.labels, contains('project:$id'), reason: value);
       expect(
-        server.repo(_tests).issues.values.last.title,
-        startsWith('[$id-${created.number}]'),
+        quests.get(ids[2]).issue.tests.map((t) => t['project']),
+        contains(id),
         reason: value,
       );
     }
+    expect(quests.get(ids[2]).issue.tests, hasLength(2));
 
-    final (unknown, refused) = await run([':list', '--project', 'nope']);
+    final (unknown, refused) = await run([':assign', ids[2], '--project', 'nope']);
     expect(refused.success, isFalse);
     expect(unknown, contains('`nope` is no project of this workspace'));
 
-    final (noId, _) = await run([':assign', '78', '--project', 'gamma']);
+    final (noId, _) = await run([':assign', ids[2], '--project', 'gamma']);
     expect(noId, contains('has no project_id in its buildkit.yaml'));
-    expect(
-      server.repo(_issues).issues[78]!.labels,
-      isNot(contains('assigned')),
-    );
   });
+
 }

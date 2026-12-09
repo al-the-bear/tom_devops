@@ -14,13 +14,13 @@ library;
 
 import 'dart:async';
 
-import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 
 import '../helpers/fixtures.dart';
+import '../helpers/quest_fixture.dart';
 
 class _Results extends CommandExecutor {
   _Results(this.result);
@@ -73,27 +73,22 @@ void main() {
   });
 
   test('IK-OUT-2: `:list` prints a row per issue [2026-11-16]', () async {
-    final service = MockIssueService();
-    when(
-      () => service.listIssues(
-        state: any(named: 'state'),
-        severity: any(named: 'severity'),
-        project: any(named: 'project'),
-        tags: any(named: 'tags'),
-        reporter: any(named: 'reporter'),
-        includeAll: any(named: 'includeAll'),
-        sort: any(named: 'sort'),
-      ),
-    ).thenAnswer(
-      (_) async => [
-        createTestIssue(number: 7, title: 'Parser drops the last token'),
-      ],
+    final fx = QuestFixture();
+    addTearDown(fx.dispose);
+    final issues = fx.service();
+    final issue = await issues.create(
+      quest: 'alpha',
+      title: 'Parser drops the last token',
     );
-    final list = createIssuekitExecutors(service: service)['list']!;
+    final list = createIssuekitExecutors(
+      service: MockIssueService(),
+      issues: (_) => issues,
+    )['list']!;
     final lines = await _printed(() => list.executeWithoutTraversal(CliArgs()));
-    expect(lines, hasLength(1));
-    expect(lines.single, contains('#7'));
-    expect(lines.single, contains('Parser drops the last token'));
+    final rows = lines.join('\n').split('\n').where((l) => l.contains(issue.id));
+    expect(rows, hasLength(1));
+    expect(rows.single, contains('Parser drops the last token'));
+    expect(rows.single, contains('new'));
   });
 
   test('IK-OUT-3: every executor of the factory prints its results and '
@@ -109,19 +104,12 @@ void main() {
   });
 
   test('IK-OUT-4: a `:list` that finds nothing says so [2026-11-16]', () async {
-    final service = MockIssueService();
-    when(
-      () => service.listIssues(
-        state: any(named: 'state'),
-        severity: any(named: 'severity'),
-        project: any(named: 'project'),
-        tags: any(named: 'tags'),
-        reporter: any(named: 'reporter'),
-        includeAll: any(named: 'includeAll'),
-        sort: any(named: 'sort'),
-      ),
-    ).thenAnswer((_) async => []);
-    final list = createIssuekitExecutors(service: service)['list']!;
+    final fx = QuestFixture();
+    addTearDown(fx.dispose);
+    final list = createIssuekitExecutors(
+      service: MockIssueService(),
+      issues: (_) => fx.service(),
+    )['list']!;
     final lines = await _printed(() => list.executeWithoutTraversal(CliArgs()));
     expect(lines, ['No issues match.']);
   });

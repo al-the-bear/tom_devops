@@ -13,12 +13,19 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:tom_build_base/tom_build_base_v2.dart';
+import 'package:yaml/yaml.dart';
 import 'package:tom_github_api/tom_github_api.dart' show GitHubIssue;
 
+import '../config/issuekit_config.dart' show IssueKitConfig;
+import '../quests/issue_flow.dart';
+import '../quests/quest_issue_service.dart';
+import '../quests/quest_records.dart';
 import '../services/issue_service.dart';
 import '../services/project_ids.dart';
 import '../services/test_scanner.dart';
 import '../util/output_formatter.dart' show OutputFormatter;
+
+part 'quest_issue_executors.dart';
 
 // =============================================================================
 // Helper Functions
@@ -177,1121 +184,9 @@ List<Map<String, dynamic>> _parseImportFile(String content) {
 // Issue Management Executors
 // =============================================================================
 
-/// Executor for :new command.
-///
-/// Creates a new issue in tom_issues via IssueService.
-/// Title is the first positional arg. Options: --severity, --context,
-/// --expected, --symptom, --tags, --project, --reporter.
-class NewIssueExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// Resolves `--project` to a project id; null takes the value as given.
-  final ProjectIdResolver? projects;
-
-  NewIssueExecutor(this.service, {this.projects});
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':new is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    // Title is the first positional argument
-    if (args.positionalArgs.isEmpty) {
-      return const ToolResult.failure('Missing required argument: title');
-    }
-    final title = args.positionalArgs.first;
-    final Map<String, dynamic> opts;
-    try {
-      opts = await _resolveProject(_optionsWithProject(args, 'new'), projects);
-    } on ProjectIdException catch (e) {
-      return ToolResult.failure(e.message);
-    }
-
-    if (args.dryRun) {
-      final severity = opts['severity'] as String? ?? 'normal';
-      final project = opts['project'] as String? ?? '(none)';
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: ':new',
-            message:
-                '[DRY RUN] Would create issue: "$title" '
-                '(severity: $severity, project: $project)',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final result = await service.createIssue(
-        title: title,
-        severity: opts['severity'] as String? ?? 'normal',
-        context: opts['context'] as String?,
-        expected: opts['expected'] as String?,
-        symptom: opts['symptom'] as String?,
-        tags: _splitTags(opts['tags'] as String?),
-        project: opts['project'] as String?,
-        reporter: opts['reporter'] as String?,
-      );
-
-      final issue = result.issue;
-      final msg = StringBuffer(
-        'Created issue #${issue.number}: ${issue.title}',
-      );
-      if (result.testEntry != null) {
-        msg.write('\nTest entry created: #${result.testEntry!.number}');
-      }
-
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${issue.number}',
-            message: msg.toString(),
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to create issue: $e');
-    }
-  }
-}
-
-/// Executor for :edit command.
-///
-/// Updates an existing issue's fields via IssueService.
-/// Issue number is the first positional arg. Options: --title, --severity,
-/// --context, --expected, --symptom, --tags, --project, --module, --assignee.
-/// --project and --module also move the issue's test entry in tom_tests.
-class EditIssueExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// Resolves `--project` to a project id; null takes the value as given.
-  final ProjectIdResolver? projects;
-
-  EditIssueExecutor(this.service, {this.projects});
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':edit is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-    final Map<String, dynamic> opts;
-    try {
-      opts = await _resolveProject(_optionsWithProject(args, 'edit'), projects);
-    } on ProjectIdException catch (e) {
-      return ToolResult.failure(e.message);
-    }
-
-    if (args.dryRun) {
-      final fields = <String>[];
-      if (opts['title'] != null) fields.add('title');
-      if (opts['severity'] != null) fields.add('severity');
-      if (opts['context'] != null) fields.add('context');
-      if (opts['tags'] != null) fields.add('tags');
-      if (opts['project'] != null) fields.add('project');
-      if (opts['module'] != null) fields.add('module');
-      if (opts['assignee'] != null) fields.add('assignee');
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message:
-                '[DRY RUN] Would update issue #$issueNumber '
-                'fields: ${fields.isEmpty ? '(none)' : fields.join(', ')}',
-          ),
-        ],
-      );
-    }
-
-    try {
-      // Project and module live on the issue's test entry in tom_tests too
-      // (where :analyze / :assign put them): move it first, so an issue
-      // without one fails before anything has changed.
-      final project = opts['project'] as String?;
-      final module = opts['module'] as String?;
-      final testEntry = project == null && module == null
-          ? null
-          : await service.updateTestEntry(
-              issueNumber: issueNumber,
-              project: project,
-              module: module,
-            );
-      final updated = await service.updateIssue(
-        issueNumber: issueNumber,
-        title: opts['title'] as String?,
-        severity: opts['severity'] as String?,
-        context: opts['context'] as String?,
-        expected: opts['expected'] as String?,
-        symptom: opts['symptom'] as String?,
-        tags: opts.containsKey('tags')
-            ? _splitTags(opts['tags'] as String?)
-            : null,
-        project: opts['project'] as String?,
-        assignee: opts['assignee'] as String?,
-      );
-
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${updated.number}',
-            message:
-                'Updated issue #${updated.number}: ${updated.title}'
-                '${testEntry == null ? '' : '\nUpdated test entry #${testEntry.number}: ${testEntry.title}'}',
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to update issue: $e');
-    }
-  }
-}
-
-/// Executor for :analyze command.
-///
-/// Records analysis findings for an issue. If --project is provided, also
-/// assigns the issue and creates a stub test entry.
-/// Issue number is the first positional arg. Options: --root-cause, --project,
-/// --module, --note.
-class AnalyzeExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// Resolves `--project` to a project id; null takes the value as given.
-  final ProjectIdResolver? projects;
-
-  AnalyzeExecutor(this.service, {this.projects});
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':analyze is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-    final Map<String, dynamic> opts;
-    try {
-      opts = await _resolveProject(
-        _optionsWithProject(args, 'analyze'),
-        projects,
-      );
-    } on ProjectIdException catch (e) {
-      return ToolResult.failure(e.message);
-    }
-
-    if (args.dryRun) {
-      final project = opts['project'] as String?;
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message:
-                '[DRY RUN] Would analyze issue #$issueNumber'
-                '${project != null ? ' and assign to $project' : ''}',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final result = await service.analyzeIssue(
-        issueNumber: issueNumber,
-        rootCause: opts['root-cause'] as String?,
-        project: opts['project'] as String?,
-        module: opts['module'] as String?,
-        note: opts['note'] as String?,
-      );
-
-      final issue = result.issue;
-      final state = result.testEntry != null ? 'ASSIGNED' : 'ANALYZED';
-      final msg = StringBuffer(
-        'Analyzed issue #${issue.number}: ${issue.title} → $state',
-      );
-      if (result.testEntry != null) {
-        msg.write('\nTest entry created: #${result.testEntry!.number}');
-      }
-
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${issue.number}',
-            message: msg.toString(),
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to analyze issue: $e');
-    }
-  }
-}
-
-/// Executor for :assign command.
-///
-/// Assigns an issue to a project and creates a stub test entry.
-/// Issue number is the first positional arg. Options: --project (required),
-/// --module, --assignee.
-class AssignExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// Resolves `--project` to a project id; null takes the value as given.
-  final ProjectIdResolver? projects;
-
-  AssignExecutor(this.service, {this.projects});
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':assign is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-    final Map<String, dynamic> opts;
-    try {
-      opts = await _resolveProject(
-        _optionsWithProject(args, 'assign'),
-        projects,
-      );
-    } on ProjectIdException catch (e) {
-      return ToolResult.failure(e.message);
-    }
-    final project = opts['project'] as String?;
-    if (project == null) {
-      return const ToolResult.failure('Missing required option: --project');
-    }
-
-    if (args.dryRun) {
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message:
-                '[DRY RUN] Would assign issue #$issueNumber '
-                'to project $project',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final result = await service.assignIssue(
-        issueNumber: issueNumber,
-        project: project,
-        module: opts['module'] as String?,
-        assignee: opts['assignee'] as String?,
-      );
-
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${result.issue.number}',
-            message:
-                'Assigned issue #${result.issue.number} to project $project\n'
-                'Test entry created: #${result.testEntry.number}',
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to assign issue: $e');
-    }
-  }
-}
-
-/// Executor for :testing command.
-///
-/// Scans the project's test directory for full test IDs matching an issue.
-/// Per spec, only **full** test IDs (with project-specific part) are accepted
-/// — stubs like `D4-42` are reported separately. The issue number is the
-/// first positional arg.
-class TestingExecutor extends CommandExecutor {
-  final TestScanner scanner;
-  final IssueService service;
-
-  TestingExecutor(this.scanner, this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error: 'Missing required argument: issue number',
-      );
-    }
-
-    final matches = scanner.scanForIssue(context.path, issueNumber);
-    if (matches.isEmpty) {
-      return ItemResult.success(
-        path: context.path,
-        name: context.name,
-        message: 'No tests for issue #$issueNumber',
-      );
-    }
-
-    // Per spec: only full test IDs count (not stubs)
-    final fullTests = matches.where((m) => !m.isStub).toList();
-    final stubs = matches.where((m) => m.isStub).toList();
-
-    if (fullTests.isEmpty) {
-      final stubIds = stubs.map((m) => m.testId).join(', ');
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error:
-            'Only stub(s) found for #$issueNumber: $stubIds '
-            '— create a full test with project-specific ID',
-      );
-    }
-
-    final ids = fullTests.map((m) => m.testId).join(', ');
-    final stubNote = stubs.isNotEmpty
-        ? ' (${stubs.length} stub(s) also present)'
-        : '';
-
-    // Per spec: update issue labels to TESTING and test entry to has-tests
-    if (!args.dryRun) {
-      try {
-        await service.updateIssue(issueNumber: issueNumber, state: 'testing');
-      } on Exception {
-        // API call may fail — scan result is still valid
-      }
-    }
-
-    return ItemResult.success(
-      path: context.path,
-      name: context.name,
-      message:
-          'Found ${fullTests.length} full test(s) for #$issueNumber: '
-          '$ids$stubNote',
-    );
-  }
-}
-
-/// Executor for :verify command.
-///
-/// Checks whether all reproduction tests for an issue now pass by reading
-/// testkit baselines. Reports per-project test status.
-class VerifyExecutor extends CommandExecutor {
-  final TestScanner scanner;
-  final IssueService service;
-
-  VerifyExecutor(this.scanner, this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error: 'Missing required argument: issue number',
-      );
-    }
-
-    final matches = scanner.scanForIssue(context.path, issueNumber);
-    if (matches.isEmpty) {
-      return ItemResult.success(
-        path: context.path,
-        name: context.name,
-        message: 'No tests for issue #$issueNumber',
-      );
-    }
-
-    // Read baseline and check status
-    final baselineContent = scanner.readLatestBaseline(context.path);
-    if (baselineContent == null) {
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error: 'No testkit baseline found — run testkit :test first',
-      );
-    }
-
-    final statuses = scanner.parseBaseline(baselineContent);
-    final results = <String>[];
-    var allPass = true;
-
-    for (final match in matches) {
-      final status = baselineStatus(match, statuses);
-      if (status == null) {
-        results.add('${match.testId}: NOT RUN');
-        allPass = false;
-      } else if (status.startsWith('OK')) {
-        results.add('${match.testId}: OK');
-      } else {
-        results.add('${match.testId}: $status');
-        allPass = false;
-      }
-    }
-
-    final report =
-        '${allPass ? 'ALL PASS' : 'SOME FAIL'} — ${results.join(', ')}';
-    return ItemResult(
-      path: context.path,
-      name: context.name,
-      success: allPass,
-      message: report,
-      // The run prints a failure's error, not its message.
-      error: allPass ? null : report,
-    );
-  }
-
-  /// Moves the issue to VERIFYING once every project has been checked: only
-  /// when no project failed and at least one had passing tests, so a project
-  /// whose tests pass does not verify an issue whose tests fail elsewhere.
-  @override
-  Future<ItemResult?> afterTraversal(
-    List<ItemResult> results,
-    CliArgs args,
-  ) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null || results.any((r) => !r.success)) return null;
-    final passed = results.where(
-      (r) => r.message?.startsWith('ALL PASS') ?? false,
-    );
-    if (passed.isEmpty) return null;
-    final tests = passed
-        .map((r) => r.message!.split(', ').length)
-        .fold<int>(0, (a, b) => a + b);
-    final where =
-        'all $tests linked test(s) pass in ${passed.length} '
-        'project(s)';
-    if (args.dryRun) {
-      return ItemResult.success(
-        path: 'tom_issues',
-        name: '#$issueNumber',
-        message: 'Would move issue #$issueNumber to VERIFYING: $where',
-      );
-    }
-    try {
-      await service.updateIssue(issueNumber: issueNumber, state: 'verifying');
-    } on Exception catch (e) {
-      // The verification stands; only the label could not be written.
-      return ItemResult.success(
-        path: 'tom_issues',
-        name: '#$issueNumber',
-        message: '$where; the verifying label could not be set: $e',
-      );
-    }
-    return ItemResult.success(
-      path: 'tom_issues',
-      name: '#$issueNumber',
-      message: 'Issue #$issueNumber → VERIFYING: $where',
-    );
-  }
-}
-
-/// Executor for :resolve command.
-///
-/// Confirms that a fix addresses the original issue (human verification).
-/// Issue number is the first positional arg. Options: --fix, --note.
-class ResolveExecutor extends CommandExecutor {
-  final IssueService service;
-
-  ResolveExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':resolve is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-    final opts = args.optionsFor('resolve');
-
-    if (args.dryRun) {
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message: '[DRY RUN] Would resolve issue #$issueNumber',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final resolved = await service.resolveIssue(
-        issueNumber: issueNumber,
-        fix: opts['fix'] as String?,
-        note: opts['note'] as String?,
-      );
-
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${resolved.number}',
-            message:
-                'Resolved issue #${resolved.number}: ${resolved.title} → RESOLVED',
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to resolve issue: $e');
-    }
-  }
-}
-
-/// Executor for :close command.
-///
-/// Closes a resolved issue via IssueService.
-/// Issue number is the first positional arg.
-class CloseExecutor extends CommandExecutor {
-  final IssueService service;
-
-  CloseExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':close is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-
-    if (args.dryRun) {
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message: '[DRY RUN] Would close issue #$issueNumber',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final closed = await service.closeIssue(issueNumber);
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${closed.number}',
-            message: 'Closed issue #${closed.number}: ${closed.title}',
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to close issue: $e');
-    }
-  }
-}
-
-/// Executor for :reopen command.
-///
-/// Reopens a closed or resolved issue via IssueService.
-/// Issue number is the first positional arg. Options: --note.
-class ReopenExecutor extends CommandExecutor {
-  final IssueService service;
-
-  ReopenExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':reopen is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-
-    if (args.dryRun) {
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message: '[DRY RUN] Would reopen issue #$issueNumber',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final reopened = await service.reopenIssue(
-        issueNumber,
-        note: args.optionsFor('reopen')['note'] as String?,
-      );
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${reopened.number}',
-            message: 'Reopened issue #${reopened.number}: ${reopened.title}',
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to reopen issue: $e');
-    }
-  }
-}
-
 // =============================================================================
 // Discovery and Querying Executors
 // =============================================================================
-
-/// Executor for :list command.
-///
-/// Lists issues with optional filters via IssueService.
-/// Options: --state, --severity, --project, --tags, --reporter,
-/// --all, --sort, --repo.
-class ListExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// Resolves `--project` to a project id; null takes the value as given.
-  final ProjectIdResolver? projects;
-
-  ListExecutor(this.service, {this.projects});
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':list is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final Map<String, dynamic> opts;
-    try {
-      opts = await _resolveProject(_optionsWithProject(args, 'list'), projects);
-    } on ProjectIdException catch (e) {
-      return ToolResult.failure(e.message);
-    }
-
-    final (:spec, :error) = _outputSpec(opts['output'] as String?);
-    if (error != null) return ToolResult.failure(error);
-    final repo = opts['repo'] as String? ?? 'issues';
-    if (repo != 'issues' && repo != 'tests') {
-      return ToolResult.failure(
-        'Unknown --repo "$repo": issues (default) or tests',
-      );
-    }
-
-    try {
-      final issues = await service.listIssues(
-        repo: repo,
-        state: opts['state'] as String?,
-        severity: opts['severity'] as String?,
-        project: opts['project'] as String?,
-        tags: opts.containsKey('tags')
-            ? _splitTags(opts['tags'] as String?)
-            : null,
-        reporter: opts['reporter'] as String?,
-        includeAll: opts['all'] == true,
-        sort: opts['sort'] as String?,
-      );
-
-      String? labelOf(GitHubIssue issue, String prefix) => issue.labels
-          .map((l) => l.name)
-          .where((n) => n.startsWith(prefix))
-          .firstOrNull
-          ?.substring(prefix.length);
-      if (spec != null) {
-        return _emitOutput(
-          spec,
-          _renderRecords(
-            [
-              for (final issue in issues)
-                {
-                  'number': issue.number,
-                  'severity': labelOf(issue, 'severity:'),
-                  'project': labelOf(issue, 'project:'),
-                  'state':
-                      issue.labels
-                          .map((l) => l.name)
-                          .where(_stateLabels.contains)
-                          .firstOrNull ??
-                      issue.state,
-                  'title': issue.title,
-                  'labels': [for (final l in issue.labels) l.name],
-                },
-            ],
-            const ['number', 'severity', 'project', 'state', 'title', 'labels'],
-            spec.format,
-          ),
-          count: issues.length,
-          what: 'issue(s)',
-          dryRun: args.dryRun,
-        );
-      }
-
-      final items = issues.map((issue) {
-        final stateLabel =
-            issue.labels
-                .map((l) => l.name)
-                .where(
-                  (n) => const [
-                    'new',
-                    'analyzed',
-                    'assigned',
-                    'testing',
-                    'verifying',
-                    'resolved',
-                  ].contains(n),
-                )
-                .firstOrNull ??
-            '';
-        final severityLabel =
-            issue.labels
-                .map((l) => l.name)
-                .where((n) => n.startsWith('severity:'))
-                .firstOrNull ??
-            '';
-        final projectLabel =
-            issue.labels
-                .map((l) => l.name)
-                .where((n) => n.startsWith('project:'))
-                .firstOrNull ??
-            '';
-
-        return ItemResult.success(
-          path: 'tom_issues',
-          name: '#${issue.number}',
-          message:
-              '#${issue.number}  '
-              '[${severityLabel.replaceFirst('severity:', '').toUpperCase()}]  '
-              '${projectLabel.replaceFirst('project:', '')}  '
-              '${stateLabel.toUpperCase()}  '
-              '${issue.title}',
-        );
-      }).toList();
-
-      return ToolResult(
-        success: true,
-        processedCount: issues.length,
-        itemResults: items,
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to list issues: $e');
-    }
-  }
-}
-
-/// Executor for :show command.
-///
-/// Shows full details of a single issue via IssueService.
-/// Issue number is the first positional arg.
-class ShowExecutor extends CommandExecutor {
-  final IssueService service;
-  final TestScanner scanner;
-
-  ShowExecutor(this.service, this.scanner);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    // Per spec: when called with traversal, scan workspace for linked tests
-    // and include test file locations and baseline status.
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error: 'Missing required argument: issue number',
-      );
-    }
-
-    final matches = scanner.scanForIssue(context.path, issueNumber);
-    if (matches.isEmpty) {
-      return ItemResult.success(
-        path: context.path,
-        name: context.name,
-        message: 'No tests for issue #$issueNumber in this project',
-      );
-    }
-
-    // Read baseline for status info
-    final baselineContent = scanner.readLatestBaseline(context.path);
-    final statuses = baselineContent != null
-        ? scanner.parseBaseline(baselineContent)
-        : <String, String>{};
-
-    final lines = matches
-        .map((m) {
-          final file = m.filePath.replaceFirst('${context.path}/', '');
-          final status = baselineStatus(m, statuses) ?? 'NOT RUN';
-          return '${m.testId.padRight(16)} ${status.padRight(8)} $file:${m.line}';
-        })
-        .join('\n');
-
-    return ItemResult.success(
-      path: context.path,
-      name: context.name,
-      message: 'Issue #$issueNumber tests in project:\n$lines',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-
-    try {
-      final issue = await service.getIssue(issueNumber);
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#${issue.number}',
-            message: _detail(issue),
-          ),
-        ],
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to show issue: $e');
-    }
-  }
-
-  /// After the projects' linked tests, the issue itself: the runner calls
-  /// [executeWithoutTraversal] only in nested mode, so a workspace run shows
-  /// the issue here.
-  @override
-  Future<ItemResult?> afterTraversal(
-    List<ItemResult> results,
-    CliArgs args,
-  ) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) return null;
-    try {
-      final issue = await service.getIssue(issueNumber);
-      return ItemResult.success(
-        path: 'tom_issues',
-        name: '#${issue.number}',
-        message: _detail(issue),
-      );
-    } on Exception catch (e) {
-      return ItemResult.failure(
-        path: 'tom_issues',
-        name: '#$issueNumber',
-        error: 'Failed to show issue #$issueNumber: $e',
-      );
-    }
-  }
-
-  /// The issue as `:show` prints it: title, state, labels, assignee, dates
-  /// and body.
-  static String _detail(GitHubIssue issue) {
-    final labels = issue.labels.map((l) => l.name).join(', ');
-    final assignee = issue.assignee?.login ?? 'unassigned';
-    return (StringBuffer()
-          ..writeln('Issue #${issue.number}: ${issue.title}')
-          ..writeln('State: ${issue.state}')
-          ..writeln('Labels: $labels')
-          ..writeln('Assignee: $assignee')
-          ..writeln('Created: ${issue.createdAt}')
-          ..writeln('Updated: ${issue.updatedAt}')
-          ..writeln()
-          ..writeln(issue.body ?? '(no description)'))
-        .toString()
-        .trimRight();
-  }
-}
-
-/// Executor for :search command.
-///
-/// Full-text search across issues via IssueService.
-/// Query text is the first positional arg. Options: --repo.
-class SearchExecutor extends CommandExecutor {
-  final IssueService service;
-
-  SearchExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':search is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    if (args.positionalArgs.isEmpty) {
-      return const ToolResult.failure('Missing required argument: query');
-    }
-    final query = args.positionalArgs.first;
-    final opts = args.optionsFor('search');
-    final repo = opts['repo'] as String? ?? 'issues';
-    final (:spec, :error) = _outputSpec(opts['output'] as String?);
-    if (error != null) return ToolResult.failure(error);
-
-    try {
-      final result = await service.searchIssues(query: query, repo: repo);
-      if (spec != null) {
-        return _emitOutput(
-          spec,
-          _renderRecords(
-            [
-              for (final issue in result.items)
-                {
-                  'number': issue.number,
-                  'title': issue.title,
-                  'state': issue.state,
-                  'labels': [for (final l in issue.labels) l.name],
-                  'url': issue.htmlUrl,
-                },
-            ],
-            const ['number', 'title', 'state', 'labels', 'url'],
-            spec.format,
-          ),
-          count: result.items.length,
-          what: 'issue(s)',
-          dryRun: args.dryRun,
-        );
-      }
-
-      final items = result.items.map((issue) {
-        return ItemResult.success(
-          path: 'tom_issues',
-          name: '#${issue.number}',
-          message: '#${issue.number}: ${issue.title}',
-        );
-      }).toList();
-
-      return ToolResult(
-        success: true,
-        processedCount: result.totalCount,
-        itemResults: items,
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to search issues: $e');
-    }
-  }
-}
 
 /// Executor for :scan command.
 ///
@@ -1450,141 +345,6 @@ class ScanExecutor extends CommandExecutor {
   }
 }
 
-/// Executor for :summary command.
-///
-/// Displays a dashboard overview of all issues aggregated by state,
-/// severity, and project.
-class SummaryExecutor extends CommandExecutor {
-  final IssueService service;
-
-  SummaryExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':summary is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final (:spec, :error) = _outputSpec(
-      args.optionsFor('summary')['output'] as String?,
-    );
-    if (error != null) return ToolResult.failure(error);
-    try {
-      final summary = await service.getSummary();
-      if (spec != null && spec.format != OutputFormat.plain) {
-        return _emitOutput(
-          spec,
-          spec.format == OutputFormat.json
-              ? '${OutputFormatter.formatJson({'total': summary.totalCount, 'byState': summary.byState, 'bySeverity': summary.bySeverity, 'byProject': summary.byProject, 'missingTests': summary.missingTests, 'awaitingVerify': summary.awaitingVerify})}\n'
-              : _renderRecords(
-                  [
-                    {
-                      'group': 'total',
-                      'name': 'issues',
-                      'count': summary.totalCount,
-                    },
-                    for (final (group, counts) in [
-                      ('state', summary.byState),
-                      ('severity', summary.bySeverity),
-                      ('project', summary.byProject),
-                    ])
-                      for (final MapEntry(:key, :value) in counts.entries)
-                        {'group': group, 'name': key, 'count': value},
-                    {
-                      'group': 'attention',
-                      'name': 'missing tests',
-                      'count': summary.missingTests,
-                    },
-                    {
-                      'group': 'attention',
-                      'name': 'awaiting verify',
-                      'count': summary.awaitingVerify,
-                    },
-                  ],
-                  const ['group', 'name', 'count'],
-                  spec.format,
-                ),
-          count: summary.totalCount,
-          what: 'issue(s)',
-          dryRun: args.dryRun,
-        );
-      }
-
-      final msg = StringBuffer('Issue Tracking Summary\n')
-        ..writeln('=' * 22)
-        ..writeln()
-        ..writeln('Total: ${summary.totalCount} issues')
-        ..writeln();
-
-      if (summary.byState.isNotEmpty) {
-        msg.writeln('By State:');
-        for (final entry in summary.byState.entries) {
-          msg.writeln(
-            '  ${entry.key.toUpperCase().padRight(14)} ${entry.value}',
-          );
-        }
-        msg.writeln();
-      }
-
-      if (summary.bySeverity.isNotEmpty) {
-        msg.writeln('By Severity:');
-        for (final entry in summary.bySeverity.entries) {
-          msg.writeln(
-            '  ${entry.key.toUpperCase().padRight(14)} ${entry.value}',
-          );
-        }
-        msg.writeln();
-      }
-
-      if (summary.byProject.isNotEmpty) {
-        msg.writeln('By Project:');
-        for (final entry in summary.byProject.entries) {
-          msg.writeln('  ${entry.key.padRight(14)} ${entry.value}');
-        }
-        msg.writeln();
-      }
-
-      if (summary.missingTests > 0 || summary.awaitingVerify > 0) {
-        msg.writeln('Attention:');
-        if (summary.missingTests > 0) {
-          msg.writeln('  Missing tests:       ${summary.missingTests}');
-        }
-        if (summary.awaitingVerify > 0) {
-          msg.writeln('  Awaiting verify:     ${summary.awaitingVerify}');
-        }
-      }
-
-      if (spec != null) {
-        return _emitOutput(
-          spec,
-          '$msg',
-          count: summary.totalCount,
-          what: 'issue(s)',
-          dryRun: args.dryRun,
-        );
-      }
-      return ToolResult(
-        success: true,
-        processedCount: summary.totalCount,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: 'summary',
-            message: msg.toString(),
-          ),
-        ],
-      );
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to get summary: $e');
-    }
-  }
-}
-
 // =============================================================================
 // Test Management Executors
 // =============================================================================
@@ -1687,12 +447,70 @@ class PromoteExecutor extends CommandExecutor {
 /// exists (e.g., removes D4-PAR-15 when D4-42-PAR-15 exists).
 class ValidateExecutor extends CommandExecutor {
   final TestScanner scanner;
-  final IssueService service;
 
-  ValidateExecutor(this.scanner, this.service);
+  /// The workspace's issues, checked once after the traversal.
+  final QuestIssuesFor issues;
+
+  /// The `project_id`s of the projects the traversal visited, for the check
+  /// that no quest key is a project id.
+  final _projectIds = <String>{};
+
+  ValidateExecutor(this.scanner, this.issues);
+
+  /// The `project_id` of the project in [folder] (its `buildkit.yaml`), or
+  /// null.
+  static String? _projectIdIn(String folder) {
+    final file = File(p.join(folder, 'buildkit.yaml'));
+    if (!file.existsSync()) return null;
+    try {
+      final doc = loadYaml(file.readAsStringSync());
+      return doc is Map ? doc['project_id']?.toString() : null;
+    } on YamlException {
+      return null;
+    }
+  }
+
+  /// The issue files, ids and keys of the workspace's quests (build_tom
+  /// `issues_in_quests.md` § 10): one result, failing on any finding.
+  @override
+  Future<ItemResult?> afterTraversal(
+    List<ItemResult> results,
+    CliArgs args,
+  ) async {
+    final List<IssueFinding> findings;
+    try {
+      findings = issues(args).validate(projectIds: _projectIds);
+    } on QuestIssueException catch (e) {
+      return ItemResult.failure(path: '_ai', name: 'issues', error: e.message);
+    } on FlowFacetException catch (e) {
+      return ItemResult.failure(
+        path: '_ai',
+        name: 'issues',
+        error: 'The issue flow facet: ${e.message}',
+      );
+    }
+    if (findings.isEmpty) {
+      return ItemResult.success(
+        path: '_ai',
+        name: 'issues',
+        message: 'Issues: the issue files, ids and quest keys are in order',
+      );
+    }
+    final text =
+        'Issues: ${findings.length} finding(s):\n${findings.join('\n')}';
+    return ItemResult(
+      path: '_ai',
+      name: 'issues',
+      success: false,
+      message: text,
+      error: text,
+    );
+  }
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
+    final projectId = _projectIdIn(context.path);
+    if (projectId != null) _projectIds.add(projectId);
     final allTests = scanner.scanProject(context.path);
     if (allTests.isEmpty) {
       return ItemResult.success(
@@ -1775,22 +593,6 @@ class ValidateExecutor extends CommandExecutor {
       }
     }
 
-    // Check 3: Invalid issue references
-    // Collect unique issue numbers and verify they exist
-    final issueNumbers = <int>{};
-    for (final test in allTests) {
-      if (test.issueNumber != null) {
-        issueNumbers.add(test.issueNumber!);
-      }
-    }
-    for (final num in issueNumbers) {
-      try {
-        await service.getIssue(num);
-      } on Exception {
-        warnings.add('Issue #$num not found in tom_issues');
-      }
-    }
-
     if (errors.isEmpty && warnings.isEmpty && fixed.isEmpty) {
       return ItemResult.success(
         path: context.path,
@@ -1847,80 +649,6 @@ class ValidateExecutor extends CommandExecutor {
       return newContent;
     } catch (_) {
       return null;
-    }
-  }
-}
-
-/// Executor for :link command.
-///
-/// Explicitly links a test to an issue via a comment.
-/// Issue number is the first positional arg. Options: --test-id (required),
-/// --test-file, --note.
-class LinkExecutor extends CommandExecutor {
-  final IssueService service;
-
-  LinkExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':link is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
-    if (issueNumber == null) {
-      return const ToolResult.failure(
-        'Missing required argument: issue number',
-      );
-    }
-    final opts = args.optionsFor('link');
-    final testId = opts['test-id'] as String?;
-    if (testId == null) {
-      return const ToolResult.failure('Missing required option: --test-id');
-    }
-
-    if (args.dryRun) {
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message:
-                '[DRY RUN] Would link test $testId '
-                'to issue #$issueNumber',
-          ),
-        ],
-      );
-    }
-
-    try {
-      await service.linkTest(
-        issueNumber: issueNumber,
-        testId: testId,
-        testFile: opts['test-file'] as String?,
-        note: opts['note'] as String?,
-      );
-
-      return ToolResult(
-        success: true,
-        processedCount: 1,
-        itemResults: [
-          ItemResult.success(
-            path: 'tom_issues',
-            name: '#$issueNumber',
-            message: 'Linked test $testId to issue #$issueNumber',
-          ),
-        ],
-      );
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to link test: $e');
     }
   }
 }
@@ -2901,6 +1629,7 @@ Map<String, CommandExecutor> createIssuekitExecutors({
   TestScanner? scanner,
   String? testsClone,
   ProjectIdResolver? projects,
+  QuestIssuesFor? issues,
 }) {
   final testScanner = scanner ?? TestScanner();
   return {
@@ -2909,6 +1638,7 @@ Map<String, CommandExecutor> createIssuekitExecutors({
       testScanner,
       testsClone,
       projects,
+      issues ?? workspaceQuestIssues,
     ).entries)
       key: ResultPrintingExecutor(
         value,
@@ -2995,28 +1725,36 @@ Map<String, CommandExecutor> _executors(
   TestScanner testScanner,
   String? testsClone,
   ProjectIdResolver? projects,
+  QuestIssuesFor issues,
 ) {
   return {
-    // Issue Management (wired to IssueService)
-    'new': NewIssueExecutor(service, projects: projects),
-    'edit': EditIssueExecutor(service, projects: projects),
-    'analyze': AnalyzeExecutor(service, projects: projects),
-    'assign': AssignExecutor(service, projects: projects),
-    'testing': TestingExecutor(testScanner, service),
-    'verify': VerifyExecutor(testScanner, service),
-    'resolve': ResolveExecutor(service),
-    'close': CloseExecutor(service),
-    'reopen': ReopenExecutor(service),
-    // Discovery and Querying (wired to IssueService)
-    'list': ListExecutor(service, projects: projects),
-    'show': ShowExecutor(service, testScanner),
-    'search': SearchExecutor(service),
+    // Issues kept in the quests (QuestIssueService)
+    'new': NewIssueExecutor(issues),
+    'edit': EditIssueExecutor(issues),
+    'analyze': AnalyzeExecutor(issues, projects: projects),
+    'assign': AssignExecutor(issues, projects: projects),
+    'testing': TransitionExecutor(issues, 'testing', 'testing'),
+    'verify': TransitionExecutor(issues, 'verify', 'verifying'),
+    'resolve': TransitionExecutor(issues, 'resolve', 'resolved'),
+    'close': TransitionExecutor(issues, 'close', 'closed'),
+    'reopen': TransitionExecutor(issues, 'reopen', 'new'),
+    'block': TransitionExecutor(issues, 'block', 'blocked'),
+    'duplicate': TransitionExecutor(issues, 'duplicate', 'duplicate'),
+    'wontfix': TransitionExecutor(issues, 'wontfix', 'wontfix'),
+    'status': StatusExecutor(issues),
+    'archive': ArchiveExecutor(issues),
+    'move-issue': MoveIssueExecutor(issues),
+    'rename-issue': RenameIssueExecutor(issues),
+    'link': LinkExecutor(issues),
+    // Discovery and Querying
+    'list': ListExecutor(issues),
+    'show': ShowExecutor(issues),
+    'search': SearchExecutor(issues),
     'scan': ScanExecutor(testScanner, service: service),
-    'summary': SummaryExecutor(service),
+    'summary': SummaryExecutor(issues),
     // Test Management
     'promote': PromoteExecutor(testScanner),
-    'validate': ValidateExecutor(testScanner, service),
-    'link': LinkExecutor(service),
+    'validate': ValidateExecutor(testScanner, issues),
     // Workflow Integration
     'sync': SyncExecutor(testScanner, service),
     'aggregate': AggregateExecutor(testScanner, testsClone: testsClone),

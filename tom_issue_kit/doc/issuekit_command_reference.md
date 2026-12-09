@@ -4,7 +4,7 @@ Complete command reference for the `issuekit` CLI. Each command includes options
 
 For the underlying concepts, architecture, and design principles, see [Issue Tracking — Concept and Workflow](issue_tracking.md).
 
-**Terminology:** This document uses `@issues` for entries in `tom_issues`, `@tests` for test entries in `tom_tests`, and `@code` for tests in project source code. See [Terminology](issue_tracking.md#terminology) for full definitions.
+**Terminology:** This document uses `@issues` for the issue items kept in the quests, `@tests` for their test entries (`issue.tests`), and `@code` for tests in project source code. See [Terminology](issue_tracking.md#terminology) for full definitions.
 
 ---
 
@@ -15,21 +15,27 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [ID Scheme](#id-scheme)
    - [Issue Lifecycle](#issue-lifecycle)
    - [The Pipeline](#the-pipeline)
+   - [Agent Cross-Project Issue Reporting](#agent-cross-project-issue-reporting)
    - [Convention-Based Test Linking](#convention-based-test-linking)
    - [Project Traversal Options](#project-traversal-options)
 2. [Commands](#commands)
    - [`:aggregate`](#aggregate)
    - [`:analyze`](#analyze)
+   - [`:archive`](#archive)
    - [`:assign`](#assign)
+   - [`:block`](#block)
    - [`:close`](#close)
+   - [`:duplicate`](#duplicate)
    - [`:edit`](#edit)
    - [`:export`](#export)
    - [`:import`](#import)
    - [`:init`](#init)
    - [`:link`](#link)
    - [`:list`](#list)
+   - [`:move-issue`](#move-issue)
    - [`:new`](#new)
    - [`:promote`](#promote)
+   - [`:rename-issue`](#rename-issue)
    - [`:reopen`](#reopen)
    - [`:resolve`](#resolve)
    - [`:run-tests`](#run-tests)
@@ -37,74 +43,65 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [`:search`](#search)
    - [`:show`](#show)
    - [`:snapshot`](#snapshot)
+   - [`:status`](#status)
    - [`:summary`](#summary)
    - [`:sync`](#sync)
    - [`:testing`](#testing)
    - [`:validate`](#validate)
    - [`:verify`](#verify)
-
+   - [`:wontfix`](#wontfix)
 ---
 
 ## Introduction
 
-`issuekit` is the issue tracking CLI for the Tom Framework. It bridges the gap between discovering a problem and confirming it is fixed — across a multi-repository workspace, using GitHub Issues as the database and convention-based test linking for traceability.
+`issuekit` is the issue tracking CLI for the Tom Framework. It bridges the gap between discovering a problem and confirming it is fixed: every accepted issue is an **issue item** in the quest that owns it, moved through the issue flow, and linked to tests by convention-based test ids.
 
-This reference documents every command in detail. The introduction recaps the essential architecture and conventions; for the full conceptual discussion see [Issue Tracking — Concept and Workflow](issue_tracking.md).
+This reference documents every command in detail. The introduction recaps the essential architecture and conventions; for the full conceptual discussion see [Issue Tracking — Concept and Workflow](issue_tracking.md), and for the issue items themselves [Issues Kept in the Quests](issue_tracking.md#issues-kept-in-the-quests).
 
 ### Architecture Overview
 
-issuekit operates across three GitHub repositories and any number of project repositories. It uses **two GitHub Issue trackers** — `tom_issues` for problem reports (@issues) and `tom_tests` for test entries (@tests).
-
 ```mermaid
 graph TB
-    subgraph "Public"
-        TI["tom_issues<br/>GitHub Issues tab<br/>Problem reports (@issues)"]
+    subgraph "The workspace's _ai"
+        Q["_ai/quests/&lt;quest&gt;/issues[.&lt;product&gt;].&lt;quest&gt;.todo.yaml<br/>Issue items (@issues) + test entries (@tests)"]
+        F["_ai/processes/issue/issue.flow.yaml<br/>The issue flow"]
     end
 
-    subgraph "Private"
-        TT["tom_tests<br/>GitHub Issues tab<br/>Test entries (@tests)<br/>+ Baselines + Snapshots"]
+    subgraph "GitHub"
+        TI["tom_issues<br/>Reports from outside"]
+        TT["tom_tests<br/>Baselines, reports, snapshots"]
     end
 
-    subgraph "Project Repositories (public or private)"
+    subgraph "Project Repositories"
         P1["tom_module_d4rt<br/>Code + tests (@code)"]
         P2["tom_module_basics<br/>Code + tests (@code)"]
-        P3["tom_module_crypto<br/>Code + tests (@code)"]
-        PN["... other repos"]
     end
 
-    Reporter -->|files issue @issues| TI
-    Copilot -->|"files issue @issues via issuekit"| TI
-
     IK["issuekit CLI"]
-
-    TI <-->|"GitHub API<br/>read/update @issues"| IK
-    TT <-->|"GitHub API<br/>read/update @tests"| IK
+    IK <-->|"issue items"| Q
+    IK -->|"checks moves against"| F
     IK -->|"scan for tests @code"| P1
     IK -->|"scan for tests @code"| P2
-    IK -->|"scan for tests @code"| P3
-    IK -->|aggregate results + snapshots| TT
-
-    GA["GitHub Action<br/>in tom_tests"] -->|"checkout all repos<br/>run testkit"| P1
-    GA -->|"checkout all repos<br/>run testkit"| P2
-    GA -->|"checkout all repos<br/>run testkit"| P3
-    GA -->|commit baselines + snapshots| TT
-    GA -->|"update @issues via API"| TI
+    IK -->|"aggregate results + snapshots"| TT
+    Reporter -->|"files a report"| TI
 ```
 
-| Repository | Visibility | Purpose |
-| --- | --- | --- |
-| **`tom_issues`** | Public | External issue intake (@issues) — reporters file issues here |
-| **`tom_tests`** | Private | Test entries (@tests) as GitHub Issues — project/module metadata, consolidated baselines, snapshots |
-| **Project repos** | Public or private | Contain the actual code and tests (@code) |
+| Place | Purpose |
+| --- | --- |
+| **The quests' issue files** | Every accepted issue (@issues) with its test entries (@tests) |
+| **`tom_issues`** (public) | Reports from outside |
+| **`tom_tests`** (private) | Consolidated baselines, regression reports, snapshots |
+| **Project repos** (public or private) | The actual code and tests (@code) |
 
 ### Key Actors
 
 | Actor | Role |
 | --- | --- |
-| **Reporter** | Files an issue (@issues) in `tom_issues` (human or Copilot) |
-| **Triage** | Analyzes root cause, assigns to project, creates test entry @tests (`:analyze`, `:assign`) |
-| **Developer / Copilot** | Creates test (@code), fixes bug, verifies |
-| **issuekit** | Orchestrates lifecycle, scans tests, syncs state |
+| **Reporter** | Files a report in `tom_issues`, or an issue in the quest directly (`:new`) |
+| **Triage** | Analyzes the root cause and names the projects (`:analyze`, `:assign`) |
+| **Developer / agent** | Creates the test (@code), fixes the bug, moves the issue on (`--by agent` for an agent) |
+| **The user** | Confirms the fix (`:resolve`: the flow lets only the user resolve) |
+| **issuekit** | Keeps the issue items, checks every move against the issue flow, scans tests, syncs state |
 | **testkit** | Runs tests (@code), tracks baselines, detects pass/fail changes |
 | **GitHub Actions** | Off on the fleet's repositories apart from a few exceptions; a test workflow on a repository that enables it is dispatched by `:run-tests --github` |
 
@@ -127,9 +124,9 @@ Every entity in the system is identified by a short, scannable ID:
 
 The examples in this document use short, made-up IDs for readability: `D4` for a parser project named `tom_d4rt`, `BK` for `tom_build_kit`, `CR` for a crypto project. The real ID of every project is the `project_id` of its `buildkit.yaml` (`buildkit :projects --all` lists them).
 
-Wherever a command takes `--project` (`:new`, `:analyze`, `:assign`, `:edit`, `:list`, `:export`), the value may be the project's `project_id`, its name or its folder name: `--project tom_d4rt` and `--project D4` name the same project, and the command stores its `project_id` (labels `project:D4`, test entries `[D4-42]`). A value that names no project of the workspace, several, or one without a `project_id` in its `buildkit.yaml` is refused.
+Wherever a command takes `--project` (`:analyze`, `:assign`, `:export`), the value may be the project's `project_id`, its name or its folder name: `--project tom_d4rt` and `--project D4` name the same project, and the command stores its `project_id` (the test entry `{project: D4}`). A value that names no project of the workspace, several, or one without a `project_id` in its `buildkit.yaml` is refused.
 
-**Issue IDs** (@issues) — just the GitHub Issue number in `tom_issues`: `#42`, `#103`.
+**Issue IDs** (@issues) — the quest's key and a six-character date code of the creation time in UTC, with a clash letter when needed: `TC-alfkqd`, `TC-alfkqda` ([The issue id](issue_tracking.md#the-issue-id)). Every command on an issue takes its id.
 
 **Test IDs** (@tests and @code) — two forms:
 
@@ -167,97 +164,87 @@ graph LR
 
 ### Issue Lifecycle
 
-Issues (@issues) move through a defined state machine, with each transition driven by an issuekit command:
+Issues (@issues) move through the issue flow `_ai/processes/issue/issue.flow.yaml`. Each command checks its move and the actor (`--by user|agent|tool`, default `user`) against the flow and refuses anything else with the reason:
 
 ```mermaid
 stateDiagram-v2
     [*] --> NEW : new
     NEW --> ANALYZED : analyze
-    NEW --> ASSIGNED : assign (project known)
-    NEW --> DUPLICATE : duplicate detected
-    NEW --> WONTFIX : out of scope
-
+    NEW --> ASSIGNED : assign
+    NEW --> DUPLICATE : duplicate
+    NEW --> WONTFIX : wontfix
     ANALYZED --> ASSIGNED : assign
-
-    ASSIGNED --> TESTING : testing (test created)
-    ASSIGNED --> BLOCKED : external blocker
-
-    TESTING --> VERIFYING : verify (all pass)
-    TESTING --> BLOCKED : external blocker
-
-    VERIFYING --> RESOLVED : resolve (confirmed)
-    VERIFYING --> TESTING : verification fails
-
+    ANALYZED --> DUPLICATE : duplicate
+    ANALYZED --> WONTFIX : wontfix
+    ASSIGNED --> TESTING : testing
+    ASSIGNED --> BLOCKED : block
+    TESTING --> BLOCKED : block
+    BLOCKED --> ASSIGNED : status
+    BLOCKED --> TESTING : testing
+    TESTING --> VERIFYING : verify
+    VERIFYING --> TESTING : testing
+    VERIFYING --> RESOLVED : resolve (user)
     RESOLVED --> CLOSED : close
-    RESOLVED --> NEW : sync (regression)
-
-    CLOSED --> NEW : sync (regression)
-
-    BLOCKED --> ASSIGNED : blocker removed
-    BLOCKED --> TESTING : blocker removed
+    RESOLVED --> NEW : reopen (tool)
+    CLOSED --> NEW : reopen
+    DUPLICATE --> NEW : reopen
+    WONTFIX --> NEW : reopen
 ```
 
-| State | issuekit command | What happens |
+| Status | Command | What happens |
 | --- | --- | --- |
-| → NEW | `:new` | Issue @issues created in `tom_issues` via API |
-| → ANALYZED | `:analyze` | Root cause recorded, comment added |
-| → ASSIGNED | `:assign` | Project identified, test entry @tests created in `tom_tests` with stub ID, labels updated |
-| → TESTING | `:testing` | Full test @code verified (not just stub), label updated |
-| → VERIFYING | `:verify` | All linked tests @code pass, label updated |
-| → RESOLVED | `:resolve` | Fix confirmed by reporter, label updated |
-| → CLOSED | `:close` | Issue @issues closed via API |
-| → NEW (reopen) | `:sync` / `:reopen` | Regression detected or manual reopen |
+| → NEW | `:new` | Issue item created in the quest (`--quest`, `--product`) |
+| → ANALYZED | `:analyze` | Root cause recorded |
+| → ASSIGNED | `:assign` (or `:analyze --project`) | Test entry @tests added for the project |
+| → TESTING | `:testing` | A reproduction test exists |
+| → VERIFYING | `:verify` | The linked tests pass |
+| → RESOLVED | `:resolve` | Fix confirmed (the user only) |
+| → CLOSED | `:close` | Done; the item's core status is `completed` |
+| → BLOCKED, DUPLICATE, WONTFIX | `:block`, `:duplicate --of`, `:wontfix` | Waiting; ended as a duplicate or as not to be fixed (`cancelled`) |
+| → NEW (reopen) | `:reopen` | From CLOSED, DUPLICATE or WONTFIX; an archived issue moves back to its live file |
+
+Any move the flow allows can also be made by name: `:status <id> <status>`. `:archive` moves ended issues to the `-archived` file, where their ids still resolve.
 
 ### The Pipeline
 
-The complete issue-to-resolution flow, showing which commands drive each step:
+The issue-to-resolution flow, showing which commands drive each step:
 
 ```mermaid
 graph TB
-    A["1. :new<br/>Issue @issues reported in tom_issues (#42)"] --> B["2. :analyze<br/>Root cause identified"]
-    B --> B2["3. :assign --project tom_d4rt<br/>Test entry @tests created in tom_tests<br/>Stub D4-42, labels: project:D4"]
-    B2 --> C["4. :scan --missing-tests<br/>Detects stub without test"]
-    C --> C2["5. Developer creates test @code<br/>D4-42-PAR-7 (FAIL)"]
-    C2 --> C3["6. :testing 42<br/>Confirms test exists"]
-    C3 --> D["7. Developer fixes bug"]
-    D --> E["8. testkit :test<br/>D4-42-PAR-7: OK/X"]
-    E --> F["9. :verify 42<br/>All tests pass → VERIFYING"]
-    F --> G["10. Reporter confirms<br/>(human verification)"]
-    G --> H["11. :resolve 42 + :close 42<br/>Updates @issues via API"]
-    H --> I["12. Test D4-42-PAR-7<br/>permanent regression guard"]
-    I --> J{"Regression?"}
-    J -->|"test fails later"| K[":sync detects<br/>reopens #42"]
-    K --> C2
+    A["1. :new --quest tom_d4rt<br/>Issue item D4R-alixqd (@issues)"] --> B["2. :analyze D4R-alixqd<br/>Root cause identified"]
+    B --> B2["3. :assign D4R-alixqd --project tom_d4rt<br/>Test entry @tests: project D4"]
+    B2 --> C["4. Developer creates the reproduction test @code (FAIL)"]
+    C --> C3["5. :testing D4R-alixqd"]
+    C3 --> D["6. Developer fixes bug"]
+    D --> E["7. testkit :test<br/>the test: OK/X"]
+    E --> F["8. :verify D4R-alixqd → verifying"]
+    F --> G["9. Reporter confirms (human verification)"]
+    G --> H["10. :resolve D4R-alixqd + :close D4R-alixqd"]
+    H --> H2["11. :archive --quest tom_d4rt"]
+    H2 --> J{"Regression?"}
+    J -->|"test fails later"| K[":sync reports it<br/>:reopen D4R-alixqd"]
     J -->|"test keeps passing"| L["Issue @issues stays closed"]
 ```
 
-### Copilot Cross-Project Issue Reporting
+### Agent Cross-Project Issue Reporting
 
-Copilot sessions can file issues (@issues) against other projects and pick them up later:
+Agent sessions can file issues (@issues) in the quest that owns the project and pick them up later:
 
 ```mermaid
 sequenceDiagram
-    participant C1 as Copilot Session 1<br/>(working on tom_d4rt)
-    participant GH1 as tom_issues<br/>(@issues)
-    participant GH2 as tom_tests<br/>(@tests)
-    participant C2 as Copilot Session 2<br/>(triage session)
-    participant C3 as Copilot Session 3<br/>(working on tom_crypto)
+    participant C1 as Agent Session 1<br/>(working on tom_d4rt)
+    participant Q as Quest tom_crypto<br/>(issue items)
+    participant C2 as Agent Session 2<br/>(triage)
+    participant C3 as Agent Session 3<br/>(working on tom_crypto)
 
-    Note over C1: Discovers bug in tom_crypto<br/>while working on tom_d4rt
-    C1->>GH1: :new "Cipher fails on empty input"<br/>--reporter copilot
-
-    Note over C2: Triage session reviews new issues
-    C2->>GH1: :list --state new
-    C2->>GH1: :analyze 103 --project tom_crypto
-    Note over GH2: Test entry @tests CR-103 created<br/>labels: project:CR, module:cipher
-
-    Note over C3: Working on tom_crypto,<br/>checks for assigned issues @issues
-    C3->>GH2: :scan --missing-tests
-    Note over C3: Sees CR-103 stub (no test yet)
-    C3->>C3: Creates test @code CR-103-ENC-4
-    C3->>GH1: :testing 103
-    Note over C3: Fixes bug, test passes
-    C3->>GH1: :verify 103
+    Note over C1: Discovers bug in tom_crypto
+    C1->>Q: :new "Cipher fails on empty input"<br/>--quest tom_crypto --by agent
+    C2->>Q: :list --quest tom_crypto --state new
+    C2->>Q: :analyze TCR-alixqd --project tom_crypto --by agent
+    C3->>Q: :list --quest tom_crypto --state assigned
+    C3->>C3: Creates the reproduction test @code
+    C3->>Q: :testing TCR-alixqd --by agent
+    C3->>Q: :verify TCR-alixqd --by agent
 ```
 
 ### Convention-Based Test Linking
@@ -267,12 +254,12 @@ The mechanism that connects issues (@issues) to tests (@code) without a database
 ```mermaid
 graph TB
     subgraph "Linking Mechanism"
-        A["1. :assign 42 --project tom_d4rt<br/>Creates test entry @tests D4-42 in tom_tests"]
+        A["1. :assign D4R-alixqd --project tom_d4rt<br/>Adds the test entry @tests: project D4"]
         B["2. Developer writes test @code<br/>D4-42-PAR-7 in source"]
         C["3. :scan 42<br/>Scans test sources for 'D4-42-'"]
         D["4. testkit tracks it<br/>as normal test"]
-        E["5. :verify reads baselines<br/>checks pass/fail"]
-        F["6. :sync updates @issues<br/>based on test results"]
+        E["5. :sync reads baselines<br/>checks pass/fail"]
+        F["6. :sync reports fixes<br/>and regressions"]
     end
 
     A --> B --> C --> D --> E --> F
@@ -281,7 +268,7 @@ graph TB
 | What | How |
 | --- | --- |
 | Find all tests for issue #42 | Scan the projects' test sources for `<PROJECT_ID>-42-` in test names and `test-id:` marker comments |
-| Find which project owns issue #42 | Query `tom_tests` for test entries with `42` in ID, read `project:` label |
+| Find which projects an issue concerns | Its test entries: `issuekit :show <id>` |
 | Check test status | Read the latest testkit baseline, `testlog/baseline_*.csv` (else `doc/`), by ID or by the name the runner reports |
 | Detect missing tests | Look for stubs (`D4-42`) without project-specific parts |
 | Detect regressions | Compare baselines: `OK → X` = regression |
@@ -421,7 +408,7 @@ issuekit :aggregate -n
 issuekit :aggregate -l
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#aggregate-summary) | [Use Case](#aggregate-use-case) | [Examples](#aggregate-examples) — [`:analyze`](#analyze) | [`:verify`](#verify)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#aggregate-summary) | [Use Case](#aggregate-use-case) | [Examples](#aggregate-examples) — [`:analyze`](#analyze)
 
 ---
 
@@ -430,81 +417,56 @@ issuekit :aggregate -l
 #### :analyze options
 
 ```text
-issuekit :analyze <issue-number> [options]
+issuekit :analyze <issue-id> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--root-cause=<text>` | Explanation of the root cause |
-| `--project=<name>` | Identified target project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` (also triggers assignment + test entry creation @tests) |
-| `--module=<name>` | Identified target module within the project (a `module:` label on the test entry @tests) |
-| `--note=<text>` | Additional analysis notes |
+| `--root-cause <text>` | The root cause (`issue.root_cause`) |
+| `--project <name>` | The target project (its `project_id`, name or folder name): adds its test entry and moves on to `assigned` |
+| `--module <name>` | The module within the project |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :analyze summary
 
-Records analysis findings for an issue @issues — root cause, affected project, and module. Adds a structured comment to the GitHub Issue in tom_issues. If `--project` is provided, also assigns the issue and creates a test entry @tests (stub) in tom_tests, combining the `:analyze` and `:assign` steps.
-
-#### :analyze use case
-
-After an issue @issues is filed (`:new`), someone must investigate it: what's the root cause, and which project owns the fix? This is the triage step.
-
-`:analyze` records the findings directly on the issue @issues as a structured comment. This creates an audit trail — future readers can see the reasoning behind the project assignment.
-
-```mermaid
-graph TB
-    subgraph "Before :analyze"
-        I1["Issue @issues #42<br/>State: NEW<br/>Title: Array parser crashes<br/>No analysis yet"]
-    end
-
-    A[":analyze 42<br/>--root-cause '...'<br/>--project tom_d4rt"]
-
-    subgraph "After :analyze"
-        I2["Issue @issues #42<br/>State: ASSIGNED<br/>Labels: assigned"]
-        T2["Test entry @tests D4-42<br/>in tom_tests<br/>Labels: project:D4, stub"]
-    end
-
-    I1 --> A --> I2
-    A --> T2
-```
-
-When `--project` is provided, `:analyze` is a two-in-one command: it records the analysis AND assigns the issue. Without `--project`, it only records the analysis and moves the issue to `ANALYZED`.
-
-```mermaid
-graph LR
-    NEW -->|":analyze (no project)"| ANALYZED
-    NEW -->|":analyze --project X"| ASSIGNED
-    ANALYZED -->|":assign"| ASSIGNED
-```
-
-The analysis comment on the issue @issues includes:
-
-- Root cause explanation
-- Target project and module (if identified)
-- Additional notes
-- Timestamp and analyst identity
-
-This information helps the developer who later creates the test @code understand what to test and where to look.
+Moves the issue to `analyzed` and records the root cause; with `--project` it then adds the project's test entry and moves the issue to `assigned`.
 
 #### :analyze examples
 
 ```bash
-# Analyze with root cause and project (combines analyze + assign)
-issuekit :analyze 42 \
-  --root-cause "Array parser does not handle length-0 case in _parseArrayElements()" \
-  --project tom_d4rt \
-  --module parser
-
-# Analyze without assigning (root cause unclear, needs more investigation)
-issuekit :analyze 42 \
-  --note "Likely a parser issue, but could also be in the tokenizer. Need to check both."
-
-# Analyze with project but no module
-issuekit :analyze 103 \
-  --root-cause "CipherEngine.encrypt does not guard against empty input" \
-  --project tom_crypto
+issuekit :analyze TC-alfkqd --root-cause "Missing null check"
+issuekit :analyze TC-alfkqd --project tom_d4rt --module parser --by agent
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :analyze: [Summary](#analyze-summary) | [Use Case](#analyze-use-case) | [Examples](#analyze-examples) — [`:aggregate`](#aggregate) | [`:assign`](#assign)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :analyze: [Summary](#analyze-summary) | [Examples](#analyze-examples) — [`:aggregate`](#aggregate) | [`:archive`](#archive)
+
+---
+
+### :archive
+
+#### :archive options
+
+```text
+issuekit :archive [<issue-id>...] [--quest <quest>]
+```
+
+| Option | Description |
+| --- | --- |
+| `--quest <quest>` | Only this quest's issues (default: every quest) |
+
+#### :archive summary
+
+Moves the ended issues (`closed`, `duplicate`, `wontfix`) to the `-archived` sibling of their file, stamped `archived: <date>`; with ids, exactly those (an open one is refused). An archived id still resolves; `:reopen` brings an issue back. `-n` lists what would move.
+
+#### :archive examples
+
+```bash
+issuekit :archive --quest tom_core
+issuekit :archive TC-alfkqd -n
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :archive: [Summary](#archive-summary) | [Examples](#archive-examples) — [`:analyze`](#analyze) | [`:assign`](#assign)
 
 ---
 
@@ -513,70 +475,56 @@ issuekit :analyze 103 \
 #### :assign options
 
 ```text
-issuekit :assign <issue-number> --project=<name> [options]
+issuekit :assign <issue-id> --project <name> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--project=<name>` | Target project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` (required) |
-| `--module=<name>` | Target module within the project (a `module:` label on the test entry @tests) |
-| `--assignee=<name>` | Person or entity responsible for the fix |
+| `--project <name>` | The project (its `project_id`, name or folder name; required) |
+| `--module <name>` | The module |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :assign summary
 
-Assigns an issue @issues to a specific project by creating a test entry @tests (stub) in tom_tests with the appropriate project label. Updates the issue @issues labels to `assigned`. This is the step that establishes ownership — after assignment, the issue belongs to a project and appears in that project's scan results.
-
-#### :assign use case
-
-Once the root cause is identified (via `:analyze` or direct knowledge), the issue @issues must be assigned to the project that owns the fix. `:assign` does three things:
-
-1. Creates a **test entry @tests** (stub `D4-42`) in tom_tests — this is the initial link between the issue and the project
-2. Updates the test entry **labels** in tom_tests to `project:<PROJECT_ID>`, `stub`, and optionally `module:<MODULE_ID>`
-3. Updates the issue @issues **labels** in tom_issues to `assigned`
-4. Adds a **comment** to the issue @issues noting the assignment
-
-```mermaid
-graph TB
-    subgraph "Before :assign"
-        I1["Issue @issues #42<br/>State: ANALYZED<br/>No project assignment"]
-    end
-
-    A[":assign 42 --project tom_d4rt"]
-
-    subgraph "After :assign"
-        I2["Issue @issues #42<br/>State: ASSIGNED<br/>Labels: assigned"]
-        T2["Test entry @tests D4-42<br/>in tom_tests<br/>Labels: project:D4, stub"]
-    end
-
-    subgraph "Detectable by"
-        S1[":scan --missing-tests<br/>Shows D4-42 as 'needs test @code'"]
-        S2[":list --project tom_d4rt<br/>Issue appears in project list"]
-    end
-
-    I1 --> A --> I2
-    A --> T2
-    T2 --> S1
-    I2 --> S2
-```
-
-The stub test entry `D4-42` is critical: it signals to `:scan --missing-tests` that this issue is assigned but has no test @code yet. This drives the next step — test creation.
-
-If the target project is already known at filing time, `:new --project tom_d4rt` can skip the `:analyze` / `:assign` steps entirely.
+Adds the project's test entry to the issue item (`issue.tests`), or sets its module when it is there; a `new` or `analyzed` issue moves to `assigned`. An issue may concern several projects: one entry each.
 
 #### :assign examples
 
 ```bash
-# Assign to a project
-issuekit :assign 42 --project tom_d4rt
-
-# Assign with module and person
-issuekit :assign 42 --project tom_d4rt --module parser --assignee alexis
-
-# Assign a cross-project issue to tom_crypto
-issuekit :assign 103 --project tom_crypto --module cipher
+issuekit :assign TC-alfkqd --project tom_d4rt --module parser
+issuekit :assign TC-alfkqd --project BK
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :assign: [Summary](#assign-summary) | [Use Case](#assign-use-case) | [Examples](#assign-examples) — [`:analyze`](#analyze) | [`:close`](#close)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :assign: [Summary](#assign-summary) | [Examples](#assign-examples) — [`:archive`](#archive) | [`:block`](#block)
+
+---
+
+### :block
+
+#### :block options
+
+```text
+issuekit :block <issue-id> [options]
+```
+
+| Option | Description |
+| --- | --- |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
+
+#### :block summary
+
+Moves the issue's flow to `blocked` (from `assigned` or `testing`). Waiting on something outside; `:testing` or `:status <id> assigned` continues. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
+
+#### :block examples
+
+```bash
+issuekit :block TC-alfkqd
+issuekit :block TC-alfkqd --by agent --note "seen in CI"
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :block: [Summary](#block-summary) | [Examples](#block-examples) — [`:assign`](#assign) | [`:close`](#close)
 
 ---
 
@@ -585,50 +533,54 @@ issuekit :assign 103 --project tom_crypto --module cipher
 #### :close options
 
 ```text
-issuekit :close <issue-number>
+issuekit :close <issue-id> [options]
 ```
 
-No additional options. The issue @issues must be in `RESOLVED` state.
+| Option | Description |
+| --- | --- |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :close summary
 
-Closes a resolved issue @issues via the GitHub API. Adds a resolution summary comment and closes the issue. The linked tests @code remain in the codebase permanently as regression guards.
-
-#### :close use case
-
-`:close` is the final step in the issue lifecycle. After the fix has been verified (`:verify`) and the resolution confirmed (`:resolve`), `:close` archives the issue @issues.
-
-```mermaid
-graph LR
-    V[":verify 42<br/>All tests @code pass"] --> R[":resolve 42<br/>Reporter confirms"]
-    R --> C[":close 42<br/>Archive issue @issues"]
-    C --> G["Test @code D4-42-PAR-7<br/>stays as regression guard"]
-    G --> SY{":sync"}
-    SY -->|"test still passes"| OK["Issue @issues stays closed"]
-    SY -->|"test fails"| RE["Issue @issues reopened automatically"]
-```
-
-The issue @issues is closed via the GitHub API. A summary comment is added listing:
-
-- All linked test @code IDs and their final status
-- The fix description (from `:resolve`)
-- Closure timestamp
-
-Closing an issue does NOT delete anything — the test @code remains, the issue @issues remains accessible in GitHub, and `:sync` continues to monitor it for regressions. If a linked test ever fails again, `:sync` will automatically reopen the issue @issues.
+Moves the issue's flow to `closed` (from `resolved`). The issue item's core status becomes `completed`; `:archive` then moves it to the archive file. The tests stay in the code as regression guards. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
 
 #### :close examples
 
 ```bash
-# Close a resolved issue
-issuekit :close 42
-
-# Close after verifying and resolving
-issuekit :verify 42    # → VERIFYING
-issuekit :resolve 42 --fix "Added empty check"  # → RESOLVED
-issuekit :close 42     # → CLOSED
+issuekit :close TC-alfkqd
+issuekit :archive TC-alfkqd
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :close: [Summary](#close-summary) | [Use Case](#close-use-case) | [Examples](#close-examples) — [`:assign`](#assign) | [`:edit`](#edit)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :close: [Summary](#close-summary) | [Examples](#close-examples) — [`:block`](#block) | [`:duplicate`](#duplicate)
+
+---
+
+### :duplicate
+
+#### :duplicate options
+
+```text
+issuekit :duplicate <issue-id> [options]
+```
+
+| Option | Description |
+| --- | --- |
+| `--of <issue-id>` | The original issue (required) |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
+
+#### :duplicate summary
+
+Moves the issue's flow to `duplicate` (from `new` or `analyzed`). `--of` names the issue it duplicates (required, recorded as `duplicate_of`); the core status becomes `cancelled`. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
+
+#### :duplicate examples
+
+```bash
+issuekit :duplicate TC-alfkqd --of TC-alfkqa
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :duplicate: [Summary](#duplicate-summary) | [Examples](#duplicate-examples) — [`:close`](#close) | [`:edit`](#edit)
 
 ---
 
@@ -637,73 +589,31 @@ issuekit :close 42     # → CLOSED
 #### :edit options
 
 ```text
-issuekit :edit <issue-number> [field options]
+issuekit :edit <issue-id> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--title=<text>` | Update issue title |
-| `--severity=<level>` | Update severity: `critical`, `high`, `normal`, `low` |
-| `--context=<text>` | Update discovery context |
-| `--expected=<text>` | Update expected behavior |
-| `--symptom=<text>` | Update observable symptoms |
-| `--tags=<t1,t2,...>` | Replace tags (comma-separated) |
-| `--project=<name>` | Reassign to a different project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id`; moves the test entry @tests (label, title prefix, body) |
-| `--module=<name>` | Set the module: the test entry's @tests `module:` label and body line |
-| `--assignee=<name>` | Update assignee |
+| `--title <text>` | The title |
+| `--severity <level>` | The severity |
+| `--context <text>` | The context |
+| `--expected <text>` | The expected behaviour |
+| `--symptom <text>` | The issue's text |
+| `--tags <t1,t2>` | Replace the tags |
+| `--labels <l1,l2>` | Replace the labels |
 
 #### :edit summary
 
-Modifies fields on an existing issue @issues via the GitHub API. Any field can be updated independently. Project and module also live on the issue's test entry @tests in tom_tests (where `:analyze` and `:assign` put them), found as the entry whose title starts `[<project id>-<issue>]`: `--project` moves it (its `project:` label, its title prefix `[D4-42]` → `[BA-42]`, its body lines) and changes the issue's `project:` label; `--module` sets the entry's `module:` label and its `- **Module**:` body line. An issue without a test entry (never assigned) is refused with `issue #42 has no test entry in tom_tests (assign it first)` before anything changes.
-
-#### :edit use case
-
-Issues @issues evolve as understanding improves. Initial reports may have the wrong severity, unclear descriptions, or need reassignment to a different project after deeper analysis.
-
-```mermaid
-graph TB
-    subgraph "Before :edit"
-        I1["Issue @issues #42<br/>severity: normal"]
-        T1["Test entry @tests D4-42<br/>project: D4"]
-    end
-
-    E[":edit 42 --severity high<br/>--module tokenizer"]
-
-    subgraph "After :edit"
-        I2["Issue @issues #42<br/>severity: high"]
-        T2["Test entry @tests D4-42<br/>project: D4, module: tokenizer"]
-    end
-
-    I1 --> E --> I2
-    T1 --> E --> T2
-```
-
-When reassigning to a different project (`--project`), the test entry @tests is updated with new labels:
-
-```mermaid
-graph LR
-    A["Test @tests D4-42<br/>Labels: project:D4"] -->|":edit 42 --project tom_basics"| B["Test @tests BA-42<br/>Labels: project:BA"]
-```
-
-Note: if tests @code already exist with the old project ID (`D4-42-PAR-7`), they must be manually renamed — `:edit` does not rewrite test source files. It only updates the test entry @tests in tom_tests.
+Sets the fields given; an edit naming none is refused. The flow is not touched.
 
 #### :edit examples
 
 ```bash
-# Update severity
-issuekit :edit 42 --severity critical
-
-# Update title after better understanding
-issuekit :edit 42 --title "Array parser crashes on empty AND null arrays"
-
-# Reassign to different project
-issuekit :edit 42 --project tom_basics --module collections
-
-# Add tags
-issuekit :edit 42 --tags "parser,regression,critical"
+issuekit :edit TC-alfkqd --severity critical
+issuekit :edit TC-alfkqd --labels regression
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :edit: [Summary](#edit-summary) | [Use Case](#edit-use-case) | [Examples](#edit-examples) — [`:close`](#close) | [`:export`](#export)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :edit: [Summary](#edit-summary) | [Examples](#edit-examples) — [`:duplicate`](#duplicate) | [`:export`](#export)
 
 ---
 
@@ -936,56 +846,26 @@ issuekit :init --force
 #### :link options
 
 ```text
-issuekit :link <issue-number> --test-id=<id> [options]
+issuekit :link <issue-id> (--candidate <quest>/<todo> | --change-item <ref>)
 ```
 
 | Option | Description |
 | --- | --- |
-| `--test-id=<id>` | The test @code ID to link (required) |
-| `--test-file=<path>` | Path to the test file (optional, for non-standard locations) |
-| `--note=<text>` | Reason for the explicit link |
+| `--candidate <ref>` | The candidate todo filed for the issue, `<quest>/<todo id>` |
+| `--change-item <ref>` | A change item that takes it, `<product>@<version>#<item id>` (added once) |
 
 #### :link summary
 
-Explicitly links a test @code to an issue @issues as an override for non-standard IDs. Normally, issuekit discovers issue-test links by scanning for the `<PROJECT_ID>-<issue>-` pattern. `:link` handles cases where a test doesn't follow the convention but is still relevant.
-
-#### :link use case
-
-Most test linking happens automatically via the ID convention. But there are edge cases:
-
-- A test was written before the convention was established
-- A test covers multiple issues and the ID can only encode one
-- A third-party test or integration test doesn't follow the naming scheme
-
-```mermaid
-graph TB
-    subgraph "Normal (automatic)"
-        T1["Test @code D4-42-PAR-7<br/>(convention-based)"]
-        SC[":scan 42"] -->|"discovers"| T1
-    end
-
-    subgraph "Override (explicit)"
-        T2["Test @code legacy_parser_test<br/>(no convention ID)"]
-        LK[":link 42 --test-id legacy_parser_test"] -->|"registers"| T2
-    end
-```
-
-Explicit links are stored as comments on the issue @issues and are also checked by `:verify` and `:sync`.
+Records the issue's candidate todo and the change items that take it.
 
 #### :link examples
 
 ```bash
-# Link a legacy test
-issuekit :link 42 --test-id "legacy_parser_empty_array" \
-  --test-file "test/legacy/parser_test.dart" \
-  --note "Pre-convention test, still relevant"
-
-# Link a test that covers multiple issues
-issuekit :link 103 --test-id "D4-42-PAR-7" \
-  --note "This test also exercises the cipher bug path"
+issuekit :link TC-alfkqd --candidate tom_core/04_cand_alix-empty-arrays
+issuekit :link TC-alfkqd --change-item tom_uam@1.2.0#CHI-ITEM-4
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :link: [Summary](#link-summary) | [Use Case](#link-use-case) | [Examples](#link-examples) — [`:init`](#init) | [`:list`](#list)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :link: [Summary](#link-summary) | [Examples](#link-examples) — [`:init`](#init) | [`:list`](#list)
 
 ---
 
@@ -994,96 +874,61 @@ issuekit :link 103 --test-id "D4-42-PAR-7" \
 #### :list options
 
 ```text
-issuekit :list [filters]
+issuekit :list [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--state=<state>` | Filter by state label (`new`, `analyzed`, `assigned`, `testing`, `verifying`, `resolved`) |
-| `--severity=<level>` | Filter by severity (`critical`, `high`, `normal`, `low`) |
-| `--project=<name>` | Filter by assigned project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` |
-| `--tags=<t1,t2>` | Filter by tags/labels |
-| `--reporter=<name>` | Filter by reporter (e.g., `copilot`) |
-| `--all` | Include closed issues (default: only open) |
-| `--sort=<field>` | Sort by: `created`, `severity`, `state`, `project` |
-| `--output=<spec>` | Without it: one line per issue. With it: the issues as a table (number, severity, project, state, title, labels) in `plain`, `csv`, `json` or `md`, written to stdout, or with `<format>:<file>` to the file |
-| `--repo=<issues\|tests>` | Which tracker to list from (default: `issues`; `tests` lists the test entries @tests) |
+| `--quest <quest>` | Only this quest (default: every quest) |
+| `--product <product>` | Only this product's issues |
+| `--state <status>` | Only issues at this flow status |
+| `--severity <level>` | Only this severity |
+| `--tags <t1,t2>` | Only issues with all these tags |
+| `--all` | Include ended issues (`closed`, `duplicate`, `wontfix`) |
+| `--archived` | Include the archive |
+| `--sort <field>` | `id` (default), `severity`, `status`, `title` |
+| `--output <format>` | `plain`, `csv`, `json`, `md`, or `<format>:<file>` |
 
 #### :list summary
 
-Lists entries from `tom_issues` (@issues) or `tom_tests` (@tests) with filtering and sorting. The primary discovery command for finding issues by state, severity, project, or tags. Used during triage sessions to review new issues and by developers to check their project's workload.
-
-#### :list use case
-
-`:list` is the workhorse for issue discovery. Different stakeholders use it differently:
-
-```mermaid
-graph TB
-    subgraph "Triage Session"
-        T1[":list --state new"]
-        T2["Review each new issue @issues"]
-        T3[":analyze / :assign"]
-        T1 --> T2 --> T3
-    end
-
-    subgraph "Developer Starting Work"
-        D1[":list --project tom_d4rt --state assigned"]
-        D2["Pick issue @issues to work on"]
-        D3[":scan --missing-tests"]
-        D1 --> D2 --> D3
-    end
-
-    subgraph "Test Entry Review"
-        E1[":list --repo tests --project tom_d4rt"]
-        E2["See all test entries @tests for D4"]
-        E1 --> E2
-    end
-```
-
-Output (plain format): one line per issue with its number, severity, project, state and title:
-
-```text
-#42  [HIGH]  D4  TESTING  Array parser crashes on empty arrays
-#56  [NORMAL]  BK  RESOLVED  Build fails on Windows with spaces in path
-#78  [LOW]  CR  NEW  Cipher documentation typo in example
-#103  [HIGH]  CR  ASSIGNED  Cipher fails on empty input
-#120  [NORMAL]  D4  ASSIGNED  Timeout in long-running scripts
-
-Done. No errors.
-```
+Lists the quests' issue items, one row each: id, status, severity, quest, product, title (with `--output`, also `archived`). Without `--state` or `--all` the ended issues are left out.
 
 #### :list examples
 
 ```bash
-# All new issues @issues (triage queue)
-issuekit :list --state new
-
-# All issues @issues assigned to tom_d4rt
-issuekit :list --project tom_d4rt
-
-# Critical issues @issues across all projects
-issuekit :list --severity critical
-
-# Issues @issues filed by Copilot
-issuekit :list --reporter copilot
-
-# All issues @issues including closed, sorted by creation date
-issuekit :list --all --sort created
-
-# Export the list as CSV
-issuekit :list --state testing --output=csv:testing_issues.csv
-
-# Combine filters
-issuekit :list --project tom_crypto --severity high --state assigned
-
-# List all test entries @tests for a project
-issuekit :list --repo tests --project tom_d4rt
-
-# List test entries @tests that are stubs (no test yet)
-issuekit :list --repo tests --tags stub
+issuekit :list --quest tom_core --state new
+issuekit :list --all --archived --output=csv:issues.csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Use Case](#list-use-case) | [Examples](#list-examples) — [`:link`](#link) | [`:new`](#new)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Examples](#list-examples) — [`:link`](#link) | [`:move-issue`](#move-issue)
+
+---
+
+### :move-issue
+
+#### :move-issue options
+
+```text
+issuekit :move-issue <issue-id> (--product <product> | --own)
+```
+
+| Option | Description |
+| --- | --- |
+| `--product <product>` | The product of the same quest whose file it moves to |
+| `--own` | Move it to the quest's own issues |
+
+#### :move-issue summary
+
+Moves an issue to another product's file of its quest (archived ones stay archived), setting its `product`; its id stays.
+
+#### :move-issue examples
+
+```bash
+issuekit :move-issue TC-alfkqd --product tom_uam
+issuekit :move-issue TC-alfkqd --own
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :move-issue: [Summary](#move-issue-summary) | [Examples](#move-issue-examples) — [`:list`](#list) | [`:new`](#new)
 
 ---
 
@@ -1092,103 +937,35 @@ issuekit :list --repo tests --tags stub
 #### :new options
 
 ```text
-issuekit :new "<title>" [options]
+issuekit :new "<title>" --quest <quest> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--severity=<level>` | Severity: `critical`, `high`, `normal` (default), `low` |
-| `--context=<text>` | Where/how the problem was discovered |
-| `--expected=<text>` | Expected behavior |
-| `--symptom=<text>` | Observable symptoms (defaults to title if not set) |
-| `--tags=<t1,t2,...>` | Comma-separated tags (mapped to GitHub labels) |
-| `--project=<name>` | Pre-assign to a project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` (skips NEW → goes directly to ASSIGNED, creates test entry @tests) |
-| `--reporter=<name>` | Reporter name (default: configured user, or `copilot` for AI sessions) |
+| `--quest <quest>` | The quest the issue belongs to (required) |
+| `--product <product>` | The quest's product; the issue goes into `issues.<product>.<quest>.todo.yaml` (default: the quest's own issues, `issues.<quest>.todo.yaml`) |
+| `--severity <level>` | `critical`, `high`, `normal` (default), `low` |
+| `--context <text>` | Where and how it was found |
+| `--expected <text>` | The expected behaviour |
+| `--symptom <text>` | The issue's text (its description) |
+| `--tags <t1,t2>` | Tags |
+| `--labels <l1,l2>` | Labels |
+| `--reporter <name>` | Who reported it (default `$USER`) |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :new summary
 
-Creates a new issue @issues in the `tom_issues` GitHub repository via the API. This is the entry point for all issues — the first step in the pipeline. If `--project` is provided, the issue skips the NEW state and goes directly to ASSIGNED with a test entry @tests (stub) created in tom_tests.
-
-#### :new use case
-
-`:new` is used whenever someone (human or Copilot) discovers a problem. The command captures enough context to act on the issue later, even if the filer doesn't have time to investigate now.
-
-```mermaid
-graph TB
-    subgraph "Filing an Issue"
-        D["Discovery<br/>(human or Copilot)"]
-        N[":new 'title'<br/>--severity --context --tags"]
-        GH["Issue @issues #42<br/>in tom_issues"]
-        D --> N --> GH
-    end
-
-    subgraph "Without --project"
-        S1["State: NEW"]
-        S2["Next: :analyze / :assign"]
-        GH --> S1 --> S2
-    end
-
-    subgraph "With --project"
-        S3["State: ASSIGNED"]
-        S4["Test entry @tests D4-42<br/>created in tom_tests"]
-        S5["Next: create test @code"]
-        GH --> S3 --> S4 --> S5
-    end
-```
-
-**Copilot cross-project filing**: When Copilot discovers a bug in project B while working on project A, it files the issue immediately with `--reporter copilot`. The triage session picks it up later.
-
-```mermaid
-sequenceDiagram
-    participant C as Copilot<br/>(working on tom_d4rt)
-    participant GH as tom_issues<br/>(@issues)
-
-    Note over C: Working on parser refactoring...<br/>discovers bug in tom_crypto
-    C->>GH: :new "Cipher fails on empty input"<br/>--severity high --reporter copilot<br/>--context "Seen while testing D4RT encryption bridge"
-    Note over GH: Issue @issues #103 created<br/>Labels: new, severity:high, reporter:copilot
-    Note over C: Continues parser work (bug recorded, won't get lost)
-```
-
-The issue captures:
-
-- **Title**: Brief problem description
-- **Severity**: How urgent (affects triage priority)
-- **Context**: Where/how discovered (helps reproduction)
-- **Expected behavior**: What should happen instead
-- **Tags**: Categorization for filtering
+Creates an issue item in the quest: an id allocated from the quest's key and the current UTC time (a clash letter when the id is taken, ignoring case), `item_types: [issue]`, the flow `issue` at `new`, the core status `in-progress`. Needs no GitHub token. `-n` shows what it would create.
 
 #### :new examples
 
 ```bash
-# Minimal — just a title
-issuekit :new "Memory leak in long-running server"
-
-# With severity and tags
-issuekit :new "Incorrect UTF-8 decoding" --severity high --tags "encoding,parser"
-
-# Pre-assigned to a project (skips triage)
-issuekit :new "Timeout on large files" --project tom_d4rt \
-  --context "Seen during stress test with 500MB JSON"
-
-# Copilot filing a cross-project bug
-issuekit :new "Cipher fails on empty input" \
-  --severity high \
-  --reporter copilot \
-  --context "Discovered while implementing D4RT bridge encryption" \
-  --expected "Empty input should produce empty output" \
-  --tags "crypto,cipher,edge-case"
-
-# Full details upfront
-issuekit :new "Build output missing on Windows" \
-  --severity normal \
-  --symptom "buildkit :build produces no output files on Windows with spaces in path" \
-  --expected "Output files should be generated regardless of path characters" \
-  --context "Reported by CI runner on windows-latest" \
-  --tags "build,windows,path" \
-  --project tom_build_kit
+issuekit :new "Parser crashes on empty input" --quest tom_d4rt --severity high
+# -> Created issue D4R-alixqd: Parser crashes on empty input
+issuekit :new "Login fails" --quest tom_uam --product tom_uam --by agent --reporter copilot
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :new: [Summary](#new-summary) | [Use Case](#new-use-case) | [Examples](#new-examples) — [`:list`](#list) | [`:promote`](#promote)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :new: [Summary](#new-summary) | [Examples](#new-examples) — [`:move-issue`](#move-issue) | [`:promote`](#promote)
 
 ---
 
@@ -1278,7 +1055,29 @@ issuekit :promote BK-BLD-3 --issue 56 --dry-run
 issuekit :promote CR-ENC-7 --issue 103
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#promote-summary) | [Use Case](#promote-use-case) | [Examples](#promote-examples) — [`:new`](#new) | [`:reopen`](#reopen)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#promote-summary) | [Use Case](#promote-use-case) | [Examples](#promote-examples) — [`:new`](#new) | [`:rename-issue`](#rename-issue)
+
+---
+
+### :rename-issue
+
+#### :rename-issue options
+
+```text
+issuekit :rename-issue <issue-id> <new-issue-id>
+```
+
+#### :rename-issue summary
+
+Renames an issue — after two machines allocated the same id (`:validate` reports it). The new id keeps the quest's key and must be free ignoring case; the old id goes into the issue's notes, and every `duplicate_of` naming it follows.
+
+#### :rename-issue examples
+
+```bash
+issuekit :rename-issue TC-alfkqd TC-alfkqdb
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :rename-issue: [Summary](#rename-issue-summary) | [Examples](#rename-issue-examples) — [`:promote`](#promote) | [`:reopen`](#reopen)
 
 ---
 
@@ -1287,55 +1086,25 @@ issuekit :promote CR-ENC-7 --issue 103
 #### :reopen options
 
 ```text
-issuekit :reopen <issue-number> [options]
+issuekit :reopen <issue-id> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--note=<text>` | Reason for reopening |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :reopen summary
 
-Reopens a closed or resolved issue @issues. Used when a regression is detected manually or when the original fix is found to be incomplete. Adds a comment with the reason and resets the state to NEW.
-
-#### :reopen use case
-
-There are two paths to reopening:
-
-```mermaid
-graph TB
-    subgraph "Automatic (via :sync)"
-        SY[":sync detects regression<br/>Test @code D4-42-PAR-7: OK → X"]
-        SY --> AR["Automatically reopens issue @issues #42<br/>Comment: 'Regression detected'"]
-    end
-
-    subgraph "Manual (via :reopen)"
-        HU["Developer/reporter discovers<br/>fix was incomplete"]
-        HU --> MR[":reopen 42<br/>--note 'Fix only handles arrays, not objects'"]
-    end
-
-    AR --> NEW["Issue @issues #42<br/>State: NEW<br/>(cycle restarts)"]
-    MR --> NEW
-```
-
-`:sync` handles automatic reopening for regressions detected by test failures. `:reopen` handles the manual case — when someone realizes the fix was incomplete or a new aspect of the same problem surfaces.
-
-After reopening, the issue @issues restarts the lifecycle at NEW. The existing tests @code remain and new ones can be added.
+Moves the issue's flow to `new` (from `closed`, `duplicate` or `wontfix` — a reopen; or `resolved` by `tool`). An archived issue moves back to its live file; `duplicate_of` is cleared. The core status is `in-progress` again. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
 
 #### :reopen examples
 
 ```bash
-# Manual reopen with explanation
-issuekit :reopen 42 --note "Fix only addressed empty arrays, not null elements"
-
-# Reopen after user report
-issuekit :reopen 103 --note "Reporter still sees the issue in production"
-
-# Simple reopen
-issuekit :reopen 56
+issuekit :reopen TC-alfkqd --note "Regression: D4-42-PAR-7 fails again"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reopen: [Summary](#reopen-summary) | [Use Case](#reopen-use-case) | [Examples](#reopen-examples) — [`:promote`](#promote) | [`:resolve`](#resolve)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reopen: [Summary](#reopen-summary) | [Examples](#reopen-examples) — [`:rename-issue`](#rename-issue) | [`:resolve`](#resolve)
 
 ---
 
@@ -1344,68 +1113,26 @@ issuekit :reopen 56
 #### :resolve options
 
 ```text
-issuekit :resolve <issue-number> [options]
+issuekit :resolve <issue-id> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--fix=<text>` | Short description of the fix applied |
-| `--note=<text>` | Additional notes |
+| `--fix <text>` | The fix applied (`issue.resolution`) |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :resolve summary
 
-Confirms that the fix addresses the original issue @issues. Requires the issue to be in `VERIFYING` state (all tests @code pass). This is the human confirmation step — the reporter or reviewer confirms the original symptom is gone.
-
-#### :resolve use case
-
-`:verify` checks that tests pass (machine verification). `:resolve` is the **human confirmation** that the original problem is actually solved.
-
-```mermaid
-graph TB
-    subgraph "Machine Verification"
-        V[":verify 42"]
-        V --> CHK{"All tests @code pass?"}
-        CHK -->|"Yes"| VER["State: VERIFYING<br/>'The tests pass'"]
-        CHK -->|"No"| FAIL["Stay in TESTING<br/>Report failing tests"]
-    end
-
-    subgraph "Human Verification"
-        R[":resolve 42"]
-        Q{"Does the original<br/>problem still occur?"}
-        Q -->|"No — it's fixed"| RES["State: RESOLVED<br/>'The problem is gone'"]
-        Q -->|"Yes — test too narrow"| BACK["Back to TESTING<br/>Need better test"]
-    end
-
-    VER --> Q
-```
-
-**Why two steps?** A reproduction test might be too narrow. The test passes, but the original problem still occurs under different conditions. `:resolve` is the checkpoint where a human confirms the fix actually works from the reporter's perspective.
-
-The developer also updates the test expectation at this point — removing `(FAIL)` from the test description since the test now represents expected behavior:
-
-```dart
-// Before resolve:
-test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', ...);
-
-// After resolve:
-test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00]', ...);
-```
+Moves the issue's flow to `resolved` (from `verifying`). The fix is confirmed: only the user resolves an issue (`--by agent` is refused). `--fix` is written as its resolution. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
 
 #### :resolve examples
 
 ```bash
-# Resolve with fix description
-issuekit :resolve 42 --fix "Added empty check in ArrayParser._parseArrayElements()"
-
-# Resolve with additional notes
-issuekit :resolve 103 --fix "Guard clause for empty input" \
-  --note "Also added documentation for edge cases"
-
-# Simple resolve
-issuekit :resolve 56
+issuekit :resolve TC-alfkqd --fix "Added null check in parser"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :resolve: [Summary](#resolve-summary) | [Use Case](#resolve-use-case) | [Examples](#resolve-examples) — [`:reopen`](#reopen) | [`:run-tests`](#run-tests)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :resolve: [Summary](#resolve-summary) | [Examples](#resolve-examples) — [`:reopen`](#reopen) | [`:run-tests`](#run-tests)
 
 ---
 
@@ -1591,50 +1318,27 @@ issuekit :scan --output=csv:scan_results.csv
 #### :search options
 
 ```text
-issuekit :search "<query>" [options]
+issuekit :search "<text>" [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `<query>` | Search text (required) |
-| `--output=<spec>` | The matches as a table (number, title, state, labels, url) in `plain`, `csv`, `json` or `md`, to stdout or with `<format>:<file>` to the file |
-| `--repo=<issues\|tests>` | Which tracker to search (default: `issues`) |
+| `--quest <quest>` | Only this quest |
+| `--archived` | Search the archive too |
+| `--output <format>` | `plain`, `csv`, `json`, `md`, or `<format>:<file>` |
 
 #### :search summary
 
-Full-text search across all entries in `tom_issues` (@issues) or `tom_tests` (@tests). Uses the GitHub Issues search API to find entries by content, including titles, descriptions, and comments.
-
-#### :search use case
-
-When you need to find issues @issues by keyword — a specific error message, a component name, or a symptom — `:search` queries the GitHub search API. It searches across titles, descriptions, and all comments.
-
-```mermaid
-graph LR
-    Q[":search 'RangeError'"]
-    Q --> API["GitHub Search API"]
-    API --> R1["Issue @issues #42: Array parser crashes..."]
-    API --> R2["Issue @issues #89: Map indexer RangeError..."]
-```
-
-Unlike `:list` (which filters by structured fields), `:search` is a free-text search — useful when you don't know the exact state, project, or tags but remember a keyword.
+Lists the issues whose id, title, text, notes, context, expected behaviour, root cause or resolution contain the text, ignoring case.
 
 #### :search examples
 
 ```bash
-# Search issues @issues by error message
-issuekit :search "RangeError"
-
-# Search issues @issues by component
-issuekit :search "ArrayParser"
-
-# Search issues @issues by symptom
-issuekit :search "empty input"
-
-# Search test entries @tests
-issuekit :search "parser" --repo tests
+issuekit :search RangeError
+issuekit :search parser --quest tom_d4rt --archived --output=md
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :search: [Summary](#search-summary) | [Use Case](#search-use-case) | [Examples](#search-examples) — [`:scan`](#scan) | [`:show`](#show)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :search: [Summary](#search-summary) | [Examples](#search-examples) — [`:scan`](#scan) | [`:show`](#show)
 
 ---
 
@@ -1643,76 +1347,20 @@ issuekit :search "parser" --repo tests
 #### :show options
 
 ```text
-issuekit :show <issue-number>
+issuekit :show <issue-id>
 ```
-
-No additional options. Shows all available information for the issue @issues.
 
 #### :show summary
 
-Shows a single issue @issues with its linked tests @code: per project, each test linked to the issue with its latest testkit baseline status (`NOT RUN` when the baseline has no row of it) and its file and line; then the issue itself from tom_issues — title, state, labels, assignee, dates and description. This is the single-issue deep dive.
-
-#### :show use case
-
-`:show` combines two sources: the workspace (the linked tests @code and their status in each project's baseline) and the issue @issues in tom_issues. It's the command to run before starting work on an issue.
-
-```mermaid
-graph TB
-    SH[":show 42"]
-
-    subgraph "From the workspace (@code)"
-        W1["Linked tests: D4-42-PAR-7, D4-42-PAR-8"]
-        W2["Test files and line numbers"]
-        W3["Status from the latest baseline"]
-    end
-
-    subgraph "From tom_issues (@issues)"
-        G1["Title, description, labels"]
-        G2["State, assignee, dates"]
-    end
-
-    SH --> W1 & W2 & W3
-    SH --> G1 & G2
-```
-
-Output:
-
-```text
-$ issuekit :show 42
->>> tom_build_kit
-  -> :show Issue #42 tests in project:
-BK-42-BLD-12     OK/OK    test/build/edge_cases_test.dart:4
->>> tom_d4rt
-  -> :show Issue #42 tests in project:
-D4-42-PAR-8      X/OK     test/parser/array_null_test.dart:4
-D4-42-PAR-7      OK/OK    test/parser/array_parser_test.dart:6
->>> tom_crypto_go
-  -> :show No tests for issue #42 in this project
-Issue #42: Array parser crashes on empty arrays
-State: open
-Labels: testing, severity:high, project:D4
-Assignee: unassigned
-Created: 2026-07-27 12:00:01.000Z
-Updated: 2026-07-27 12:00:01.000Z
-
-Parsing [] throws a RangeError instead of returning an empty list.
-
-Done. No errors.
-```
-
-The status is testkit's cell, result before expectation: `OK/OK` passes, `X/OK` fails where it should pass, `OK/X` passes where it was expected to fail (a reproduction test marked `(FAIL)` whose bug is fixed).
+Prints everything the issue item holds: quest, product and archive state, flow status and core status, severity, reporter, report, dates, tags, labels, context, expected, root cause, resolution, duplicate, candidate, change items, test entries, the flow's history, its text and notes. An id of a retired quest names that quest; an id that resolves nowhere is refused.
 
 #### :show examples
 
 ```bash
-# Show full details for issue #42
-issuekit :show 42
-
-# Show a newly filed issue (no tests yet)
-issuekit :show 103
+issuekit :show TC-alfkqd
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :show: [Summary](#show-summary) | [Use Case](#show-use-case) | [Examples](#show-examples) — [`:search`](#search) | [`:snapshot`](#snapshot)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :show: [Summary](#show-summary) | [Examples](#show-examples) — [`:search`](#search) | [`:snapshot`](#snapshot)
 
 ---
 
@@ -1850,7 +1498,36 @@ issuekit :snapshot && \
   git -C ../tom_tests commit -m "Snapshot $(date +%Y-%m-%d)"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#snapshot-summary) | [Use Case](#snapshot-use-case) | [Examples](#snapshot-examples) — [`:show`](#show) | [`:summary`](#summary)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#snapshot-summary) | [Use Case](#snapshot-use-case) | [Examples](#snapshot-examples) — [`:show`](#show) | [`:status`](#status)
+
+---
+
+### :status
+
+#### :status options
+
+```text
+issuekit :status <issue-id> <status> [options]
+```
+
+| Option | Description |
+| --- | --- |
+| `--of <issue-id>` | With `duplicate`: the original |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
+
+#### :status summary
+
+Moves the issue to the named status by any transition the flow allows; the flow and its actors are as for the named commands.
+
+#### :status examples
+
+```bash
+issuekit :status TC-alfkqd assigned
+issuekit :status TC-alfkqd new --by tool --note "regression"
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :status: [Summary](#status-summary) | [Examples](#status-examples) — [`:snapshot`](#snapshot) | [`:summary`](#summary)
 
 ---
 
@@ -1864,74 +1541,22 @@ issuekit :summary [options]
 
 | Option | Description |
 | --- | --- |
-| `--output=<spec>` | `plain` (the dashboard, the default), `json` (the counts), `csv` / `md` (rows of group, name, count); `<format>:<file>` writes the file |
+| `--quest <quest>` | Only this quest |
+| `--archived` | Count the archive too |
+| `--output <format>` | `plain` (the dashboard), `csv` or `md` (rows `group,name,count`), `json` (`total`, `byStatus`, `bySeverity`, `byQuest`, `byProduct`, `missingTests`), or `<format>:<file>` |
 
 #### :summary summary
 
-Displays a dashboard overview of all issues @issues — counts by state, severity, and project. Highlights issues needing attention: assigned issues without a test @code yet, and issues awaiting verification.
-
-#### :summary use case
-
-`:summary` gives a bird's-eye view of the issue landscape. It's the first command to run at the start of a session or triage meeting.
-
-```mermaid
-graph TB
-    SUM[":summary"]
-
-    subgraph "Output Sections"
-        S1["By State<br/>NEW: 3 | ASSIGNED: 5 | TESTING: 8<br/>VERIFYING: 2 | RESOLVED: 1"]
-        S2["By Severity<br/>CRITICAL: 1 | HIGH: 4 | NORMAL: 10 | LOW: 4"]
-        S3["By Project<br/>D4: 7 | BK: 3 | CR: 5 | BA: 2"]
-        S4["Attention<br/>Missing tests: 3 | Awaiting verify: 2"]
-    end
-
-    SUM --> S1 & S2 & S3 & S4
-```
-
-Output (plain format), here after `:verify 42` moved #42 to VERIFYING:
-
-```text
-Issue Tracking Summary
-======================
-
-Total: 5 issues
-
-By State:
-  VERIFYING      1
-  RESOLVED       1
-  NEW            1
-  ASSIGNED       2
-
-By Severity:
-  HIGH           2
-  NORMAL         2
-  LOW            1
-
-By Project:
-  D4             2
-  BK             1
-  CR             2
-
-Attention:
-  Missing tests:       2
-  Awaiting verify:     1
-
-Done. No errors.
-```
-
-The counts cover every issue, open and closed. *Missing tests* counts the issues in ASSIGNED (an issue moves to TESTING when its test is found); *Awaiting verify* counts the issues in VERIFYING; a line whose count is 0 is left out.
+Counts the issues by flow status, severity, quest and product; _Missing tests_ counts the `assigned` issues none of whose test entries has a test yet.
 
 #### :summary examples
 
 ```bash
-# Full dashboard
 issuekit :summary
-
-# Export as Markdown
-issuekit :summary --output=md:summary.md
+issuekit :summary --quest tom_core --output=json
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :summary: [Summary](#summary-summary) | [Use Case](#summary-use-case) | [Examples](#summary-examples) — [`:snapshot`](#snapshot) | [`:sync`](#sync)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :summary: [Summary](#summary-summary) | [Examples](#summary-examples) — [`:status`](#status) | [`:sync`](#sync)
 
 ---
 
@@ -1964,7 +1589,7 @@ Synchronizes issue @issues states with test @code results across the workspace. 
 | NEW, ANALYZED or ASSIGNED | a full linked test exists | → TESTING |
 | TESTING | every linked test passes (none failing, none missing from the baselines) | → VERIFYING |
 
-Any other issue is left as it is: an issue in TESTING whose reproduction test still fails is what TESTING means. Stubs (`D4-120`) count as no test. An issue that cannot be read is named under *Not checked*.
+Any other issue is left as it is: an issue in TESTING whose reproduction test still fails is what TESTING means. Stubs (`D4-120`) count as no test. An issue that cannot be read is named under _Not checked_.
 
 #### :sync use case
 
@@ -2074,95 +1699,26 @@ issuekit :sync --auto
 #### :testing options
 
 ```text
-issuekit :testing <issue-number>
+issuekit :testing <issue-id> [options]
 ```
 
-No additional options. The issue @issues must be in `ASSIGNED` state.
+| Option | Description |
+| --- | --- |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :testing summary
 
-Marks that a reproduction test @code has been created for an issue @issues. Per project it looks for the issue's tests: a project with at least one **full** test ID moves the issue @issues to TESTING (its state label becomes `testing`; severity, project and other labels stay), a project with only a stub (`D4-42`) fails with a message saying so. Under `-n` nothing is changed. The test entries @tests in tom_tests are not touched.
-
-#### :testing use case
-
-After an issue @issues is assigned (`:assign`), someone creates a reproduction test @code. `:testing` is the confirmation step — it verifies the test actually exists before transitioning the issue:
-
-```mermaid
-graph TB
-    subgraph "Before :testing"
-        I1["Issue @issues #42<br/>State: ASSIGNED"]
-        C1["Developer created:<br/>test @code<br/>test('D4-42-PAR-7: ...') in source"]
-    end
-
-    TE[":testing 42"]
-
-    subgraph ":testing checks"
-        C2["Scan workspace for D4-42-*"]
-        C3{"Full test @code found?<br/>(not just stub D4-42)"}
-        C4["D4-42-PAR-7 ✓"]
-        C5["Error: no full test found"]
-    end
-
-    subgraph "After :testing"
-        I2["Issue @issues #42<br/>State: TESTING<br/>Label: testing"]
-    end
-
-    I1 --> TE --> C2 --> C3
-    C3 -->|"Yes"| C4 --> I2
-    C3 -->|"No"| C5
-```
-
-The distinction between a **stub test entry @tests** and a **full test @code**:
-
-| ID | Type | Has project-specific part? | `:testing` accepts? |
-| --- | --- | --- | --- |
-| `D4-42` | Stub (in the code, or a test entry @tests) | No | No |
-| `D4-42-PAR-7` | Full test @code | Yes (`PAR-7`) | Yes |
-
-`:testing` refuses to proceed if only a stub exists. This ensures that the issue has an actual reproduction test, not just an assignment marker.
+Moves the issue's flow to `testing` (from `assigned`, `blocked` or `verifying`). A reproduction test exists. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
 
 #### :testing examples
 
 ```bash
-# Mark that a test exists for issue #42
-issuekit :testing 42
-
-# After creating the test in source:
-# test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10] (FAIL)', () { ... });
-issuekit :testing 42
+issuekit :testing TC-alfkqd
+issuekit :testing TC-alfkqd --by agent --note "seen in CI"
 ```
 
-Output:
-
-```text
-$ issuekit :testing 42
->>> tom_build_kit
-  -> :testing Found 1 full test(s) for #42: BK-42-BLD-12
->>> tom_d4rt
-  -> :testing Found 2 full test(s) for #42: D4-42-PAR-8, D4-42-PAR-7
->>> tom_crypto_go
-  -> :testing No tests for issue #42
-
-Done. No errors.
-```
-
-With only a stub in a project:
-
-```text
-$ issuekit :testing 120
->>> tom_build_kit
-  -> :testing No tests for issue #120
->>> tom_d4rt
-  -> :testing ERROR: Only stub(s) found for #120: D4-120 — create a full test with project-specific ID
->>> tom_crypto_go
-  -> :testing No tests for issue #120
-
-=== Errors ===
-  tom_d4rt :testing — Only stub(s) found for #120: D4-120 — create a full test with project-specific ID
-1 error(s) in 1 project(s).
-```
-
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#testing-summary) | [Use Case](#testing-use-case) | [Examples](#testing-examples) — [`:sync`](#sync) | [`:validate`](#validate)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :testing: [Summary](#testing-summary) | [Examples](#testing-examples) — [`:sync`](#sync) | [`:validate`](#validate)
 
 ---
 
@@ -2185,6 +1741,8 @@ issuekit :validate [options]
 | `-o, --exclude=<pattern>` | Exclude pattern |
 
 #### :validate summary
+
+After the traversal, `:validate` also checks the quests' issue files once: every issue file reads and holds only issue items, no issue item stands in another todo file, each issue carries its quest's key and its file's product, has its `issue` flow entry at a known status with the core status the flow gives, ids are unique across the workspace ignoring case, no quest key is held by two quests, and no quest key equals the `project_id` of a project the traversal visited (keys and project ids are one namespace). Any finding fails the run.
 
 Checks test @code ID uniqueness across the workspace. Ensures no duplicate project-specific IDs within a project, no conflicts between regular and promoted IDs, and that all issue numbers in test IDs reference existing issues @issues in tom_issues.
 
@@ -2266,117 +1824,54 @@ issuekit :validate --fix
 #### :verify options
 
 ```text
-issuekit :verify <issue-number> [options]
+issuekit :verify <issue-id> [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `-R, --root[=<path>]` | Workspace root |
-| `-s, --scan=<path>` | Scan directory |
-| `-r, --recursive` | Recurse |
-| `-p, --project=<pattern>` | Filter projects |
-| `-i, --include=<pattern>` | Include pattern |
-| `-o, --exclude=<pattern>` | Exclude pattern |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
 
 #### :verify summary
 
-Checks whether all reproduction tests @code for an issue @issues now pass. Scans each project for the linked tests and reads the project's latest testkit baseline; a project whose tests do not all pass fails and names them (a test missing from the baseline is `NOT RUN`). After the last project, if no project failed and at least one had tests, it moves the issue to VERIFYING (its state label becomes `verifying`); under `-n` it says it would. This is the machine verification step.
-
-The baseline is `testlog/baseline_*.csv`, where testkit writes it, else `doc/baseline_*.csv` (older testkit versions); the latest by name is read, its last result column taken. A test's rows are found the way its runner reports it:
-
-- **By ID:** the row whose ID column holds the test ID — a test whose ID starts its name (Dart, Flutter, JavaScript, TypeScript, Scala, Kotlin backtick names, Catch2 and doctest, ...).
-- **By name:** a test with a `test-id:` marker comment has no ID in its row; its rows are those whose name is the declaration below the marker as its runner reports it: `TestParse` and its subtests `TestParse/...` (Go), `module::tests::parse` (Rust), `test_parse[...]` per parameter (pytest), `parseEmpty()` (JUnit), `Parses` in the group `Calc` (Google Test's `TEST(Calc, Parses)`), the function name (Unity, Check, CppUnit).
-
-A test with several rows (subtests, parameters) passes only when all of them pass.
-
-#### :verify use case
-
-After the developer fixes the bug and testkit shows the test passing (`OK/X`), `:verify` confirms this across all linked tests — potentially in multiple projects:
-
-```mermaid
-graph TB
-    subgraph "Developer fixes bug"
-        FIX["Fix applied in tom_d4rt"]
-        TK["testkit :test<br/>D4-42-PAR-7: OK/X<br/>D4-42-PAR-8: OK/X"]
-    end
-
-    VE[":verify 42"]
-
-    subgraph ":verify process"
-        S1["1. Scan workspace for D4-42-*, BK-42-*, ..."]
-        S2["2. Find tests @code: D4-42-PAR-7, D4-42-PAR-8, BK-42-BLD-12"]
-        S3["3. Read testkit baselines for each project"]
-        S4{"4. All pass?"}
-        S5["→ VERIFYING<br/>Update issue @issues label"]
-        S6["Report failures:<br/>BK-42-BLD-12: still FAIL"]
-    end
-
-    FIX --> TK --> VE --> S1 --> S2 --> S3 --> S4
-    S4 -->|"All pass"| S5
-    S4 -->|"Some fail"| S6
-```
-
-`:verify` checks ALL linked tests @code, not just ones in the developer's project. An issue in `tom_d4rt` might also have tests in `tom_build_kit` — all must pass for verification.
-
-```mermaid
-graph LR
-    subgraph "Issue @issues #42 tests @code"
-        T1["D4-42-PAR-7  ✓ OK"]
-        T2["D4-42-PAR-8  ✓ OK"]
-        T3["BK-42-BLD-12  ✗ FAIL"]
-    end
-
-    VE{":verify 42"}
-    VE --> R["NOT VERIFIED<br/>BK-42-BLD-12 still fails<br/>in tom_build_kit"]
-```
-
-Only when ALL linked tests pass does the issue @issues move to VERIFYING:
-
-```text
-$ issuekit :verify 42
->>> tom_build_kit
-  -> :verify ALL PASS — BK-42-BLD-12: OK
->>> tom_d4rt
-  -> :verify ALL PASS — D4-42-PAR-8: OK, D4-42-PAR-7: OK
->>> tom_crypto_go
-  -> :verify No tests for issue #42
-Issue #42 → VERIFYING: all 3 linked test(s) pass in 2 project(s)
-
-Done. No errors.
-```
-
-While a test still fails, the issue stays where it is, although the tests of another project pass:
-
-```text
-$ issuekit :verify 42
->>> tom_build_kit
-  -> :verify ALL PASS — BK-42-BLD-12: OK
->>> tom_d4rt
-  -> :verify ERROR: SOME FAIL — D4-42-PAR-8: X/OK, D4-42-PAR-7: OK
->>> tom_crypto_go
-  -> :verify No tests for issue #42
-
-=== Errors ===
-  tom_d4rt :verify — SOME FAIL — D4-42-PAR-8: X/OK, D4-42-PAR-7: OK
-1 error(s) in 1 project(s).
-```
-
-If testkit hasn't been run recently, `:verify` reports `NOT RUN` for those tests; a project without any baseline fails with `No testkit baseline found — run testkit :test first`.
+Moves the issue's flow to `verifying` (from `testing`). Every linked test passes (`:sync` reports it per issue). A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
 
 #### :verify examples
 
 ```bash
-# Verify issue #42
-issuekit :verify 42
-
-# Verify issue #103
-issuekit :verify 103
-
-# Verify scanning only specific projects
-issuekit :verify 42 -i "tom_d4rt" -i "tom_build_kit"
+issuekit :verify TC-alfkqd
+issuekit :verify TC-alfkqd --by agent --note "seen in CI"
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :verify: [Summary](#verify-summary) | [Use Case](#verify-use-case) | [Examples](#verify-examples) — [`:validate`](#validate) | [`:aggregate`](#aggregate)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :verify: [Summary](#verify-summary) | [Examples](#verify-examples) — [`:validate`](#validate) | [`:wontfix`](#wontfix)
+
+---
+
+### :wontfix
+
+#### :wontfix options
+
+```text
+issuekit :wontfix <issue-id> [options]
+```
+
+| Option | Description |
+| --- | --- |
+| `--note <text>` | A line `[<time>] issue: <from> → <to> (<by>): <text>` in the issue's notes |
+| `--by <actor>` | Who makes the move: `user` (default), `agent` or `tool`; checked against the issue flow |
+
+#### :wontfix summary
+
+Moves the issue's flow to `wontfix` (from `new` or `analyzed`). Intended behaviour or out of scope; the core status becomes `cancelled`. A move the flow does not allow, or one the actor may not make, is refused with the reason and changes nothing.
+
+#### :wontfix examples
+
+```bash
+issuekit :wontfix TC-alfkqd
+issuekit :wontfix TC-alfkqd --by agent --note "seen in CI"
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :wontfix: [Summary](#wontfix-summary) | [Examples](#wontfix-examples) — [`:verify`](#verify)
 
 ---
 

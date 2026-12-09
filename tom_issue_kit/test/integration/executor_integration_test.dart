@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
+import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/services/test_scanner.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 
@@ -183,7 +184,7 @@ void main() {
       scanner = TestScanner();
       mockService = MockIssueService();
       stubMockService(mockService);
-      executor = ValidateExecutor(scanner, mockService);
+      executor = ValidateExecutor(scanner, _noIssues);
     });
 
     tearDown(() => project.dispose());
@@ -415,7 +416,7 @@ void main() {
       mockService = MockIssueService();
       stubMockService(mockService);
       scanExecutor = ScanExecutor(scanner);
-      validateExecutor = ValidateExecutor(scanner, mockService);
+      validateExecutor = ValidateExecutor(scanner, _noIssues);
     });
 
     tearDown(() => workspace.dispose());
@@ -550,7 +551,7 @@ void main() {
       expect(result.message, contains('No issue-linked tests'));
 
       // Step 3: Validate - should pass (no duplicates or conflicts)
-      final validateExecutor = ValidateExecutor(scanner, mockService);
+      final validateExecutor = ValidateExecutor(scanner, _noIssues);
       result = await validateExecutor.execute(context, const CliArgs());
       expect(result.success, isTrue);
       expect(result.message, contains('validated'));
@@ -589,7 +590,7 @@ void main() {
 ''');
 
       final context = contextFor(project);
-      final validateExecutor = ValidateExecutor(scanner, mockService);
+      final validateExecutor = ValidateExecutor(scanner, _noIssues);
 
       // Step 1: Validate - should find conflict
       var result = await validateExecutor.execute(context, const CliArgs());
@@ -629,3 +630,8 @@ void main() {
     });
   });
 }
+
+/// The issues of a run, never read by the per-project checks these tests
+/// call.
+QuestIssueService _noIssues(CliArgs args) =>
+    throw StateError('the quest issues are not read here');

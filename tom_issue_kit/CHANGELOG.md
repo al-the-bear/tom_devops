@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+### Changed — issues are kept in the quests
+
+- **Issue items.** An accepted issue is an item of `tom_todo_model` (7.1.0,
+  now a dependency) with the stored type `issue`, in the owning quest's
+  `_ai/quests/<quest>/issues.<quest>.todo.yaml` or a product's
+  `issues.<product>.<quest>.todo.yaml`, with `-archived` siblings.
+  `QuestIssueService` reads and writes them (build_tom
+  `issues_in_quests.md`).
+- **Issue ids** `<quest key>-<date code>[<clash letter>]` (`TC-alfkqd`): the
+  quest's `key:` and six characters of the UTC creation time (year, month,
+  day `a`–`z` `ß` `ä` `ñ` `ö` `ü`, hour, minute and second from a
+  60-character alphabet), every position in code-point order; a clash letter
+  on a clash ignoring case. An id resolves through the live and archived
+  files, and a retired quest's descriptor in `_ai/quest_repos/`.
+- **The issue flow** `_ai/processes/issue/issue.flow.yaml` (bundled for a
+  workspace without it): every move is checked against it and its actor
+  (`--by user|agent|tool`), written into the item's `processes` entry with
+  its history; the core status follows (`in-progress`, `completed` at
+  `closed`, `cancelled` at `duplicate` and `wontfix`). A reopen moves an
+  archived issue back to its live file.
+- **The commands on issue items** need no GitHub token: `:new` (`--quest`,
+  `--product`), `:edit`, `:analyze`, `:assign` (test entries in
+  `issue.tests`), `:testing`, `:verify`, `:resolve`, `:close`, `:reopen`,
+  and the new `:block`, `:duplicate --of`, `:wontfix`, `:status`, `:archive`,
+  `:move-issue`, `:rename-issue`; `:link` records the candidate todo and
+  change items; `:list`, `:show`, `:search` and `:summary` read the issue
+  items (`--quest`, `--product`, `--archived`).
+- **`:validate`** also checks the issue files after its traversal: files and
+  items well formed, keys and products right, the flow entry, ids unique
+  ignoring case, quest keys apart from the visited projects' ids. It no
+  longer looks issue numbers up on GitHub.
+- `:testing` and `:verify` are flow transitions; `:show` no longer visits
+  projects; `:list --repo`, `:edit --project/--module/--assignee` and
+  `:link --test-id` are gone.
+
 ## 1.8.0
 
 ### Added — the options that did nothing work; `--project` takes a name

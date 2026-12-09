@@ -71,9 +71,6 @@ void main() {
     test('IK-CLI-4: Project traversal commands are marked correctly', () {
       // Commands that need workspace scanning
       const traversalCommands = [
-        'testing',
-        'verify',
-        'show',
         'scan',
         'promote',
         'validate',
@@ -81,16 +78,27 @@ void main() {
         'aggregate',
       ];
 
-      // Commands that don't need traversal (GitHub API only)
+      // Commands that don't visit projects: the issues kept in the quests,
+      // and those on the GitHub repositories
       const noTraversalCommands = [
         'new',
         'edit',
         'analyze',
         'assign',
+        'testing',
+        'verify',
         'resolve',
         'close',
         'reopen',
+        'block',
+        'duplicate',
+        'wontfix',
+        'status',
+        'archive',
+        'move-issue',
+        'rename-issue',
         'list',
+        'show',
         'search',
         'summary',
         'link',
@@ -131,27 +139,30 @@ void main() {
       final cmd = issuekitTool.commands.firstWhere((c) => c.name == 'new');
       final optionNames = cmd.options.map((o) => o.name).toSet();
 
+      expect(optionNames, contains('quest'));
+      expect(optionNames, contains('product'));
       expect(optionNames, contains('severity'));
       expect(optionNames, contains('context'));
       expect(optionNames, contains('expected'));
       expect(optionNames, contains('tags'));
-      expect(optionNames, contains('project'));
+      expect(optionNames, contains('labels'));
       expect(optionNames, contains('reporter'));
+      expect(optionNames, contains('by'));
     });
 
     test('IK-CLI-7: :list command has required options', () {
       final cmd = issuekitTool.commands.firstWhere((c) => c.name == 'list');
       final optionNames = cmd.options.map((o) => o.name).toSet();
 
+      expect(optionNames, contains('quest'));
+      expect(optionNames, contains('product'));
       expect(optionNames, contains('state'));
       expect(optionNames, contains('severity'));
-      expect(optionNames, contains('project'));
       expect(optionNames, contains('tags'));
-      expect(optionNames, contains('reporter'));
       expect(optionNames, contains('all'));
+      expect(optionNames, contains('archived'));
       expect(optionNames, contains('sort'));
       expect(optionNames, contains('output'));
-      expect(optionNames, contains('repo'));
     });
 
     test('IK-CLI-8: :scan command has required options', () {

@@ -1,7 +1,7 @@
 /// issuekit in every language testkit runs: a fixture project per language
 /// (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript,
 /// TypeScript, C, C++), each visited by the real traversal of `:scan`,
-/// `:verify` and `:promote`.
+/// `:sync` and `:promote`.
 ///
 /// Every project holds four tests: `<P>-7-LNK-1` (issue 7, passes in the
 /// baseline), `<P>-8-LNK-3` (issue 8, fails), `<P>-REG-2` (regular, promoted
@@ -533,17 +533,16 @@ void main() {
         expect(item.message, isNot(contains(ids('P-REG-2'))));
       });
 
-      test('IK-LANG-$id-2: :verify matches the baseline rows of its runner '
+      test('IK-LANG-$id-2: :sync matches the baseline rows of its runner '
           '(testlog/)', () async {
-        final pass = await run(f, [':verify', '7']);
-        expect(pass.success, isTrue, reason: pass.message);
-        expect(pass.message, contains('ALL PASS'));
-        expect(pass.message, contains(ids('P-7-LNK-1: OK')));
-
-        final fail = await run(f, [':verify', '8']);
-        expect(fail.success, isFalse, reason: fail.message);
-        expect(fail.message, contains('SOME FAIL'));
-        expect(fail.message, isNot(contains('NOT RUN')));
+        when(() => service.getIssue(any())).thenThrow(Exception('offline'));
+        final item = await run(f, [':sync', '--dry-run']);
+        expect(item.success, isTrue, reason: item.message);
+        expect(
+          item.message,
+          '2 issue-linked test(s): 1 passing, 1 failing',
+          reason: 'P-7-LNK-1 passes and P-8-LNK-3 fails in the baseline',
+        );
       });
 
       test('IK-LANG-$id-3: :promote rewrites the ID in the source, not the '

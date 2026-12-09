@@ -7,10 +7,12 @@
 Issue tracking CLI for the Tom Framework.
 
 `issuekit` bridges the gap between **discovering a problem** and **confirming it
-is fixed**. It uses GitHub Issues as the database, links issues to reproduction
-tests by an ID convention, and synchronises issue state with real test
-results — so an issue cannot be called *resolved* until the test that reproduces
-it actually passes.
+is fixed**. It keeps each accepted issue as an **issue item** in the quest that
+owns it (`_ai/quests/<quest>/issues[.<product>].<quest>.todo.yaml`, an id such as
+`TC-alfkqd` that never depends on a package or a repository), moves it through the
+issue flow, links issues to reproduction tests by an ID convention, and
+synchronises issue state with real test results — so an issue cannot be called
+*resolved* until the test that reproduces it actually passes.
 
 It is one of the Tom CLI kits, built on [`tom_build_base`](../../basics/tom_build_base/)
 (the v2 CLI framework) and [`tom_github_api`](../../basics/tom_github_api/) (the GitHub
@@ -29,25 +31,31 @@ resolved the original problem**. It fills the space that neither `testkit` nor
 | --- | --- |
 | [`testkit`](../tom_test_kit/) | Runs the tests of Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C and C++ projects, tracks results over time, detects regressions. |
 | [`buildkit`](../../basics/tom_build_kit/) | Builds, analyzes, and manages projects. |
-| **`issuekit`** | Records discovered problems, tracks them as test entries, orchestrates their lifecycle across GitHub repos, and synchronises states with the test results. |
+| **`issuekit`** | Records discovered problems as issue items in the quests, tracks the projects and tests they concern, moves them through the issue flow, and synchronises states with the test results. |
 
-### The three layers
+### Where issues live
 
-The tool operates across three kinds of repository, kept deliberately distinct:
-
-| Layer | Repository | Purpose |
+| Layer | Where | Purpose |
 | --- | --- | --- |
-| **@issues** | `tom_issues` (public) | Problem intake — reporters (or Copilot) file issues here. |
-| **@tests** | `tom_tests` (private) | Test entries with project/module metadata, consolidated baselines, regression tracking, snapshots. |
-| **@code** | project repos | The actual code and the tests, in any language testkit runs, that exercise the reported behaviour. |
+| **Issue items** | `_ai/quests/<quest>/issues.<quest>.todo.yaml` (the quest's own issues), `issues.<product>.<quest>.todo.yaml` (a product's), with `-archived` siblings | Every accepted issue: its text, severity, reporter, the projects it concerns (test entries), its candidate and change items, and its lifecycle — the state-only process `issue` ([`_ai/processes/issue/issue.flow.yaml`](../../../_ai/processes/issue/issue.flow.yaml)) in its `processes` entry. |
+| **GitHub** | `tom_issues` (public), `tom_tests` (private) | Reports from outside; the consolidated baselines, regression report and snapshots in `tom_tests`. |
+| **Code** | project repos | The actual code and the tests, in any language testkit runs, that exercise the reported behaviour. |
 
-A **convention-based link** ties the three together: a test whose ID encodes an
-issue number is discovered by `issuekit :scan`, so traceability comes from
-naming, not from a brittle external mapping. The ID starts the test's name where
-the framework takes free text (`test('D4-42-PAR-7: ...')`), else it stands in a
+An issue id is the quest's key (`key:` in `_ai/quests/<quest>/quest.yaml`) and a
+six-character date code of its creation time in UTC — year, month, day, hour,
+minute, second — with a clash letter when needed: `TC-alfkqd`. An archived
+issue's id still resolves, through the archive file. The design is
+`_ai/quests/build_tom/issues_in_quests.md`; the details are in
+[issue_tracking.md](doc/issue_tracking.md#issues-kept-in-the-quests).
+
+A **convention-based link** ties issues to tests: a test whose ID encodes an
+issue is discovered by `issuekit :scan`, so traceability comes from naming, not
+from a brittle external mapping. The ID starts the test's name where the
+framework takes free text (`test('D4-42-PAR-7: ...')`), else it stands in a
 marker comment above the test (`// test-id: D4-42-PAR-7` above
 `func TestParse`, `#` in Python); the forms per language are in
 [Test IDs in Every Language](doc/issue_tracking.md#test-ids-in-every-language).
+The test scanners read the issue-linked form `<PROJECT_ID>-<number>-<part>`.
 
 ---
 
@@ -70,13 +78,23 @@ alias ik=issuekit
 ```
 
 **SDK requirement:** Dart `^3.10.4`. **Dependencies:** `tom_build_base: ^2.55.0`
-(hosted, the v2 CLI framework) and `tom_github_api` (the GitHub REST client).
+(hosted, the v2 CLI framework), `tom_todo_model: ^7.1.0` (the issue item and the
+todo files) and `tom_github_api` (the GitHub REST client).
 
 ### Configuration
 
-`issuekit` reads its configuration from two files; no flags are needed once they
-are in place. The workspace is `TOM_WORKSPACE_ROOT` when set, else the nearest
-directory holding `buildkit_master.yaml`:
+`issuekit` reads its configuration from the quest records and two files; no
+flags are needed once they are in place. The workspace is `-R <root>`, else
+`TOM_WORKSPACE_ROOT` when set, else the nearest directory holding
+`buildkit_master.yaml`; its issues are in the `_ai` folder at or above it.
+
+```yaml
+# _ai/quests/<quest>/quest.yaml (each quest)
+key: TC            # the issue key: 2-6 upper-case letters and digits
+products:          # optional: each product gets its own issue file
+  - id: tom_uam
+    name: Tom UAM
+```
 
 ```yaml
 # buildkit_master.yaml (workspace root)
@@ -98,31 +116,32 @@ The GitHub token comes from `github_auth`: a `token` written there, else the
 environment variable `env_variable` names (default `GITHUB_TOKEN`), else the
 file `token_file` names (`~` is the home folder). `tests_clone` is a local
 clone of the tests repository: `:aggregate` writes the consolidated baseline
-and the regression report into it. Help and
-version run without a token, and so do the commands that touch only the
-workspace: `:scan`, `:promote`, `:aggregate` and `:run-tests` without
-`--github`. Every other command requires one and a valid `issue_tracking`
-block.
+and the regression report into it. Help and version run without a token, and
+so do the commands that touch only the workspace: the commands on issue items
+(`:new` … `:link`, `:list`, `:show`, `:search`, `:summary`), `:scan`,
+`:promote`, `:validate`, `:aggregate` and `:run-tests` without `--github`.
+Every other command requires one and a valid `issue_tracking` block.
 
 ---
 
 ## Quick start
 
 ```bash
-# File a problem — lands in tom_issues as NEW.
-issuekit :new "Parser crashes on empty input" --severity high --tags "parser,crash"
+# File a problem in its quest — an issue item, its flow at new.
+issuekit :new "Parser crashes on empty input" --quest tom_d4rt --severity high --tags "parser,crash"
+# -> Created issue D4R-alixqd: Parser crashes on empty input
 
-# Record analysis and the target project — moves NEW → ANALYZED.
-issuekit :analyze 42 --root-cause "Missing null check" --project tom_d4rt --module parser
+# Record analysis and the target project — new → analyzed → assigned.
+issuekit :analyze D4R-alixqd --root-cause "Missing null check" --project tom_d4rt --module parser
 
-# Assign it — creates a stub test ID, moves to ASSIGNED.
-issuekit :assign 42 --project tom_d4rt --module parser
+# Move it through the flow as the work goes on.
+issuekit :testing D4R-alixqd
+issuekit :verify D4R-alixqd
+issuekit :resolve D4R-alixqd --fix "Added the empty check"
+issuekit :close D4R-alixqd
 
-# After writing the reproduction test in the project, scan finds it by ID.
-issuekit :scan 42
-
-# Sync issue states against the latest test results (regressions reopen).
-issuekit :sync --dry-run
+# Archive the ended issues of the quest.
+issuekit :archive --quest tom_d4rt
 ```
 
 Every command prints a shared end-of-run summary (from `tom_build_base`) so
@@ -158,54 +177,68 @@ issuekit help pipelines    # framework help topics
 Most query/export commands accept `--output <format>` where `<format>` is
 `plain` (default), `csv`, `json`, `md`, or `<format>:<filename>` to write a file.
 
-### 1. Issue management — the lifecycle
+### 1. Issue management — the issue flow
 
-These commands drive an issue through its states:
+These commands work on the issue items of the quests. Each move is checked
+against the issue flow (`_ai/processes/issue/issue.flow.yaml`) and the actor
+who makes it (`--by user|agent|tool`, default `user`); a move the flow does not
+allow is refused with the reason. `--note` writes a line into the issue's notes.
 
 ```text
-NEW ──analyze──▶ ANALYZED ──assign──▶ ASSIGNED ──testing──▶ TESTING
-                                                                │
-                                                             verify
-                                                                ▼
-        CLOSED ◀──close── RESOLVED ◀──resolve── VERIFYING
-                              ▲
-                           reopen (from any closed/resolved state)
+NEW ──analyze──▶ ANALYZED ──assign──▶ ASSIGNED ──testing──▶ TESTING ──verify──▶ VERIFYING
+ │                   │                   ▲    │                ▲    ▲                │
+ │                   │                   └─block─▶ BLOCKED ────┘    └───────────────┤ (test fails)
+ ├──duplicate / wontfix (ended)          │                                          resolve (user)
+ ▼                                       │                                          ▼
+DUPLICATE, WONTFIX ──reopen (user)──▶ NEW    CLOSED ◀──close── RESOLVED ──(regression)──▶ NEW
+                                                │
+                                             reopen (a regression; an archived issue moves back)
 ```
+
+While the flow is not at an end the issue item's core status is `in-progress`;
+`closed` makes it `completed`, `duplicate` and `wontfix` `cancelled`.
 
 `--project` takes a project's `project_id`, its name or its folder name (`tom_d4rt`) and stores the `project_id`; a value naming no project with a `project_id` is refused.
 
 | Command | Effect |
 | --- | --- |
-| `:new "<title>"` | Create an issue in `tom_issues` (state NEW; `--project` pre-assigns straight to ASSIGNED). Options: `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--reporter`. |
-| `:edit <n>` | Edit an existing issue's fields (`--title`, `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--project`, `--module`, `--assignee`); `--project` and `--module` also move its test entry in `tom_tests`. |
-| `:analyze <n>` | Record analysis → ANALYZED (`--root-cause`, `--project`, `--module`, `--note`). |
-| `:assign <n>` | Assign to a project → ASSIGNED, creating a stub test ID (`--project` required, `--module`, `--assignee`). |
-| `:testing <n>` | Mark that a reproduction test has been created → TESTING. |
-| `:verify <n>` | Check linked tests pass → VERIFYING if all green. |
-| `:resolve <n>` | Confirm the original problem is fixed → RESOLVED (`--fix`, `--note`). |
-| `:close <n>` | Close and archive a resolved issue → CLOSED. |
-| `:reopen <n>` | Reopen a closed/resolved issue (`--note`). |
+| `:new "<title>" --quest <q>` | Create an issue item → NEW, in the product's file with `--product <p>`, else in the quest's own issues. Options: `--severity`, `--context`, `--expected`, `--symptom` (its text), `--tags`, `--labels`, `--reporter`, `--by`. |
+| `:edit <id>` | Edit its fields: `--title`, `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--labels`. |
+| `:analyze <id>` | → ANALYZED (`--root-cause`, `--note`); with `--project` (and `--module`) also its test entry → ASSIGNED. |
+| `:assign <id> --project <p>` | Add the project's test entry (`--module`); a NEW or ANALYZED issue → ASSIGNED. |
+| `:testing <id>`, `:verify <id>` | → TESTING, → VERIFYING. |
+| `:resolve <id>` | → RESOLVED (`--fix`, its resolution; the user only). |
+| `:close <id>` | → CLOSED. |
+| `:reopen <id>` | → NEW from CLOSED, DUPLICATE or WONTFIX (a reopen); an archived issue moves back to its live file. |
+| `:block <id>` | → BLOCKED (from ASSIGNED or TESTING). |
+| `:duplicate <id> --of <other>` | → DUPLICATE of another issue. |
+| `:wontfix <id>` | → WONTFIX. |
+| `:status <id> <status>` | Any transition the flow allows, by name (`--of` with `duplicate`). |
+| `:archive [<id>...]` | Move ended issues (CLOSED, DUPLICATE, WONTFIX) to the `-archived` file (`--quest`). |
+| `:move-issue <id>` | Move it to another product's file of its quest (`--product <p>`) or to the quest's own issues (`--own`); the id stays. |
+| `:rename-issue <id> <new id>` | Rename it (after an id clash between machines), keeping the old id in its notes and following every `duplicate_of`. |
+| `:link <id>` | Record its candidate todo (`--candidate <quest>/<todo>`) or a change item (`--change-item <product>@<version>#<item>`). |
 
 ```bash
-issuekit :new "Memory leak in server" --severity critical
-issuekit :analyze 42 --root-cause "Unclosed stream" --project tom_core_server
-issuekit :verify 42
-issuekit :resolve 42 --fix "Close the stream on dispose"
+issuekit :new "Memory leak in server" --quest tom_core --severity critical
+issuekit :analyze TC-alfkqd --root-cause "Unclosed stream" --project tom_core_server
+issuekit :verify TC-alfkqd --by agent
+issuekit :resolve TC-alfkqd --fix "Close the stream on dispose"
 ```
 
 ### 2. Discovery and querying
 
 | Command | Effect |
 | --- | --- |
-| `:list` | List issues with filters (`--state`, `--severity`, `--project`, `--tags`, `--reporter`, `--all`, `--sort`, `--output`, `--repo issues\|tests`). |
-| `:show <n>` | Show full details of one issue. |
-| `:search "<query>"` | Full-text search (`--repo`, `--output`). |
+| `:list` | List the quests' issues (`--quest`, `--product`, `--state`, `--severity`, `--tags`, `--all` adds ended issues, `--archived` the archive, `--sort id\|severity\|status\|title`, `--output`). |
+| `:show <id>` | Show everything the issue item holds, an archived one too; names a retired quest's id. |
+| `:search "<text>"` | Search title, text, notes and context (`--quest`, `--archived`, `--output`). |
 | `:scan [<n>]` | Scan the workspace for tests linked to issues by ID convention (`-p`/`--project` project filter, `--state` (reads tom_issues, needs the token), `--missing-tests`, `--output`). |
-| `:summary` | Dashboard of counts by state, severity and project (`--output`). |
+| `:summary` | Dashboard of counts by status, severity, quest and product (`--quest`, `--archived`, `--output`). |
 
 ```bash
-issuekit :list --state new
-issuekit :list --reporter copilot --output md:open.md
+issuekit :list --quest tom_core --state new
+issuekit :list --all --archived --output md:issues.md
 issuekit :scan --missing-tests
 issuekit :summary --output=md:summary.md
 ```
@@ -215,8 +248,7 @@ issuekit :summary --output=md:summary.md
 | Command | Effect |
 | --- | --- |
 | `:promote <test-id> --issue <n>` | Promote a regular test to issue-linked (inserts the issue number; `--dry-run`). |
-| `:validate` | Check test-ID uniqueness across the workspace (`--project`, `--fix`). |
-| `:link <n> --test-id <id>` | Explicitly link a non-standard test to an issue (`--test-file`, `--note`). |
+| `:validate` | Check test-ID uniqueness across the workspace (`--project`, `--fix`), then the quests' issue files: every file reads, holds issue items only, each issue carries its quest's key and its file's product, has its issue flow, ids are unique ignoring case, no quest key is held twice or equals a visited project's `project_id`. |
 
 ```bash
 issuekit :promote D4-PAR-15 --issue 42 --dry-run
@@ -243,35 +275,30 @@ issuekit :init --repo both
 
 ### Project traversal
 
-Commands that work against code — `:testing`, `:verify`, `:show`, `:scan`,
-`:promote`, `:validate`, `:sync`, `:aggregate` — support project traversal
+Commands that work against code — `:scan`, `:promote`, `:validate`, `:sync`,
+`:aggregate` — support project traversal
 (`worksWithNatures: testedNatures`, the natures testkit runs tests in): point
 `issuekit` at the workspace and it walks the Dart, Flutter, Go, Rust, Python,
 Java, Kotlin, Scala, JavaScript, TypeScript, C and C++ projects, applying the
 command per project. The remaining
-commands act directly on the GitHub trackers and do not traverse.
+commands act on the quests' issue files or on the GitHub repositories and do
+not traverse.
 
 ### Library use
 
 The same operations are available programmatically — `bin/issuekit.dart` is a
-thin wrapper over `IssueService`:
+thin wrapper over `QuestIssueService` (the issue items) and `IssueService` (the
+GitHub repositories):
 
 ```dart
-import 'package:tom_github_api/tom_github_api.dart';
 import 'package:tom_issue_kit/tom_issue_kit.dart';
 
-final config = await IssueKitConfig.load(Directory.current.path);
-final client = GitHubApiClient(token: config.token!);
-final service = IssueService(
-  client: client,
-  issuesRepo: config.issueTracking!.issuesRepo,
-  testsRepo: config.issueTracking!.testsRepo,
-);
-try {
-  final issues = await service.listIssues(); // typed GitHubIssue list
-  print('${issues.length} open issues');
-} finally {
-  service.close();
+final ai = QuestRecords.findAiRoot(Directory.current.path)!;
+final issues = QuestIssueService(aiRoot: ai);
+final issue = await issues.create(quest: 'tom_core', title: 'Leak in server');
+await issues.transition(issue.id, 'analyzed', by: FlowActor.agent);
+for (final i in issues.issues(quest: 'tom_core')) {
+  print('${i.id} ${i.status} ${i.item.headline}');
 }
 ```
 
@@ -281,32 +308,39 @@ try {
 
 ```text
         bin/issuekit.dart
-              │ loads IssueKitConfig, resolves token, builds IssueService
+              │ loads IssueKitConfig, resolves the token where a command needs GitHub
               ▼
         ToolRunner  (tom_build_base v2)
               │ dispatches issuekitTool's :commands to …
               ▼
-        createIssuekitExecutors(service)   ← CommandExecutor per command
+        createIssuekitExecutors(service, issues)   ← CommandExecutor per command
               │ calls
-              ▼
-        IssueService                       ← lifecycle / linking / sync logic
-              │ uses
-              ▼
-        GitHubApiClient (tom_github_api) ──▶ GitHub REST API v3
+              ├──────────────────────────────┐
+              ▼                              ▼
+        QuestIssueService                IssueService
+        issue items in _ai/quests/       GitHub repositories
+              │ tom_todo_model                │ tom_github_api
+              ▼                              ▼
+        issues[.<product>].<quest>.todo.yaml   GitHub REST API v3
 ```
 
 The CLI shell, argument parsing, help and traversal come from
-`tom_build_base`'s v2 framework; the GitHub transport comes from
-`tom_github_api`; everything issue-specific lives in `IssueService` and the
-per-command executors.
+`tom_build_base`'s v2 framework; the item format and the todo files from
+`tom_todo_model`; the GitHub transport from `tom_github_api`; everything
+issue-specific lives in `QuestIssueService`, `IssueService` and the per-command
+executors.
 
 ### Key types
 
 | Type | Role |
 | --- | --- |
-| `issuekitTool` | The `ToolDefinition` — declares all 24 `:commands`, their options and help topics. |
-| `createIssuekitExecutors` | Builds the `CommandExecutor` map (one per command) bound to an `IssueService`. |
-| `IssueService` | High-level issue operations — create / update / analyze / assign / verify / resolve / sync, label management, lifecycle transitions. |
+| `issuekitTool` | The `ToolDefinition` — declares all 31 `:commands`, their options and help topics. |
+| `createIssuekitExecutors` | Builds the `CommandExecutor` map (one per command) bound to an `IssueService` and the workspace's `QuestIssueService`. |
+| `QuestIssueService` | The issue items of the quests: create, move by the issue flow, assign, edit, link, archive, move between products, rename, resolve ids (live, archived, retired quests) and validate. |
+| `FlowFacet`, `coreStatusFor` | The issue flow (`_ai/processes/issue/issue.flow.yaml`, bundled as `bundledIssueFlowYaml`): transitions and who makes them, and the core status an item's processes give. |
+| `allocateIssueId`, `issueDateCode`, `parseIssueId` | Issue ids: the quest key and the date code, a clash letter on a clash ignoring case. |
+| `QuestRecords` | The quests' keys and products (`quest.yaml`) and the keys retired quests reserve (`_ai/quest_repos/`). |
+| `IssueService` | The GitHub repositories — labels, the tests repository's files, the scanners' issue lookups. |
 | `IssueKitConfig` | Workspace configuration loaded from the `issuekit:` section of `buildkit_master.yaml` (`workspaceRootFor` finds the workspace); exposes `token`, `issueTracking`, `isValid`. |
 | `IssueTrackingConfig` | The `issues_repo` / `tests_repo` slugs. |
 | `ProjectConfig` | Per-project `project_id` from the project's `buildkit.yaml`. |
