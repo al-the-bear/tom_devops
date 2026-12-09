@@ -1,22 +1,31 @@
 /// Test scanner for discovering issue-linked tests in workspace projects.
 ///
-/// Scans a project's test sources for test IDs following the convention:
-/// - Issue-linked: `<PROJECT_ID>-<issue-number>-<project-specific>`
-/// - Regular: `<PROJECT_ID>-<project-specific>`
+/// Scans a project's test sources for test IDs (build_tom
+/// `issues_in_quests.md` § 6.1):
+/// - Issue-linked: `<issue id>[-<module part>]` (`TC-alfkqd-PAR-7`; the
+///   issue id alone, `TC-alfkqd`, is the stub of a test still to be written).
+///   A test ID is issue-linked when its second segment is a date code with an
+///   optional clash letter; whether its first segment is a quest key is
+///   checked where the issue is resolved (`:validate`).
+/// - Regular: `<PROJECT_ID>-<project-specific part>` (`D4SRC-PAR-15`). The
+///   old issue form `<PROJECT_ID>-<number>-<part>` is a regular ID too.
 ///
 /// A test carries its ID in one of two places, in every language testkit
 /// runs (see [testLanguages]):
 /// - **In its name**, where the framework takes free text: the name starts
-///   with `<ID>: ` (`test('D4-42-PAR-7: parses', ...)`), the form testkit
+///   with `<ID>: ` (`test('TC-alfkqd-PAR-7: parses', ...)`), the form testkit
 ///   reads the ID from.
 /// - **In a marker comment** on the line above the test's declaration, where
-///   the name is an identifier (`// test-id: D4-42-PAR-7` above
+///   the name is an identifier (`// test-id: TC-alfkqd-PAR-7` above
 ///   `func TestParse(t *testing.T)`; `#` in Python). The declaration's name is
 ///   kept as [TestIdMatch.identifier]; a testkit baseline lists such a test
 ///   under that name.
 ///
-/// Used by the traversal executors (:scan, :testing, :verify, :show,
-/// :promote, :validate, :sync, :aggregate).
+/// The patterns read the letters of the date code (`äñößü`, `ÄÖÜ`, `Œœ`).
+///
+/// Used by the traversal executors (:scan, :promote, :validate, :sync,
+/// :aggregate) and the issue commands that read an issue's tests
+/// (:testing, :verify, :rename-issue).
 library;
 
 import 'dart:io';
@@ -24,19 +33,24 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:tom_build_base/tom_build_base_v2.dart' show isSkippedFolderName;
 
+import '../quests/issue_ids.dart' show issueDayAlphabet, issueTimeAlphabet;
+
 /// A discovered test ID in a source file.
 class TestIdMatch {
-  /// The full test ID (e.g., 'D4-42-PAR-7').
+  /// The full test ID (e.g., 'TC-alfkqd-PAR-7', 'D4SRC-PAR-15').
   final String testId;
 
-  /// The project ID prefix (e.g., 'D4').
-  final String projectId;
+  /// The ID's first segment: the quest key of an issue-linked ID (`TC`),
+  /// the project ID of a regular one (`D4SRC`).
+  final String prefix;
 
-  /// The issue number, if this is an issue-linked test.
-  final int? issueNumber;
+  /// The issue ID of an issue-linked test (`TC-alfkqd`), else null.
+  final String? issueId;
 
-  /// The project-specific part (e.g., 'PAR-7').
-  final String projectSpecific;
+  /// What follows the issue ID (an issue-linked test's module part, `PAR-7`;
+  /// empty for a stub) or the first segment (a regular test's
+  /// project-specific part, `PAR-15`).
+  final String part;
 
   /// Absolute path to the test file.
   final String filePath;
@@ -68,9 +82,9 @@ class TestIdMatch {
 
   TestIdMatch({
     required this.testId,
-    required this.projectId,
-    this.issueNumber,
-    required this.projectSpecific,
+    required this.prefix,
+    this.issueId,
+    required this.part,
     required this.filePath,
     required this.line,
     required this.description,
@@ -80,11 +94,11 @@ class TestIdMatch {
     List<int>? lines,
   }) : lines = lines ?? [line];
 
-  /// Whether this is an issue-linked test (has issue number).
-  bool get isIssueLinked => issueNumber != null;
+  /// Whether this is an issue-linked test (its ID starts with an issue ID).
+  bool get isIssueLinked => issueId != null;
 
-  /// Whether this is a stub (no project-specific part after issue number).
-  bool get isStub => projectSpecific.isEmpty;
+  /// Whether this is a stub: the issue ID alone, the test not written yet.
+  bool get isStub => isIssueLinked && part.isEmpty;
 
   /// The line-comment prefix of the test's language (`//`, `#` in Python).
   String get commentPrefix => testLanguageNamed(language).commentPrefix;
@@ -123,9 +137,60 @@ class BaselineHistory {
   }
 }
 
-/// A test ID: upper-case segments joined by `-`, each optionally followed by
-/// a number (`D4-42-PAR-7`, `IK-EXE-SYN-3`).
-const _idPattern = r'[A-Z][A-Z0-9]*(?:-\d+)?(?:-[A-Z][A-Z0-9]*(?:-\d+)?)*';
+/// The date code of an issue ID with its optional clash letter (build_tom
+/// `issues_in_quests.md` § 4.1): year, month, day, hour, minute, second.
+const String testIdDateCodePattern =
+    '[a-z][a-l][a-z$issueDayAlphabet][a-x][$issueTimeAlphabet]{2}[a-z]?';
+
+/// An issue ID: a quest key and a date code (`TC-alfkqd`, `TC-alfkqda`).
+const String testIdIssuePattern = '[A-Z][A-Z0-9]{1,5}-$testIdDateCodePattern';
+
+/// A module part of an issue-linked test ID, or the project-specific part of
+/// a regular one: segments of upper-case letters and digits joined by `-`,
+/// starting with an upper-case letter or a digit (`PAR-7`, `PAR-15B`, `7`).
+const String testIdPartPattern = '[A-Z0-9][A-Z0-9]*(?:-[A-Z0-9]+)*';
+
+/// A regular test ID: upper-case segments joined by `-`, each optionally
+/// followed by a number (`D4SRC-PAR-15`, `IK-EXE-SYN-3`, the old `D4-42-PAR-7`).
+const String _regularPattern =
+    r'[A-Z][A-Z0-9]*(?:-\d+)?(?:-[A-Z][A-Z0-9]*(?:-\d+)?)*';
+
+/// A test ID, issue-linked or regular.
+const String _idPattern =
+    '(?:$testIdIssuePattern(?:-$testIdPartPattern)?|$_regularPattern)';
+
+final RegExp _linkedId = RegExp(
+  '^($testIdIssuePattern)(?:-($testIdPartPattern))?\$',
+);
+final RegExp _regularId = RegExp('^$_regularPattern\$');
+
+/// The parts of a test ID.
+typedef TestIdParts = ({String prefix, String? issueId, String part});
+
+/// [id]'s parts (§ 6.1): an issue-linked ID's issue ID and module part, a
+/// regular ID's first segment and the rest; null when [id] is no test ID.
+TestIdParts? parseTestId(String id) {
+  final linked = _linkedId.firstMatch(id);
+  if (linked != null) {
+    final issueId = linked.group(1)!;
+    return (
+      prefix: issueId.substring(0, issueId.indexOf('-')),
+      issueId: issueId,
+      part: linked.group(2) ?? '',
+    );
+  }
+  final dash = id.indexOf('-');
+  if (dash < 0 || !_regularId.hasMatch(id)) return null;
+  return (
+    prefix: id.substring(0, dash),
+    issueId: null,
+    part: id.substring(dash + 1),
+  );
+}
+
+/// Whether [part] is a module part a test of an issue may carry.
+bool isTestIdPart(String part) =>
+    RegExp('^$testIdPartPattern\$').hasMatch(part);
 
 /// One language testkit runs tests in: which files hold its tests and how a
 /// test is written there.
@@ -382,6 +447,10 @@ const _projectFiles = [
   'buildkit.yaml',
 ];
 
+/// The comment that marks a source file whose test IDs are data, not tests
+/// (the fixtures of issuekit's own tests): the scanner skips the file.
+const String fixtureIdsMarker = 'issuekit: fixture-ids';
+
 /// How many lines a marker comment or annotation may stand above the
 /// declaration it names.
 const _declarationLookahead = 8;
@@ -391,13 +460,6 @@ const _declarationLookahead = 8;
 /// This class encapsulates filesystem operations for scanning, making it
 /// easy to mock for testing.
 class TestScanner {
-  /// Pattern to decompose a test ID into its parts.
-  ///
-  /// Group 1: project ID (e.g., 'D4')
-  /// Group 2: optional issue number (e.g., '42')
-  /// Group 3: project-specific part (e.g., 'PAR-7')
-  static final _testIdPattern = RegExp(r'^([A-Z][A-Z0-9]+)-(?:(\d+)-)?(.+)$');
-
   /// Scan a project directory for all test IDs.
   ///
   /// Walks [projectPath] (not into hidden folders, dependency and build
@@ -440,14 +502,9 @@ class TestScanner {
     }
   }
 
-  /// Scan a project for tests linked to a specific issue.
-  ///
-  /// Returns only [TestIdMatch] entries where [TestIdMatch.issueNumber]
-  /// matches [issueNumber].
-  List<TestIdMatch> scanForIssue(String projectPath, int issueNumber) {
-    return scanProject(
-      projectPath,
-    ).where((m) => m.issueNumber == issueNumber).toList();
+  /// Scan a project for tests linked to the issue [issueId].
+  List<TestIdMatch> scanForIssue(String projectPath, String issueId) {
+    return scanProject(projectPath).where((m) => m.issueId == issueId).toList();
   }
 
   /// Scan a single test file for test IDs.
@@ -458,6 +515,9 @@ class TestScanner {
     } on FileSystemException {
       return const [];
     }
+    // A file whose sources hold test IDs as data (an issuekit fixture) says
+    // so; its IDs are no tests.
+    if (content.contains(fixtureIdsMarker)) return const [];
     // Most source files name no test ID at all.
     if (!content.contains('test-id:') &&
         !content.contains(RegExp('$_idPattern\\s*:'))) {
@@ -476,8 +536,8 @@ class TestScanner {
       final nameId = markerId == null ? language.nameId(line) : null;
       final rawId = markerId ?? nameId;
       if (rawId == null) continue;
-      final idMatch = _testIdPattern.firstMatch(rawId);
-      if (idMatch == null) continue;
+      final parts = parseTestId(rawId);
+      if (parts == null) continue;
 
       // A marker, or a name in an annotation (`@DisplayName`), names the
       // declaration below it.
@@ -494,21 +554,12 @@ class TestScanner {
         }
       }
 
-      // A stub, `<PROJECT_ID>-<issue>` (`D4-42`): the issue's test still to
-      // be written, no project-specific part yet.
-      final rest = idMatch.group(3)!;
-      final isStub =
-          idMatch.group(2) == null && RegExp(r'^\d+$').hasMatch(rest);
       results.add(
         TestIdMatch(
           testId: rawId,
-          projectId: idMatch.group(1)!,
-          issueNumber: isStub
-              ? int.parse(rest)
-              : idMatch.group(2) != null
-              ? int.tryParse(idMatch.group(2)!)
-              : null,
-          projectSpecific: isStub ? '' : rest,
+          prefix: parts.prefix,
+          issueId: parts.issueId,
+          part: parts.part,
           filePath: file.path,
           line: i + 1,
           description: line.trim(),

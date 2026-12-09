@@ -9,10 +9,12 @@ coverage and stable regression checks. It mirrors the coverage documents for
 
 > **Note on `IK-` prefixes:** the integration and scanner suites embed fixture
 > test files whose bodies contain their own `test('<ID>: …')` declarations
-> (e.g. `TA-*`, `VA-*`, `PR-*`). Those are scanner input data, **not** registered
-> issuekit tests, so the per-test-ID tables below list only the real `IK-*`
-> tests (320 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
-> embed their own `<P>-7-LNK-1`-style tests as scanner input in the same way.
+> (e.g. `TA-alfkAq-PAR-1`, `VA-FTR-1`, `ALP-aliolU-PAR-7`). Those are scanner
+> input data, **not** registered issuekit tests, so the per-test-ID tables below
+> list only the real `IK-*` tests (346 total, matching `dart test`). The
+> language fixtures (`IK-LANG-*`) embed their own `QK-alfkAH-<P>-LNK-1`-style
+> tests as scanner input in the same way. Each such test file carries the
+> comment `// issuekit: fixture-ids`, so issuekit's scanners skip it.
 
 ## Status Legend
 
@@ -27,7 +29,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**320 passing**) is the count reported by
+The authoritative total below (**346 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `IK-<AREA>-<n>` convention (e.g. `IK-QI-1`), which is the stable
 handle for regression tracking.
@@ -39,24 +41,24 @@ handle for regression tracking.
 | # | Feature Area | Tests | Status | Test File | ID Prefix |
 | --- | --- | --- | --- | --- | --- |
 | 1 | [Configuration](#1-configuration) | 24 | 24✅ | `config/issuekit_config_test.dart` | `IK-CFG` |
-| 2 | [Executor integration](#2-executor-integration) | 17 | 17✅ | `integration/executor_integration_test.dart` | `IK-INT` |
+| 2 | [Executor integration](#2-executor-integration) | 18 | 18✅ | `integration/executor_integration_test.dart` | `IK-INT` |
 | 3 | [Issue service](#3-issue-service) | 44 | 44✅ | `services/issue_service_test.dart` | `IK-ANZ`/`IK-ASN`/… |
-| 4 | [Test scanner service](#4-test-scanner-service) | 22 | 22✅ | `services/test_scanner_test.dart` | `IK-SCN` |
+| 4 | [Test scanner service](#4-test-scanner-service) | 28 | 28✅ | `services/test_scanner_test.dart` | `IK-SCN` |
 | 5 | [Output formatter](#5-output-formatter) | 23 | 23✅ | `util/output_formatter_test.dart` | `IK-FMT` |
 | 6 | [v2 command executors](#6-v2-command-executors) | 37 | 37✅ | `v2/executor_test.dart` | `IK-EXE-*` |
 | 7 | [v2 CLI tool wiring](#7-v2-cli-tool-wiring) | 12 | 12✅ | `v2/issuekit_tool_test.dart` | `IK-CLI` |
-| 8 | [v2 traversal executors](#8-v2-traversal-executors) | 26 | 26✅ | `v2/traversal_executor_test.dart` | `IK-EXE-*` |
+| 8 | [v2 traversal executors](#8-v2-traversal-executors) | 28 | 28✅ | `v2/traversal_executor_test.dart` | `IK-EXE-*` |
 | 9 | [:run-tests CLI](#9-run-tests-cli) | 6 | 6✅ | `v2/run_tests_cli_test.dart` | `IK-RTCLI` |
 | 10 | [Frozen lock guard](#10-frozen-lock-guard) | 4 | 4✅ | `frozen_lock_guard_test.dart` | `FL` |
 | 11 | [Option position](#11-option-position) | 5 | 5✅ | `v2/option_position_test.dart` | `F-SCF13` |
 | 12 | [Result printing](#12-result-printing) | 5 | 5✅ | `v2/result_printing_test.dart` | `IK-OUT` |
-| 13 | [Language fixtures](#13-language-fixtures) | 36 | 36✅ | `integration/language_fixtures_test.dart` | `IK-LANG` |
-| 14 | [:sync, :aggregate, :snapshot](#14-sync-aggregate-snapshot) | 13 | 13✅ | `v2/sync_aggregate_test.dart` | `IK-SYN`, `IK-AGG`, `IK-SNP` |
+| 13 | [Language fixtures](#13-language-fixtures) | 48 | 48✅ | `integration/language_fixtures_test.dart` | `IK-LANG` |
+| 14 | [:sync, :aggregate, :snapshot](#14-sync-aggregate-snapshot) | 14 | 14✅ | `v2/sync_aggregate_test.dart` | `IK-SYN`, `IK-AGG`, `IK-SNP` |
 | 15 | [Options and --project](#15-options-and---project) | 7 | 7✅ | `v2/options_test.dart` | `IK-OPTS` |
 | 16 | [Issues kept in the quests](#16-issues-kept-in-the-quests) | 17 | 17✅ | `quests/quest_issue_service_test.dart` | `IK-QI` |
-| 17 | [Commands on issue items](#17-commands-on-issue-items) | 10 | 10✅ | `v2/quest_issue_commands_test.dart` | `IK-QCMD` |
+| 17 | [Commands on issue items](#17-commands-on-issue-items) | 14 | 14✅ | `v2/quest_issue_commands_test.dart` | `IK-QCMD` |
 | 18 | [Intake and the mirror](#18-intake-and-the-mirror) | 12 | 12✅ | `v2/report_intake_test.dart` | `IK-RPT` |
-| — | **Total** | **320** | **320✅** | — | — |
+| — | **Total** | **346** | **346✅** | — | — |
 
 ---
 
@@ -110,7 +112,7 @@ End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
 | IK-INT-SCN-1 | scans real test files for issue-linked tests | ✅ | `dart test --name 'IK-INT-SCN-1'` |
-| IK-INT-SCN-2 | filters by issue number | ✅ | `dart test --name 'IK-INT-SCN-2'` |
+| IK-INT-SCN-2 | filters by issue id | ✅ | `dart test --name 'IK-INT-SCN-2'` |
 | IK-INT-SCN-3 | handles tests across multiple files | ✅ | `dart test --name 'IK-INT-SCN-3'` |
 | IK-INT-SCN-4 | returns empty for project with no issue-linked tests | ✅ | `dart test --name 'IK-INT-SCN-4'` |
 | IK-INT-VAL-1 | validates project with no issues | ✅ | `dart test --name 'IK-INT-VAL-1'` |
@@ -118,6 +120,7 @@ End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 | IK-INT-VAL-3 | detects regular/promoted conflicts | ✅ | `dart test --name 'IK-INT-VAL-3'` |
 | IK-INT-VAL-4 | --fix removes regular ID when promoted exists | ✅ | `dart test --name 'IK-INT-VAL-4'` |
 | IK-INT-VAL-5 | --fix --dry-run does not modify files | ✅ | `dart test --name 'IK-INT-VAL-5'` |
+| IK-INT-VAL-6 | with a project_id only the project's own regular ids conflict with a promoted test | ✅ | `dart test --name 'IK-INT-VAL-6'` |
 | IK-INT-PRM-1 | promotes regular test ID to issue-linked | ✅ | `dart test --name 'IK-INT-PRM-1'` |
 | IK-INT-PRM-2 | --dry-run shows preview without modifying | ✅ | `dart test --name 'IK-INT-PRM-2'` |
 | IK-INT-PRM-3 | reports not found when test ID absent | ✅ | `dart test --name 'IK-INT-PRM-3'` |
@@ -187,10 +190,10 @@ export, import, and test-link operations against the GitHub issue tracker.
 ## 4. Test scanner service
 
 **Test file:** `test/services/test_scanner_test.dart` — **ID prefixes `IK-SCN`,
-`IK-SCN-BL`, `IK-SCN-ISS`, `IK-SCN-PB`, `IK-SCN-ST`**
+`IK-SCN-GRM`, `IK-SCN-BL`, `IK-SCN-ISS`, `IK-SCN-PB`, `IK-SCN-ST`**
 
 Scans the test sources of every language for IDs and issue linkage
-(`IK-SCN`), filters by issue (`-ISS`), reads the latest baseline (`-BL`),
+(`IK-SCN`), reads the test-id grammar (`-GRM`), filters by issue (`-ISS`), reads the latest baseline (`-BL`),
 parses it (`-PB`) and finds a test's status in it by ID or runner name
 (`-ST`).
 
@@ -206,8 +209,14 @@ parses it (`-PB`) and finds a test's status in it by ID or runner name
 | IK-SCN-6 | detects group-level test IDs | ✅ | `dart test --name 'IK-SCN-6'` |
 | IK-SCN-7 | walks the test sources of every language, not into dependencies, build output, hidden folders or nested projects | ✅ | `dart test --name 'IK-SCN-7'` |
 | IK-SCN-8 | build-output names are skipped directly under the project only; deeper they are ordinary test folders | ✅ | `dart test --name 'IK-SCN-8'` |
-| IK-SCN-9 | a stub `<PROJECT_ID>-<issue>` is read as the issue's test still to be written | ✅ | `dart test --name 'IK-SCN-9'` |
-| IK-SCN-ISS-1 | returns only tests matching the issue number | ✅ | `dart test --name 'IK-SCN-ISS-1'` |
+| IK-SCN-9 | a stub, the issue id alone, is read as the issue's test still to be written | ✅ | `dart test --name 'IK-SCN-9'` |
+| IK-SCN-GRM-1 | an issue-linked id is its issue id and module part (a clash letter, a stub) | ✅ | `dart test --name 'IK-SCN-GRM-1'` |
+| IK-SCN-GRM-2 | a regular id and the old issue form `<PROJECT_ID>-<number>-<part>` are regular | ✅ | `dart test --name 'IK-SCN-GRM-2'` |
+| IK-SCN-GRM-3 | every letter of the date code is read (`äñößü`, `ÄÖÜ`, `Œœ`) | ✅ | `dart test --name 'IK-SCN-GRM-3'` |
+| IK-SCN-GRM-4 | the scanner reads the special letters in a name and a marker | ✅ | `dart test --name 'IK-SCN-GRM-4'` |
+| IK-SCN-GRM-5 | a date code out of its alphabets is no issue id; module parts | ✅ | `dart test --name 'IK-SCN-GRM-5'` |
+| IK-SCN-GRM-6 | a file marked `issuekit: fixture-ids` is not scanned | ✅ | `dart test --name 'IK-SCN-GRM-6'` |
+| IK-SCN-ISS-1 | returns only tests matching the issue id | ✅ | `dart test --name 'IK-SCN-ISS-1'` |
 | IK-SCN-ISS-2 | returns empty when no tests match issue | ✅ | `dart test --name 'IK-SCN-ISS-2'` |
 | IK-SCN-BL-1 | reads the most recent baseline file | ✅ | `dart test --name 'IK-SCN-BL-1'` |
 | IK-SCN-BL-2 | returns null when no baselines exist | ✅ | `dart test --name 'IK-SCN-BL-2'` |
@@ -350,16 +359,18 @@ Traversal-mode executors that operate across scanned projects: promotion
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
 | IK-EXE-SCN-1 | finds issue-linked tests in project | ✅ | `dart test --name 'IK-EXE-SCN-1'` |
-| IK-EXE-SCN-2 | filters by issue number | ✅ | `dart test --name 'IK-EXE-SCN-2'` |
+| IK-EXE-SCN-2 | filters by issue id | ✅ | `dart test --name 'IK-EXE-SCN-2'` |
 | IK-EXE-SCN-3 | returns empty when no issue-linked tests | ✅ | `dart test --name 'IK-EXE-SCN-3'` |
-| IK-EXE-SCN-4 | filters stubs with --missing-tests | ✅ | `dart test --name 'IK-EXE-SCN-4'` |
+| IK-EXE-SCN-4 | marks a stub, the issue id alone | ✅ | `dart test --name 'IK-EXE-SCN-4'` |
 | IK-EXE-PRM-1 | promotes test ID with dry-run | ✅ | `dart test --name 'IK-EXE-PRM-1'` |
-| IK-EXE-PRM-2 | applies rename to source file | ✅ | `dart test --name 'IK-EXE-PRM-2'` |
+| IK-EXE-PRM-2 | applies the rename and records the id in the issue's entry for the project | ✅ | `dart test --name 'IK-EXE-PRM-2'` |
 | IK-EXE-PRM-3 | reports not found in project | ✅ | `dart test --name 'IK-EXE-PRM-3'` |
 | IK-EXE-PRM-4 | fails when missing test-id | ✅ | `dart test --name 'IK-EXE-PRM-4'` |
 | IK-EXE-PRM-5 | fails when missing --issue | ✅ | `dart test --name 'IK-EXE-PRM-5'` |
-| IK-EXE-PRM-6 | handles already-promoted test ID | ✅ | `dart test --name 'IK-EXE-PRM-6'` |
+| IK-EXE-PRM-6 | refuses a test that is already an issue's | ✅ | `dart test --name 'IK-EXE-PRM-6'` |
 | IK-EXE-PRM-7 | handles multiple occurrences in file | ✅ | `dart test --name 'IK-EXE-PRM-7'` |
+| IK-EXE-PRM-8 | refuses a module part the issue has in another project; `--as` takes another | ✅ | `dart test --name 'IK-EXE-PRM-8'` |
+| IK-EXE-PRM-9 | refuses an issue id that does not resolve and a part out of the grammar | ✅ | `dart test --name 'IK-EXE-PRM-9'` |
 | IK-EXE-VAL-1 | validates clean project | ✅ | `dart test --name 'IK-EXE-VAL-1'` |
 | IK-EXE-VAL-2 | detects duplicate project-specific IDs | ✅ | `dart test --name 'IK-EXE-VAL-2'` |
 | IK-EXE-VAL-3 | detects regular+promoted conflict | ✅ | `dart test --name 'IK-EXE-VAL-3'` |
@@ -370,7 +381,7 @@ Traversal-mode executors that operate across scanned projects: promotion
 | IK-EXE-VAL-11 | --fix with dry-run reports would-remove | ✅ | `dart test --name 'IK-EXE-VAL-11'` |
 | IK-EXE-VAL-12 | --fix applies to source file | ✅ | `dart test --name 'IK-EXE-VAL-12'` |
 | IK-EXE-VAL-13 | --fix without conflicts has no fixes | ✅ | `dart test --name 'IK-EXE-VAL-13'` |
-| IK-EXE-SCN-5 | non-numeric issue number falls through to full scan | ✅ | `dart test --name 'IK-EXE-SCN-5'` |
+| IK-EXE-SCN-5 | a positional that is no issue id filters to nothing of it | ✅ | `dart test --name 'IK-EXE-SCN-5'` |
 | IK-EXE-SCN-6 | output contains relative file paths | ✅ | `dart test --name 'IK-EXE-SCN-6'` |
 | IK-EXE-SCN-7 | output contains line numbers | ✅ | `dart test --name 'IK-EXE-SCN-7'` |
 | IK-EXE-FAC-TRV-1 | factory accepts custom TestScanner | ✅ | `dart test --name 'IK-EXE-FAC-TRV-1'` |
@@ -422,7 +433,8 @@ A fixture project per language testkit runs (Dart, Flutter, Go, Rust, Python,
 Java, Kotlin, Scala, JavaScript, TypeScript, C, C++), each with its project
 files, a test source that writes the IDs the way its frameworks do (in a
 free-text name, or a `test-id:` marker comment) and a testkit baseline in
-`testlog/` that lists the tests as its runner reports them. Each command runs
+`testlog/` that lists the tests as its runner reports them; the issues are items
+of the quest `qk` (one closed and archived). Each command runs
 through issuekit's real traversal, so the project's nature must be one the
 command visits.
 
@@ -430,60 +442,74 @@ command visits.
 
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
-| IK-LANG-DART-1 | Dart: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-DART-1'` |
+| IK-LANG-DART-1 | Dart: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-DART-1'` |
 | IK-LANG-DART-2 | Dart: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-DART-2'` |
 | IK-LANG-DART-3 | Dart: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-DART-3'` |
-| IK-LANG-FLUTTER-1 | Flutter: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-FLUTTER-1'` |
+| IK-LANG-DART-4 | Dart: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-DART-4'` |
+| IK-LANG-FLUTTER-1 | Flutter: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-FLUTTER-1'` |
 | IK-LANG-FLUTTER-2 | Flutter: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-FLUTTER-2'` |
 | IK-LANG-FLUTTER-3 | Flutter: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-FLUTTER-3'` |
-| IK-LANG-GO-1 | Go: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-GO-1'` |
+| IK-LANG-FLUTTER-4 | Flutter: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-FLUTTER-4'` |
+| IK-LANG-GO-1 | Go: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-GO-1'` |
 | IK-LANG-GO-2 | Go: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-GO-2'` |
 | IK-LANG-GO-3 | Go: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-GO-3'` |
-| IK-LANG-RUST-1 | Rust: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-RUST-1'` |
+| IK-LANG-GO-4 | Go: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-GO-4'` |
+| IK-LANG-RUST-1 | Rust: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-RUST-1'` |
 | IK-LANG-RUST-2 | Rust: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-RUST-2'` |
 | IK-LANG-RUST-3 | Rust: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-RUST-3'` |
-| IK-LANG-PYTHON-1 | Python: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-PYTHON-1'` |
+| IK-LANG-RUST-4 | Rust: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-RUST-4'` |
+| IK-LANG-PYTHON-1 | Python: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-PYTHON-1'` |
 | IK-LANG-PYTHON-2 | Python: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-PYTHON-2'` |
 | IK-LANG-PYTHON-3 | Python: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-PYTHON-3'` |
-| IK-LANG-JAVA-1 | Java: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-JAVA-1'` |
+| IK-LANG-PYTHON-4 | Python: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-PYTHON-4'` |
+| IK-LANG-JAVA-1 | Java: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-JAVA-1'` |
 | IK-LANG-JAVA-2 | Java: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-JAVA-2'` |
 | IK-LANG-JAVA-3 | Java: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-JAVA-3'` |
-| IK-LANG-KOTLIN-1 | Kotlin: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-KOTLIN-1'` |
+| IK-LANG-JAVA-4 | Java: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-JAVA-4'` |
+| IK-LANG-KOTLIN-1 | Kotlin: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-KOTLIN-1'` |
 | IK-LANG-KOTLIN-2 | Kotlin: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-KOTLIN-2'` |
 | IK-LANG-KOTLIN-3 | Kotlin: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-KOTLIN-3'` |
-| IK-LANG-SCALA-1 | Scala: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-SCALA-1'` |
+| IK-LANG-KOTLIN-4 | Kotlin: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-KOTLIN-4'` |
+| IK-LANG-SCALA-1 | Scala: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-SCALA-1'` |
 | IK-LANG-SCALA-2 | Scala: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-SCALA-2'` |
 | IK-LANG-SCALA-3 | Scala: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-SCALA-3'` |
-| IK-LANG-JAVASCRIPT-1 | JavaScript: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-JAVASCRIPT-1'` |
+| IK-LANG-SCALA-4 | Scala: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-SCALA-4'` |
+| IK-LANG-JAVASCRIPT-1 | JavaScript: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-JAVASCRIPT-1'` |
 | IK-LANG-JAVASCRIPT-2 | JavaScript: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-JAVASCRIPT-2'` |
 | IK-LANG-JAVASCRIPT-3 | JavaScript: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-JAVASCRIPT-3'` |
-| IK-LANG-TYPESCRIPT-1 | TypeScript: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-TYPESCRIPT-1'` |
+| IK-LANG-JAVASCRIPT-4 | JavaScript: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-JAVASCRIPT-4'` |
+| IK-LANG-TYPESCRIPT-1 | TypeScript: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-TYPESCRIPT-1'` |
 | IK-LANG-TYPESCRIPT-2 | TypeScript: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-TYPESCRIPT-2'` |
 | IK-LANG-TYPESCRIPT-3 | TypeScript: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-TYPESCRIPT-3'` |
-| IK-LANG-C-1 | C: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-C-1'` |
+| IK-LANG-TYPESCRIPT-4 | TypeScript: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-TYPESCRIPT-4'` |
+| IK-LANG-C-1 | C: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-C-1'` |
 | IK-LANG-C-2 | C: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-C-2'` |
 | IK-LANG-C-3 | C: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-C-3'` |
-| IK-LANG-CPP-1 | C++: `:scan` finds the issue-linked tests | ✅ | `dart test --name 'IK-LANG-CPP-1'` |
+| IK-LANG-C-4 | C: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-C-4'` |
+| IK-LANG-CPP-1 | C++: `:scan` finds the issue-linked tests: a module part, a stub, an archived issue's test; the old form is regular | ✅ | `dart test --name 'IK-LANG-CPP-1'` |
 | IK-LANG-CPP-2 | C++: `:sync` matches the baseline rows of its runner (testlog/) | ✅ | `dart test --name 'IK-LANG-CPP-2'` |
 | IK-LANG-CPP-3 | C++: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-CPP-3'` |
+| IK-LANG-CPP-4 | C++: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-CPP-4'` |
 
 ## 14. :sync, :aggregate, :snapshot
 
 **Test file:** `test/v2/sync_aggregate_test.dart` — **ID prefixes `IK-SYN`, `IK-AGG`, `IK-SNP`**
 
 The real scanner on a temporary workspace (a Dart and a Go project, testkit
-baselines in `testlog/`), IssueService on tom_github_api's `FakeGitHubServer`,
-each command run through issuekit's ToolRunner traversal.
+baselines in `testlog/`, the issue items of the quest `alpha`), each command run
+through issuekit's ToolRunner traversal; `:snapshot` on IssueService over
+tom_github_api's `FakeGitHubServer`.
 
 **How to test:** `dart test test/v2/sync_aggregate_test.dart`.
 
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
-| IK-SYN-1 | the Sync Report suggests only the changes the tests call for | ✅ | `dart test --name 'IK-SYN-1'` |
-| IK-SYN-2 | an issue in TESTING whose reproduction test still fails is left alone, also with --auto | ✅ | `dart test --name 'IK-SYN-2'` |
-| IK-SYN-3 | --auto applies the changes: a regression is reopened, the others take their new state | ✅ | `dart test --name 'IK-SYN-3'` |
+| IK-SYN-1 | the Sync Report suggests only the moves the tests call for | ✅ | `dart test --name 'IK-SYN-1'` |
+| IK-SYN-2 | an issue in testing whose reproduction test still fails is left alone, also with --auto | ✅ | `dart test --name 'IK-SYN-2'` |
+| IK-SYN-3 | --auto makes the moves by the tool: a regression is reopened, the others take their new status | ✅ | `dart test --name 'IK-SYN-3'` |
 | IK-SYN-4 | --auto under -n applies nothing | ✅ | `dart test --name 'IK-SYN-4'` |
-| IK-SYN-5 | a closed issue whose test fails is a regression; an issue that cannot be read is named | ✅ | `dart test --name 'IK-SYN-5'` |
+| IK-SYN-5 | an archived closed issue whose test fails is a regression, reopened into its live file; an id that names no issue is named | ✅ | `dart test --name 'IK-SYN-5'` |
+| IK-SYN-6 | a verifying issue whose test fails again goes back to testing | ✅ | `dart test --name 'IK-SYN-6'` |
 | IK-AGG-1 | one row per linked test, one column per run across the projects, the changes between the last two results | ✅ | `dart test --name 'IK-AGG-1'` |
 | IK-AGG-2 | with a tests clone it writes the consolidated baseline and the regression report | ✅ | `dart test --name 'IK-AGG-2'` |
 | IK-AGG-3 | -n writes nothing and says what it would write | ✅ | `dart test --name 'IK-AGG-3'` |
@@ -509,7 +535,7 @@ workspace.
 | IK-OPTS-2 | `:search --output` writes the matches in a format | ✅ | `dart test --name 'IK-OPTS-2'` |
 | IK-OPTS-3 | `:summary --output` gives the counts as JSON or rows, and the dashboard as plain | ✅ | `dart test --name 'IK-OPTS-3'` |
 | IK-OPTS-4 | `:scan --output` writes every project's tests as one table after the traversal | ✅ | `dart test --name 'IK-OPTS-4'` |
-| IK-OPTS-5 | `:scan --state` keeps the tests of the issues in that state, listing the issues once | ✅ | `dart test --name 'IK-OPTS-5'` |
+| IK-OPTS-5 | `:scan --state` keeps the tests of the issues at that flow status, read from the issue items | ✅ | `dart test --name 'IK-OPTS-5'` |
 | IK-OPTS-6 | `:edit --module` and `--project` move the test entry; an issue without one changes nothing | ✅ | `dart test --name 'IK-OPTS-6'` |
 | IK-OPTS-7 | `--project` takes a project's id, name or folder name and stores its `project_id`; anything else is refused | ✅ | `dart test --name 'IK-OPTS-7'` |
 
@@ -555,6 +581,10 @@ workspace.
 | IK-QCMD-8 | `:link` records the candidate and change items | ✅ | `dart test --name 'IK-QCMD-8'` |
 | IK-QCMD-9 | `:list` filters by status, severity, product and tags, and hides ended issues unless `--all` | ✅ | `dart test --name 'IK-QCMD-9'` |
 | IK-QCMD-10 | `:validate` reports the issue findings after the traversal, with the project ids of the projects it visited | ✅ | `dart test --name 'IK-QCMD-10'` |
+| IK-QCMD-11 | `:testing` needs a full test of the issue, `:verify` every one passing; the moves are the tool's | ✅ | `dart test --name 'IK-QCMD-11'` |
+| IK-QCMD-12 | `:assign --spec-sections` records the specification sections, `:show` prints them | ✅ | `dart test --name 'IK-QCMD-12'` |
+| IK-QCMD-13 | `:scan --update` writes the entries' ids and scanned, adds an entry; `--missing-tests` lists the entries without a full test | ✅ | `dart test --name 'IK-QCMD-13'` |
+| IK-QCMD-14 | `:rename-issue` rewrites the tests' ids in code and in the entries | ✅ | `dart test --name 'IK-QCMD-14'` |
 
 ## 18. Intake and the mirror
 

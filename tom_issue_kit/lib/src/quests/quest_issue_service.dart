@@ -31,6 +31,16 @@ class QuestIssueException implements Exception {
 List<TomTodoProcess> processesOf(TomItem item) =>
     item.workflow?.processes ?? const [];
 
+/// [testId] with its issue id [oldId] replaced by [newId]: `<old>` and
+/// `<old>-<part>` become `<new>` and `<new>-<part>`; any other id is kept.
+String renamedTestId(String testId, String oldId, String newId) {
+  if (testId == oldId) return newId;
+  if (testId.startsWith('$oldId-')) {
+    return '$newId${testId.substring(oldId.length)}';
+  }
+  return testId;
+}
+
 /// Keeps the GitHub report of an issue (`issue.report`) level with the
 /// issue item (build_tom `issues_in_quests.md` § 7.3).
 abstract interface class ReportMirror {
@@ -416,12 +426,13 @@ class QuestIssueService {
     return (changed: changed, failed: failed);
   }
 
-  /// Adds a test entry for [project] (or sets its [module]) and moves a `new`
-  /// or `analyzed` issue to `assigned`.
+  /// Adds a test entry for [project] (or sets its [module], adds
+  /// [specSections]) and moves a `new` or `analyzed` issue to `assigned`.
   Future<QuestIssue> assign(
     String id, {
     required String project,
     String? module,
+    List<String> specSections = const [],
     FlowActor by = FlowActor.user,
     String? note,
   }) async {
@@ -429,6 +440,61 @@ class QuestIssueService {
     if (issue.status == 'new' || issue.status == 'analyzed') {
       issue = await transition(id, 'assigned', by: by, note: note);
     }
+    return _writeTests(issue, (tests) {
+      final entry = _entryFor(tests, project);
+      if (module != null) entry['module'] = module;
+      if (specSections.isNotEmpty) {
+        entry['spec_sections'] = {
+          ...?(entry['spec_sections'] as List?)?.cast<String>(),
+          ...specSections,
+        }.toList();
+      }
+    });
+  }
+
+  /// Records a scan of issue [id]'s tests: for each project of [idsByProject]
+  /// its entry's `ids` (sorted) and `scanned` [at]; a project without an
+  /// entry gets one (§ 6.3).
+  Future<QuestIssue> recordScan(
+    String id,
+    Map<String, List<String>> idsByProject,
+    DateTime at,
+  ) => _writeTests(get(id), (tests) {
+    for (final MapEntry(key: project, value: ids) in idsByProject.entries) {
+      _entryFor(tests, project)
+        ..['ids'] = ([...ids]..sort())
+        ..['scanned'] = flowMoment(at);
+    }
+  });
+
+  /// Adds [testId] to the `ids` of issue [id]'s entry for [project] (the
+  /// entry created when missing), as `:promote` makes it.
+  Future<QuestIssue> addTestId(String id, String project, String testId) =>
+      _writeTests(get(id), (tests) {
+        final entry = _entryFor(tests, project);
+        entry['ids'] = {
+          ...?(entry['ids'] as List?)?.cast<String>(),
+          testId,
+        }.toList()..sort();
+      });
+
+  /// The entry of [project] in [tests], added when missing.
+  static Map<String, Object?> _entryFor(
+    List<Map<String, Object?>> tests,
+    String project,
+  ) {
+    final existing = tests.where((t) => t['project'] == project).firstOrNull;
+    if (existing != null) return existing;
+    final entry = <String, Object?>{'project': project};
+    tests.add(entry);
+    return entry;
+  }
+
+  /// [issue] with its test entries changed by [change], written.
+  Future<QuestIssue> _writeTests(
+    QuestIssue issue,
+    void Function(List<Map<String, Object?>> tests) change,
+  ) async {
     final map = issue.item.toMap();
     final extra = Map<String, Object?>.of(
       (map['issue'] as Map?)?.cast<String, Object?>() ?? {},
@@ -437,12 +503,7 @@ class QuestIssueService {
       for (final t in (extra['tests'] as List? ?? const []))
         Map<String, Object?>.of((t as Map).cast<String, Object?>()),
     ];
-    final existing = tests.where((t) => t['project'] == project).firstOrNull;
-    if (existing == null) {
-      tests.add({'project': project, 'module': ?module});
-    } else if (module != null) {
-      existing['module'] = module;
-    }
+    change(tests);
     extra['tests'] = tests;
     map['issue'] = extra;
     map['updated'] = _date(_clock());
@@ -598,6 +659,21 @@ class QuestIssueService {
         map['notes'] as String?,
         '[${flowMoment(now)}] renamed from $oldId',
       );
+      final extra = (map['issue'] as Map?)?.cast<String, Object?>();
+      final tests = extra?['tests'] as List?;
+      if (tests != null) {
+        extra!['tests'] = [
+          for (final t in tests)
+            {
+              ...(t as Map).cast<String, Object?>(),
+              if (t['ids'] is List)
+                'ids': [
+                  for (final x in (t['ids'] as List).cast<String>())
+                    renamedTestId(x, oldId, newId),
+                ],
+            },
+        ];
+      }
       final store = _store(issue.file);
       await store.write(TomItem.fromMap(map));
       await store.delete(oldId);

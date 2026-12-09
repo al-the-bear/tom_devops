@@ -34,14 +34,6 @@ part 'quest_issue_executors.dart';
 // Helper Functions
 // =============================================================================
 
-/// Parse an issue number from the first positional argument.
-///
-/// Returns null if the arg is missing or not a valid integer.
-int? _parseIssueNumber(CliArgs args) {
-  if (args.positionalArgs.isEmpty) return null;
-  return int.tryParse(args.positionalArgs.first);
-}
-
 /// Where [m] is: its file relative to the project, and its line.
 String _where(CommandContext context, TestIdMatch m) =>
     '${p.relative(m.filePath, from: context.path)}:${m.line}';
@@ -191,32 +183,53 @@ List<Map<String, dynamic>> _parseImportFile(String content) {
 // Discovery and Querying Executors
 // =============================================================================
 
-/// Executor for :scan command.
+/// Executor for :scan command (build_tom `issues_in_quests.md` § 6.3).
 ///
-/// Scans each project's test sources for issue-linked test IDs. Optionally
-/// filters to one issue number, to the issues in one state (`--state`: the
-/// issues in that state are listed once, from the issue tracker), or to the
-/// stubs (`--missing-tests`). With `--output` the tests of every project are
-/// written after the traversal as one table in that format.
+/// Scans each project's test sources for issue-linked test IDs, optionally
+/// those of one issue (the first positional argument) or of the issues in one
+/// flow status (`--state`). After the traversal:
+/// - `--update` writes each issue's test entries: per scanned project with a
+///   `project_id`, its entry's `ids` and `scanned`; a project whose tests name
+///   an issue without an entry for it gets one;
+/// - `--missing-tests` lists the test entries of the scanned projects
+///   without a full test (a stub or nothing);
+/// - `--output` writes the tests of every project as one table.
 class ScanExecutor extends CommandExecutor {
   final TestScanner scanner;
 
-  /// The issue tracker `--state` reads; null: `--state` is refused.
-  final IssueService? service;
+  /// The workspace's issues.
+  final QuestIssuesFor issues;
 
-  /// The issue numbers in the `--state` state, listed once per run.
-  Future<Set<int>>? _inState;
+  /// The time `scanned` records.
+  final DateTime Function() now;
+
+  /// Per scanned project id, its issue-linked tests.
+  final _byProject = <String, List<TestIdMatch>>{};
+
+  /// The scanned folders without a `project_id`.
+  final _withoutId = <String>[];
 
   /// The tests the projects reported, for `--output`.
   final _rows = <Map<String, Object?>>[];
 
-  ScanExecutor(this.scanner, {this.service});
+  ScanExecutor(this.scanner, this.issues, {DateTime Function()? now})
+    : now = now ?? DateTime.now;
+
+  QuestIssueService? _service;
+  final _statusOf = <String, String?>{};
+
+  /// The flow status of the issue [id], or null when it does not resolve.
+  String? _status(CliArgs args, String id) => _statusOf.putIfAbsent(id, () {
+    final r = (_service ??= issues(args)).resolve(id);
+    return r.issue?.status;
+  });
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    final issueNumber = _parseIssueNumber(args);
+    final issueId = args.positionalArgs.isEmpty
+        ? null
+        : args.positionalArgs.first;
     final opts = args.optionsFor('scan');
-    final missingTests = opts['missing-tests'] == true;
     final state = opts['state'] as String?;
     final (:spec, :error) = _outputSpec(opts['output'] as String?);
     if (error != null) {
@@ -227,51 +240,41 @@ class ScanExecutor extends CommandExecutor {
       );
     }
 
-    List<TestIdMatch> matches;
-    if (issueNumber != null) {
-      matches = scanner.scanForIssue(context.path, issueNumber);
+    final linked = scanner
+        .scanProject(context.path)
+        .where((m) => m.isIssueLinked)
+        .toList();
+    final projectId = _projectIdIn(context.path);
+    if (projectId == null) {
+      if (linked.isNotEmpty) _withoutId.add(context.name);
     } else {
-      matches = scanner
-          .scanProject(context.path)
-          .where((m) => m.isIssueLinked)
-          .toList();
+      _byProject[projectId] = linked;
     }
 
-    if (missingTests) {
-      // Only report issue-linked stubs (no full test ID found)
-      matches = matches.where((m) => m.isStub).toList();
+    var matches = linked;
+    if (issueId != null) {
+      matches = matches.where((m) => m.issueId == issueId).toList();
     }
-
     if (state != null) {
-      final tracker = service;
-      if (tracker == null) {
-        return ItemResult.failure(
-          path: context.path,
-          name: context.name,
-          error: '--state needs the issue tracker',
-        );
-      }
-      final Set<int> numbers;
       try {
-        numbers = await (_inState ??= tracker
-            .listIssues(state: state, includeAll: true)
-            .then((issues) => {for (final i in issues) i.number}));
-      } on Exception catch (e) {
+        matches = matches
+            .where((m) => _status(args, m.issueId!) == state)
+            .toList();
+      } on QuestIssueException catch (e) {
         return ItemResult.failure(
           path: context.path,
           name: context.name,
-          error: 'Failed to list the issues in state $state: $e',
+          error: e.message,
         );
       }
-      matches = matches.where((m) => numbers.contains(m.issueNumber)).toList();
     }
 
     if (spec != null) {
       for (final m in matches) {
         _rows.add({
-          'project': context.name,
+          'project': projectId ?? context.name,
           'testId': m.testId,
-          'issue': m.issueNumber,
+          'issue': m.issueId,
           'file': p.relative(m.filePath, from: context.path),
           'line': m.line,
         });
@@ -287,8 +290,8 @@ class ScanExecutor extends CommandExecutor {
       return ItemResult.success(
         path: context.path,
         name: context.name,
-        message: issueNumber != null
-            ? 'No tests for issue #$issueNumber'
+        message: issueId != null
+            ? 'No tests for issue $issueId'
             : state != null
             ? 'No tests of issues in state $state'
             : 'No issue-linked tests found',
@@ -298,7 +301,8 @@ class ScanExecutor extends CommandExecutor {
     final lines = matches
         .map((m) {
           final file = m.filePath.replaceFirst('${context.path}/', '');
-          return '${m.testId.padRight(16)} $file:${m.line}';
+          return '${m.testId.padRight(20)} $file:${m.line}'
+              '${m.isStub ? ' (stub)' : ''}';
         })
         .join('\n');
 
@@ -309,19 +313,141 @@ class ScanExecutor extends CommandExecutor {
     );
   }
 
-  /// With `--output`: the tests of every project as one table, printed or
-  /// written to the file the spec names.
   @override
   Future<ItemResult?> afterTraversal(
     List<ItemResult> results,
     CliArgs args,
   ) async {
-    final (:spec, error: _) = _outputSpec(
-      args.optionsFor('scan')['output'] as String?,
-    );
-    if (spec == null) return null;
+    final opts = args.optionsFor('scan');
+    final byProject = Map.of(_byProject);
+    final withoutId = List.of(_withoutId);
     final rows = List.of(_rows);
+    _byProject.clear();
+    _withoutId.clear();
     _rows.clear();
+    final parts = <String>[];
+    var success = true;
+    try {
+      if (opts['update'] == true) {
+        parts.add(await _update(args, byProject, withoutId));
+      }
+      if (opts['missing-tests'] == true) {
+        parts.add(_missing(args, byProject));
+      }
+    } on QuestIssueException catch (e) {
+      parts.add(e.message);
+      success = false;
+    }
+    final (:spec, error: _) = _outputSpec(opts['output'] as String?);
+    if (spec != null) parts.add(_written(spec, rows, args.dryRun));
+    if (parts.isEmpty) return null;
+    final text = parts.join('\n\n');
+    return success
+        ? ItemResult.success(path: 'scan', name: 'scan', message: text)
+        : ItemResult(
+            path: 'scan',
+            name: 'scan',
+            success: false,
+            message: text,
+            error: text,
+          );
+  }
+
+  /// `--update`: the entries of every issue a scanned project's tests name
+  /// or that has an entry for a scanned project.
+  Future<String> _update(
+    CliArgs args,
+    Map<String, List<TestIdMatch>> byProject,
+    List<String> withoutId,
+  ) async {
+    final service = _service ??= issues(args);
+    final idsOf = <String, Map<String, List<String>>>{};
+    for (final MapEntry(key: project, value: tests) in byProject.entries) {
+      for (final t in tests) {
+        ((idsOf[t.issueId!] ??= {})[project] ??= []).add(t.testId);
+      }
+    }
+    for (final issue in service.issues(includeArchived: true)) {
+      for (final t in issue.issue.tests) {
+        final project = t['project'];
+        if (project is String && byProject.containsKey(project)) {
+          (idsOf[issue.id] ??= {})[project] ??= [];
+        }
+      }
+    }
+    final at = now();
+    final written = <String>[];
+    final unresolved = <String>[];
+    for (final id in idsOf.keys.toList()..sort()) {
+      final r = service.resolve(id);
+      if (r.issue == null) {
+        unresolved.add(
+          r.retiredQuest != null
+              ? '$id (retired quest ${r.retiredQuest})'
+              : '$id (${r.error})',
+        );
+        continue;
+      }
+      final projects = idsOf[id]!;
+      final summary = [
+        for (final MapEntry(key: project, value: ids) in projects.entries)
+          '$project: ${ids.isEmpty ? '-' : (ids.toSet().toList()..sort()).join(', ')}',
+      ].join('; ');
+      if (!args.dryRun) {
+        await service.recordScan(id, {
+          for (final MapEntry(key: project, value: ids) in projects.entries)
+            project: ids.toSet().toList(),
+        }, at);
+      }
+      written.add('  $id — $summary');
+    }
+    final b = StringBuffer(
+      '${args.dryRun ? 'Would update' : 'Updated'} the test entries of '
+      '${written.length} issue(s)',
+    );
+    if (written.isNotEmpty) b.write(':\n${written.join('\n')}');
+    if (unresolved.isNotEmpty) {
+      b.write('\nNot written (no such issue): ${unresolved.join(', ')}');
+    }
+    if (withoutId.isNotEmpty) {
+      b.write(
+        '\nNot recorded (no project_id in buildkit.yaml): '
+        '${withoutId.join(', ')}',
+      );
+    }
+    return b.toString();
+  }
+
+  /// `--missing-tests`: the live issues' entries for scanned projects
+  /// without a full test.
+  String _missing(CliArgs args, Map<String, List<TestIdMatch>> byProject) {
+    final service = _service ??= issues(args);
+    final rows = <String>[];
+    for (final issue in service.issues()) {
+      for (final t in issue.issue.tests) {
+        final project = t['project'];
+        if (project is! String || !byProject.containsKey(project)) continue;
+        final tests = byProject[project]!.where((m) => m.issueId == issue.id);
+        if (tests.any((m) => !m.isStub)) continue;
+        rows.add(
+          '  ${issue.id} $project: '
+          '${tests.isEmpty ? 'no test' : 'stub only'} (${issue.status})',
+        );
+      }
+    }
+    rows.sort();
+    return rows.isEmpty
+        ? 'Missing tests: none'
+        : 'Missing tests (${rows.length}):\n${rows.join('\n')}';
+  }
+
+  /// `--output`: the tests of every project as one table, as text or
+  /// written to the file the spec names.
+  static String _written(
+    OutputSpec spec,
+    List<Map<String, Object?>> rows,
+    bool dryRun,
+  ) {
     final text = _renderRecords(rows, const [
       'project',
       'testId',
@@ -330,21 +456,23 @@ class ScanExecutor extends CommandExecutor {
       'line',
     ], spec.format);
     final file = spec.filePath;
-    if (file == null) {
-      return ItemResult.success(
-        path: 'scan',
-        name: 'scan',
-        message: text.trimRight(),
-      );
-    }
-    if (!args.dryRun) File(file).writeAsStringSync(text);
-    return ItemResult.success(
-      path: file,
-      name: 'scan',
-      message:
-          '${args.dryRun ? 'Would write' : 'Wrote'} ${rows.length} test(s) '
-          'as ${spec.format.name} to $file',
-    );
+    if (file == null) return text.trimRight();
+    if (!dryRun) File(file).writeAsStringSync(text);
+    return '${dryRun ? 'Would write' : 'Wrote'} ${rows.length} test(s) '
+        'as ${spec.format.name} to $file';
+  }
+}
+
+/// The `project_id` of the project in [folder] (its `buildkit.yaml`), or
+/// null.
+String? _projectIdIn(String folder) {
+  final file = File(p.join(folder, 'buildkit.yaml'));
+  if (!file.existsSync()) return null;
+  try {
+    final doc = loadYaml(file.readAsStringSync());
+    return doc is Map ? doc['project_id']?.toString() : null;
+  } on YamlException {
+    return null;
   }
 }
 
@@ -366,58 +494,78 @@ String rewriteTestId(String content, List<int> lines, String from, String to) {
   return split.join('\n');
 }
 
-/// Executor for :promote command.
+/// Executor for :promote command (build_tom `issues_in_quests.md` § 6.1).
 ///
-/// Promotes a regular test to an issue-linked test by inserting the issue
-/// number into the test ID. The first positional arg is the current test ID,
-/// --issue is the issue number.
+/// Promotes a regular test (`D4SRC-PAR-15`, the first positional argument)
+/// to a test of the issue `--issue` (`TC-alfkqd-PAR-15`): its module part is
+/// `--as`, else the regular ID's project-specific part. The module part is
+/// unique within the issue, across its projects: a part the issue already
+/// has (in the project's sources, or in another project's test entry) is
+/// refused. The new ID is added to the issue's entry for the project.
 class PromoteExecutor extends CommandExecutor {
   final TestScanner scanner;
 
-  PromoteExecutor(this.scanner);
+  /// The workspace's issues.
+  final QuestIssuesFor issues;
+
+  PromoteExecutor(this.scanner, this.issues);
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
+    ItemResult fail(String error) => ItemResult.failure(
+      path: context.path,
+      name: context.name,
+      error: error,
+    );
     if (args.positionalArgs.isEmpty) {
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error: 'Missing required argument: test-id',
-      );
+      return fail('Missing required argument: test-id');
     }
     final testId = args.positionalArgs.first;
-    // The command line gives the option as text.
-    final issueOption = args.optionsFor('promote')['issue'];
-    final issueNumber = issueOption is int
-        ? issueOption
-        : int.tryParse('${issueOption ?? ''}');
-    if (issueNumber == null) {
-      return ItemResult.failure(
-        path: context.path,
-        name: context.name,
-        error: 'Missing required option: --issue',
-      );
+    final opts = args.optionsFor('promote');
+    final issueId = opts['issue']?.toString();
+    if (issueId == null || issueId.isEmpty) {
+      return fail('Missing required option: --issue');
     }
-    final dryRun = args.dryRun;
 
-    // Search for the test ID in this project
     final allTests = scanner.scanProject(context.path);
-    final match = allTests.where((m) => m.testId == testId).toList();
-
-    if (match.isEmpty) {
+    final m = allTests.where((t) => t.testId == testId).firstOrNull;
+    if (m == null) {
       return ItemResult.success(
         path: context.path,
         name: context.name,
         message: 'Test $testId not found in project',
       );
     }
+    if (m.isIssueLinked) {
+      return fail('$testId is already a test of issue ${m.issueId}');
+    }
+    final part = opts['as']?.toString() ?? m.part;
+    if (!isTestIdPart(part)) {
+      return fail(
+        '"$part" is no module part: upper-case letters and digits in '
+        'segments joined by -, starting with a letter or a digit',
+      );
+    }
 
-    // Build new ID: insert issue number after project ID
-    // D4-PAR-15 → D4-42-PAR-15
-    final m = match.first;
-    final newId = '${m.projectId}-$issueNumber-${m.projectSpecific}';
+    final QuestIssue issue;
+    final QuestIssueService service;
+    try {
+      service = issues(args);
+      issue = service.get(issueId);
+    } on QuestIssueException catch (e) {
+      return fail(e.message);
+    }
+    final newId = '${issue.id}-$part';
+    final projectId = _projectIdIn(context.path);
+    final holder = _holderOf(newId, issue, allTests, projectId, context.name);
+    if (holder != null) {
+      return fail(
+        '${issue.id} already has the module part $part (in $holder): give '
+        'another with --as',
+      );
+    }
 
-    if (dryRun) {
+    if (args.dryRun) {
       return ItemResult.success(
         path: context.path,
         name: context.name,
@@ -431,23 +579,49 @@ class PromoteExecutor extends CommandExecutor {
     file.writeAsStringSync(
       rewriteTestId(file.readAsStringSync(), m.lines, testId, newId),
     );
+    if (projectId != null) {
+      await service.addTestId(issue.id, projectId, newId);
+    }
 
     return ItemResult.success(
       path: context.path,
       name: context.name,
-      message: 'Promoted $testId → $newId in ${_where(context, m)}',
+      message:
+          'Promoted $testId → $newId in ${_where(context, m)}'
+          '${projectId == null ? ' (no project_id: not recorded in the issue)' : ''}',
     );
+  }
+
+  /// Where the issue already has [newId]: this project's sources, or another
+  /// project's test entry; null when nowhere.
+  static String? _holderOf(
+    String newId,
+    QuestIssue issue,
+    List<TestIdMatch> here,
+    String? projectId,
+    String projectName,
+  ) {
+    if (here.any((t) => t.testId == newId)) return projectId ?? projectName;
+    for (final t in issue.issue.tests) {
+      if (t['project'] == projectId) continue;
+      final ids = (t['ids'] as List?)?.cast<String>() ?? const [];
+      if (ids.contains(newId)) return '${t['project']}';
+    }
+    return null;
   }
 }
 
 /// Executor for :validate command.
 ///
-/// Checks test ID uniqueness within a project: no duplicate project-specific
-/// IDs, no regular+promoted conflicts, and that all issue numbers in test IDs
-/// reference existing issues in tom_issues.
+/// Per project it checks the test IDs: no ID twice, no regular test beside
+/// the test it was promoted to (`D4SRC-PAR-15` and `TC-alfkqd-PAR-15`). After
+/// the traversal it checks the issues (build_tom `issues_in_quests.md` § 10):
+/// the issue files, ids, quest keys and incoming repositories, and that every
+/// issue-linked test ID resolves (an archived issue's and a retired quest's
+/// do) and its module part is the issue's in one project only.
 ///
 /// With --fix option, automatically removes regular IDs when a promoted version
-/// exists (e.g., removes D4-PAR-15 when D4-42-PAR-15 exists).
+/// exists (e.g., removes D4SRC-PAR-15 when TC-alfkqd-PAR-15 exists).
 class ValidateExecutor extends CommandExecutor {
   final TestScanner scanner;
 
@@ -457,6 +631,9 @@ class ValidateExecutor extends CommandExecutor {
   /// The `project_id`s of the projects the traversal visited, for the check
   /// that no quest key is a project id.
   final _projectIds = <String>{};
+
+  /// The issue-linked tests of the visited projects, with their project.
+  final _linked = <(String, TestIdMatch)>[];
 
   /// The quests' incoming repositories, checked for double claims.
   final IntakeFor intake;
@@ -472,19 +649,6 @@ class ValidateExecutor extends CommandExecutor {
     this.reports,
   });
 
-  /// The `project_id` of the project in [folder] (its `buildkit.yaml`), or
-  /// null.
-  static String? _projectIdIn(String folder) {
-    final file = File(p.join(folder, 'buildkit.yaml'));
-    if (!file.existsSync()) return null;
-    try {
-      final doc = loadYaml(file.readAsStringSync());
-      return doc is Map ? doc['project_id']?.toString() : null;
-    } on YamlException {
-      return null;
-    }
-  }
-
   /// The issue files, ids and keys of the workspace's quests (build_tom
   /// `issues_in_quests.md` § 10): one result, failing on any finding.
   @override
@@ -496,7 +660,8 @@ class ValidateExecutor extends CommandExecutor {
     final notes = <String>[];
     try {
       final service = issues(args);
-      findings = service.validate(projectIds: _projectIds);
+      findings = service.validate(projectIds: _projectIds)
+        ..addAll(_testFindings(service));
       final intakeRepos = await intake(args, service);
       for (final MapEntry(key: repo, value: quests)
           in intakeRepos.claims.entries) {
@@ -536,7 +701,11 @@ class ValidateExecutor extends CommandExecutor {
         error: 'The issue flow facet: ${e.message}',
       );
     } on GitHubException catch (e) {
-      return ItemResult.failure(path: '_ai', name: 'issues', error: 'GitHub: $e');
+      return ItemResult.failure(
+        path: '_ai',
+        name: 'issues',
+        error: 'GitHub: $e',
+      );
     }
     final extra = notes.isEmpty ? '' : '\n${notes.join('\n')}';
     if (findings.isEmpty) {
@@ -544,8 +713,8 @@ class ValidateExecutor extends CommandExecutor {
         path: '_ai',
         name: 'issues',
         message:
-            'Issues: the issue files, ids, quest keys and incoming '
-            'repositories are in order$extra',
+            'Issues: the issue files, ids, quest keys, incoming '
+            'repositories and test ids are in order$extra',
       );
     }
     final text =
@@ -560,11 +729,52 @@ class ValidateExecutor extends CommandExecutor {
     );
   }
 
+  /// The findings on the visited projects' issue-linked tests: an id that
+  /// does not resolve, a module part the issue has in two projects.
+  List<IssueFinding> _testFindings(QuestIssueService service) {
+    final linked = List.of(_linked);
+    _linked.clear();
+    final out = <IssueFinding>[];
+    final resolution = <String, IssueResolution>{};
+    final projectsOf = <String, Set<String>>{};
+    for (final (project, t) in linked) {
+      final r = resolution.putIfAbsent(
+        t.issueId!,
+        () => service.resolve(t.issueId!),
+      );
+      if (!r.resolves) {
+        out.add(
+          IssueFinding(
+            'test-id',
+            t.testId,
+            'in $project names no issue: ${r.error}',
+          ),
+        );
+      }
+      if (!t.isStub) (projectsOf[t.testId] ??= {}).add(project);
+    }
+    for (final MapEntry(key: id, value: projects) in projectsOf.entries) {
+      if (projects.length < 2) continue;
+      out.add(
+        IssueFinding(
+          'test-id',
+          id,
+          'in ${(projects.toList()..sort()).join(' and ')}: a module part is '
+              'unique within its issue',
+        ),
+      );
+    }
+    return out;
+  }
+
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
     final projectId = _projectIdIn(context.path);
     if (projectId != null) _projectIds.add(projectId);
     final allTests = scanner.scanProject(context.path);
+    for (final t in allTests) {
+      if (t.isIssueLinked) _linked.add((projectId ?? context.name, t));
+    }
     if (allTests.isEmpty) {
       return ItemResult.success(
         path: context.path,
@@ -579,35 +789,26 @@ class ValidateExecutor extends CommandExecutor {
     final warnings = <String>[];
     final fixed = <String>[];
 
-    // Identify regular + promoted conflicts first (for Check 2)
-    // These should not be reported as duplicates in Check 1 when --fix is used
-    final regularIds = allTests.where((t) => !t.isIssueLinked).toList();
-    final issueLinkedIds = allTests.where((t) => t.isIssueLinked).toSet();
-    final conflictPairs = <String, (TestIdMatch, TestIdMatch)>{};
-
-    for (final regular in regularIds) {
-      for (final linked in issueLinkedIds) {
-        if (regular.projectId == linked.projectId &&
-            regular.projectSpecific == linked.projectSpecific) {
-          final key = '${regular.projectId}-${regular.projectSpecific}';
-          conflictPairs[key] = (regular, linked);
+    // A regular test of this project beside the test it was promoted to: the
+    // regular ID's project-specific part is the issue-linked ID's module part.
+    final conflictPairs = <(TestIdMatch, TestIdMatch)>[];
+    for (final regular in allTests.where(
+      (t) => !t.isIssueLinked && (projectId == null || t.prefix == projectId),
+    )) {
+      for (final linked in allTests.where((t) => t.isIssueLinked)) {
+        if (!linked.isStub && regular.part == linked.part) {
+          conflictPairs.add((regular, linked));
         }
       }
     }
 
-    // Check 1: Duplicate project-specific IDs within a project
-    // Skip pairs that are regular+promoted conflicts (handled in Check 2)
-    final byProjectSpecific = <String, List<TestIdMatch>>{};
+    // Check 1: an ID twice in the project.
+    final byId = <String, List<TestIdMatch>>{};
     for (final test in allTests) {
-      final key = '${test.projectId}-${test.projectSpecific}';
-      byProjectSpecific.putIfAbsent(key, () => []).add(test);
+      byId.putIfAbsent(test.testId, () => []).add(test);
     }
-    for (final entry in byProjectSpecific.entries) {
+    for (final entry in byId.entries) {
       if (entry.value.length > 1) {
-        // Skip if this is a regular+promoted conflict pair (handled in Check 2)
-        if (conflictPairs.containsKey(entry.key) && entry.value.length == 2) {
-          continue;
-        }
         final locations = entry.value
             .map((m) => _where(context, m))
             .join(' AND ');
@@ -616,9 +817,9 @@ class ValidateExecutor extends CommandExecutor {
     }
 
     // Check 2: Regular + promoted conflict
-    // If D4-PAR-15 and D4-42-PAR-15 both exist, that's a conflict
+    // If D4SRC-PAR-15 and TC-alfkqd-PAR-15 both exist, that's a conflict
     // With --fix, remove the regular ID from source
-    for (final pair in conflictPairs.values) {
+    for (final pair in conflictPairs) {
       final (regular, linked) = pair;
       if (fix) {
         // Auto-fix: remove regular ID, keep promoted
@@ -710,24 +911,28 @@ class ValidateExecutor extends CommandExecutor {
 // Workflow Integration Executors
 // =============================================================================
 
-/// Executor for :sync command.
+/// Executor for :sync command (build_tom `issues_in_quests.md` § 6.3).
 ///
 /// Per project it reads the issue-linked tests and their latest baseline
-/// status; after the traversal it reads each issue's state and writes the
-/// Sync Report: the issues whose state the tests call for changing.
-/// - an issue RESOLVED or CLOSED whose test now fails: a regression,
-///   reopened (back to NEW);
-/// - an issue NEW, ANALYZED or ASSIGNED with a full test: TESTING;
-/// - an issue in TESTING whose tests all pass: VERIFYING.
-/// With `--auto` (and without `-n`) the changes are applied.
+/// status; after the traversal it reads each issue item (an archived one
+/// included) and writes the Sync Report: the issues whose flow the tests call
+/// for moving, each move one the flow allows the tool:
+/// - `resolved` or `closed` with a failing test: a regression, back to `new`
+///   (an archived issue moves back to its live file);
+/// - `assigned` with a full test: `testing`;
+/// - `testing` whose tests all pass: `verifying`;
+/// - `verifying` with a failing test: back to `testing`.
+/// With `--auto` (and without `-n`) the moves are made, by `tool`.
 class SyncExecutor extends CommandExecutor {
   final TestScanner scanner;
-  final IssueService service;
 
-  /// The linked tests the projects reported, by issue number.
-  final _tests = <int, List<_LinkedTest>>{};
+  /// The workspace's issues.
+  final QuestIssuesFor issues;
 
-  SyncExecutor(this.scanner, this.service);
+  /// The linked tests the projects reported, by issue id.
+  final _tests = <String, List<_LinkedTest>>{};
+
+  SyncExecutor(this.scanner, this.issues);
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
@@ -758,7 +963,7 @@ class SyncExecutor extends CommandExecutor {
         failing++;
       }
       _tests
-          .putIfAbsent(t.issueNumber!, () => [])
+          .putIfAbsent(t.issueId!, () => [])
           .add(_LinkedTest(t.testId, status));
     }
 
@@ -782,39 +987,46 @@ class SyncExecutor extends CommandExecutor {
     CliArgs args,
   ) async {
     if (_tests.isEmpty) return null;
+    final byIssue = Map.of(_tests);
+    _tests.clear();
     final apply = args.optionsFor('sync')['auto'] == true && !args.dryRun;
     final rows = <List<String>>[];
     final notChecked = <String>[];
     final failed = <String>[];
     var applied = 0;
+    final QuestIssueService service;
+    try {
+      service = issues(args);
+    } on QuestIssueException catch (e) {
+      return ItemResult.failure(path: '_ai', name: 'sync', error: e.message);
+    }
 
-    for (final number in _tests.keys.toList()..sort()) {
-      final tests = _tests[number]!;
-      final GitHubIssue issue;
-      try {
-        issue = await service.getIssue(number);
-      } on Exception catch (e) {
-        notChecked.add('#$number: $e');
+    for (final id in byIssue.keys.toList()..sort()) {
+      final tests = byIssue[id]!;
+      final r = service.resolve(id);
+      final issue = r.issue;
+      if (issue == null) {
+        notChecked.add(
+          r.retiredQuest != null
+              ? '$id: retired quest ${r.retiredQuest}'
+              : '$id: ${r.error}',
+        );
         continue;
       }
-      final current = issue.state == 'closed'
-          ? 'closed'
-          : issue.labels
-                .map((l) => l.name)
-                .firstWhere(_stateLabels.contains, orElse: () => 'new');
+      final current = issue.status;
       final failingIds = [
         for (final t in tests)
           if (t.status != null && !t.status!.startsWith('OK')) t.testId,
       ];
       final allPass = tests.every((t) => t.status?.startsWith('OK') ?? false);
+      final failText =
+          '${failingIds.join(', ')} '
+          '${failingIds.length == 1 ? 'fails' : 'fail'}';
 
       final (String, String)? change = switch (current) {
-        'resolved' || 'closed' when failingIds.isNotEmpty => (
-          'new',
-          'Regression: ${failingIds.join(', ')} '
-              '${failingIds.length == 1 ? 'fails' : 'fail'}',
-        ),
-        'new' || 'analyzed' || 'assigned' => (
+        'resolved' ||
+        'closed' when failingIds.isNotEmpty => ('new', 'Regression: $failText'),
+        'assigned' => (
           'testing',
           'Full test ${tests.map((t) => t.testId).join(', ')} found',
         ),
@@ -822,29 +1034,30 @@ class SyncExecutor extends CommandExecutor {
           'verifying',
           'All ${tests.length} test(s) pass',
         ),
+        'verifying' when failingIds.isNotEmpty => ('testing', failText),
         _ => null,
       };
       if (change == null) continue;
       final (target, reason) = change;
       rows.add([
-        '#$number',
-        current.toUpperCase(),
-        '→ ${target.toUpperCase()}',
+        id,
+        '$current${issue.archived ? ' (archived)' : ''}',
+        '→ $target',
         reason,
       ]);
       if (!apply) continue;
       try {
-        if (target == 'new') {
-          await service.reopenIssue(number, note: '$reason (:sync)');
-        } else {
-          await service.updateIssue(issueNumber: number, state: target);
-        }
+        await service.transition(
+          id,
+          target,
+          by: FlowActor.tool,
+          note: '$reason (:sync)',
+        );
         applied++;
-      } on Exception catch (e) {
-        failed.add('#$number: $e');
+      } on QuestIssueException catch (e) {
+        failed.add(e.message);
       }
     }
-    _tests.clear();
 
     final report = StringBuffer('Sync Report\n===========\n\n');
     if (rows.isEmpty) {
@@ -869,13 +1082,13 @@ class SyncExecutor extends CommandExecutor {
         );
     }
     if (notChecked.isNotEmpty) {
-      report.writeln('Not checked (issue not read): ${notChecked.join('; ')}');
+      report.writeln('Not checked (no such issue): ${notChecked.join('; ')}');
     }
     final text = report.toString().trimRight();
     return failed.isEmpty
-        ? ItemResult.success(path: 'tom_issues', name: 'sync', message: text)
+        ? ItemResult.success(path: '_ai', name: 'sync', message: text)
         : ItemResult(
-            path: 'tom_issues',
+            path: '_ai',
             name: 'sync',
             success: false,
             message: text,
@@ -888,16 +1101,6 @@ class SyncExecutor extends CommandExecutor {
 /// column with.
 String _trimLines(String text) =>
     text.split('\n').map((l) => l.trimRight()).join('\n');
-
-/// The state labels of an issue, in lifecycle order.
-const _stateLabels = [
-  'new',
-  'analyzed',
-  'assigned',
-  'testing',
-  'verifying',
-  'resolved',
-];
 
 /// A linked test as `:sync` saw it in its project: its ID and its latest
 /// baseline status (null: not in the baseline).
@@ -954,10 +1157,10 @@ class AggregateExecutor extends CommandExecutor {
       final results = history.resultsOf(t);
       _rows.add(
         _AggregateRow(
-          projectId: t.projectId,
+          projectId: _projectIdIn(context.path) ?? context.name,
           testId: t.testId,
           description: t.name,
-          issue: t.issueNumber!,
+          issue: t.issueId!,
           results: {
             if (results != null)
               for (var r = 0; r < history.runs.length; r++)
@@ -1001,7 +1204,7 @@ class AggregateExecutor extends CommandExecutor {
       r.projectId,
       r.testId,
       r.description,
-      '#${r.issue}',
+      r.issue,
       for (final run in runs) r.results[run] ?? '',
     ];
     final table = [for (final r in rows) cells(r)];
@@ -1074,7 +1277,7 @@ class AggregateExecutor extends CommandExecutor {
   }
 
   /// Each test's change between its last two results, as
-  /// `Regression: <id> (#n) OK → X`, `Fix: ... X → OK` and
+  /// `Regression: <test id> (<issue id>) OK → X`, `Fix: ... X → OK` and
   /// `New failure: ... -- → X`.
   static List<String> _changes(List<_AggregateRow> rows, List<String> runs) {
     final out = <String>[];
@@ -1086,7 +1289,7 @@ class AggregateExecutor extends CommandExecutor {
       if (seen.isEmpty) continue;
       final last = seen.last;
       final previous = seen.length > 1 ? seen[seen.length - 2] : null;
-      final who = '${r.testId} (#${r.issue})';
+      final who = '${r.testId} (${r.issue})';
       if (previous == 'OK' && last == 'X') {
         out.add('Regression: $who OK → X');
       } else if (previous == 'X' && last == 'OK') {
@@ -1112,7 +1315,7 @@ class _AggregateRow {
   final String projectId;
   final String testId;
   final String description;
-  final int issue;
+  final String issue;
 
   /// Run (`MMDD_HHMM`) -> result (`OK`, `X`, `-`).
   final Map<String, String> results;
@@ -1685,6 +1888,7 @@ Map<String, CommandExecutor> createIssuekitExecutors({
   QuestIssuesFor? issues,
   ReportDeskFor? reports,
   IntakeFor? intake,
+  ProjectFoldersFor? projectFolders,
 }) {
   final testScanner = scanner ?? TestScanner();
   return {
@@ -1696,6 +1900,7 @@ Map<String, CommandExecutor> createIssuekitExecutors({
       issues ?? workspaceQuestIssues,
       reports,
       intake ?? workspaceIntake,
+      projectFolders ?? workspaceProjectFolders,
     ).entries)
       key: ResultPrintingExecutor(
         value,
@@ -1785,6 +1990,7 @@ Map<String, CommandExecutor> _executors(
   QuestIssuesFor issues,
   ReportDeskFor? reports,
   IntakeFor intake,
+  ProjectFoldersFor projectFolders,
 ) {
   return {
     // Issues kept in the quests (QuestIssueService)
@@ -1792,8 +1998,20 @@ Map<String, CommandExecutor> _executors(
     'edit': EditIssueExecutor(issues),
     'analyze': AnalyzeExecutor(issues, projects: projects),
     'assign': AssignExecutor(issues, projects: projects),
-    'testing': TransitionExecutor(issues, 'testing', 'testing'),
-    'verify': TransitionExecutor(issues, 'verify', 'verifying'),
+    'testing': TestedTransitionExecutor(
+      issues,
+      'testing',
+      'testing',
+      scanner: testScanner,
+      projectFolders: projectFolders,
+    ),
+    'verify': TestedTransitionExecutor(
+      issues,
+      'verify',
+      'verifying',
+      scanner: testScanner,
+      projectFolders: projectFolders,
+    ),
     'resolve': TransitionExecutor(issues, 'resolve', 'resolved'),
     'close': TransitionExecutor(issues, 'close', 'closed'),
     'reopen': TransitionExecutor(issues, 'reopen', 'new'),
@@ -1803,7 +2021,11 @@ Map<String, CommandExecutor> _executors(
     'status': StatusExecutor(issues),
     'archive': ArchiveExecutor(issues),
     'move-issue': MoveIssueExecutor(issues),
-    'rename-issue': RenameIssueExecutor(issues),
+    'rename-issue': RenameIssueExecutor(
+      issues,
+      scanner: testScanner,
+      projectFolders: projectFolders,
+    ),
     'link': LinkExecutor(issues),
     'incoming': IncomingExecutor(issues, reports),
     'accept': AcceptExecutor(issues, reports),
@@ -1813,10 +2035,10 @@ Map<String, CommandExecutor> _executors(
     'list': ListExecutor(issues),
     'show': ShowExecutor(issues),
     'search': SearchExecutor(issues),
-    'scan': ScanExecutor(testScanner, service: service),
+    'scan': ScanExecutor(testScanner, issues),
     'summary': SummaryExecutor(issues),
     // Test Management
-    'promote': PromoteExecutor(testScanner),
+    'promote': PromoteExecutor(testScanner, issues),
     'validate': ValidateExecutor(
       testScanner,
       issues,
@@ -1824,7 +2046,7 @@ Map<String, CommandExecutor> _executors(
       reports: reports,
     ),
     // Workflow Integration
-    'sync': SyncExecutor(testScanner, service),
+    'sync': SyncExecutor(testScanner, issues),
     'aggregate': AggregateExecutor(testScanner, testsClone: testsClone),
     'export': ExportExecutor(service, projects: projects),
     'import': ImportExecutor(service),

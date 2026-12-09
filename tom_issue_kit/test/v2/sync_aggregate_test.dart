@@ -1,16 +1,19 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// `:sync` and `:aggregate` across projects: the real scanner on a temporary
-/// workspace, IssueService on tom_github_api's FakeGitHubServer, each command
-/// run through issuekit's ToolRunner traversal.
+/// workspace with an `_ai` folder (the quest `alpha`, key `AL`), each command
+/// run through issuekit's ToolRunner traversal; `:snapshot` on IssueService
+/// over tom_github_api's FakeGitHubServer.
 ///
-/// `:sync` reads each issue's state and suggests only the changes the tests
-/// call for: a regression of a RESOLVED or CLOSED issue (reopened), TESTING
-/// for an issue with a full test, VERIFYING for an issue in TESTING whose
-/// tests all pass; `--auto` applies them. `:aggregate` merges the baselines'
+/// `:sync` reads each issue item's flow status and suggests only the moves
+/// the tests call for: a regression of a `resolved` or `closed` issue
+/// (reopened, an archived one moved back to its live file), `testing` for an
+/// `assigned` issue with a full test, `verifying` for an issue in `testing`
+/// whose tests all pass; `--auto` makes them, by the tool. `:aggregate` merges the baselines'
 /// runs into the consolidated baseline and writes it, with the regression
 /// report, into the tests clone. `:snapshot` writes the trackers' issues
 /// there, in the form `:import` reads back.
 ///
-/// Test IDs: IK-SYN-1..5, IK-AGG-1..5, IK-SNP-1..3.
+/// Test IDs: IK-SYN-1..6, IK-AGG-1..5, IK-SNP-1..3.
 @TestOn('vm')
 library;
 
@@ -24,6 +27,8 @@ import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
 import 'package:tom_github_api/testing.dart';
 import 'package:tom_github_api/tom_github_api.dart';
+import 'package:tom_issue_kit/src/quests/issue_flow.dart';
+import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/services/issue_service.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
@@ -50,9 +55,6 @@ void main() {
     );
   }
 
-  Set<String> labelsOf(int number) =>
-      server.repo(_issues).issues[number]!.labels;
-
   setUp(() {
     ws = Directory(
       Directory.systemTemp
@@ -60,30 +62,31 @@ void main() {
           .resolveSymbolicLinksSync(),
     );
     write('buildkit_master.yaml', '');
+    write('_ai/quests/alpha/quest.yaml', 'type: folder\nkey: AL\n');
     write('alpha/pubspec.yaml', 'name: alpha\n');
     write('alpha/buildkit.yaml', 'project_id: AL\n');
     write('alpha/test/a_test.dart', '''
 void main() {
-  test('AL-1-X-1: one passes again', () {});
-  test('AL-2-X-2: two fails', () {});
-  test('AL-3-X-3: three passes', () {});
-  test('AL-4-X-4: four, new failure', () {});
-  test('AL-5: five is a stub', () {});
+  test('AL-alfkAB-X-1: one passes again', () {});
+  test('AL-alfkAC-X-2: two fails', () {});
+  test('AL-alfkAD-X-3: three passes', () {});
+  test('AL-alfkAE-X-4: four, new failure', () {});
+  test('AL-alfkAF: five is a stub', () {});
 }
 ''');
     write('alpha/testlog/baseline_0211_0800.csv', '''
 ID,Groups,Description,Baseline [02-10 08:00],[02-11 08:00]
-AL-1-X-1,,one passes again,X/OK,OK/OK
-AL-2-X-2,,two fails,OK/OK,X/OK
-AL-3-X-3,,three passes,OK/OK,OK/OK
-AL-4-X-4,,"four, new failure",,X/OK
+AL-alfkAB-X-1,,one passes again,X/OK,OK/OK
+AL-alfkAC-X-2,,two fails,OK/OK,X/OK
+AL-alfkAD-X-3,,three passes,OK/OK,OK/OK
+AL-alfkAE-X-4,,"four, new failure",,X/OK
 
 ''');
     write('beta/go.mod', 'module example.com/beta\n');
     write('beta/buildkit.yaml', 'project_id: BE\n');
     write(
       'beta/b_test.go',
-      'package beta\n\n// test-id: BE-3-Y-1\nfunc TestY(t *testing.T) {}\n',
+      'package beta\n\n// test-id: AL-alfkAD-Y-1\nfunc TestY(t *testing.T) {}\n',
     );
     write('beta/testlog/baseline_0211_0900.csv', '''
 ID,Groups,Description,Baseline [02-11 09:00]
@@ -120,15 +123,38 @@ ID,Groups,Description,Baseline [02-11 09:00]
     return (out.toString(), result);
   }
 
-  group('IK-SYN: :sync [2026-12-03]', () {
-    setUp(() {
-      issue(1, {'testing', 'project:AL'});
-      issue(2, {'resolved', 'severity:high', 'project:AL'});
-      issue(3, {'testing', 'project:AL', 'project:BE'});
-      issue(4, {'assigned', 'project:AL'});
+  /// The issues of the workspace, created at [at].
+  QuestIssueService quests([DateTime? at]) => QuestIssueService(
+    aiRoot: p.join(ws.path, '_ai'),
+    clock: () => at ?? DateTime.utc(2026, 12, 9),
+  );
+
+  /// Creates the issue `AL-alfkA<T[second]>` (created 2026-12-06 10:00:<second>
+  /// UTC) and moves it along [path] by the user.
+  Future<String> issueAt(int second, List<String> path) async {
+    final service = quests(DateTime.utc(2026, 12, 6, 10, 0, second));
+    final id = (await service.create(
+      quest: 'alpha',
+      title: 'Issue $second',
+    )).id;
+    for (final to in path) {
+      await service.transition(id, to);
+    }
+    return id;
+  }
+
+  const toTesting = ['assigned', 'testing'];
+  const toResolved = ['assigned', 'testing', 'verifying', 'resolved'];
+
+  group('IK-SYN: :sync [2026-12-09]', () {
+    setUp(() async {
+      expect(await issueAt(1, toTesting), 'AL-alfkAB');
+      expect(await issueAt(2, toResolved), 'AL-alfkAC');
+      expect(await issueAt(3, toTesting), 'AL-alfkAD');
+      expect(await issueAt(4, ['assigned']), 'AL-alfkAE');
     });
 
-    test('IK-SYN-1: the report suggests only the changes the tests call '
+    test('IK-SYN-1: the report suggests only the moves the tests call '
         'for', () async {
       final (out, result) = await run([':sync']);
 
@@ -136,94 +162,136 @@ ID,Groups,Description,Baseline [02-11 09:00]
       expect(out, contains('Sync Report'));
       expect(
         out,
-        matches(RegExp(r'#1 +TESTING +→ VERIFYING +All 1 test\(s\) pass')),
+        matches(
+          RegExp(r'AL-alfkAB +testing +→ verifying +All 1 test\(s\) pass'),
+        ),
       );
       expect(
         out,
-        matches(RegExp(r'#2 +RESOLVED +→ NEW +Regression: AL-2-X-2 fails')),
+        matches(
+          RegExp(
+            r'AL-alfkAC +resolved +→ new +Regression: AL-alfkAC-X-2 fails',
+          ),
+        ),
       );
       expect(
         out,
-        matches(RegExp(r'#3 +TESTING +→ VERIFYING +All 2 test\(s\) pass')),
+        matches(
+          RegExp(r'AL-alfkAD +testing +→ verifying +All 2 test\(s\) pass'),
+        ),
         reason: 'one test in each project',
       );
       expect(
         out,
-        matches(RegExp(r'#4 +ASSIGNED +→ TESTING +Full test AL-4-X-4 found')),
+        matches(
+          RegExp(
+            r'AL-alfkAE +assigned +→ testing +Full test AL-alfkAE-X-4 found',
+          ),
+        ),
       );
       expect(out, contains('Run with --auto to apply changes.'));
-      expect(labelsOf(2), contains('resolved'), reason: 'nothing applied');
+      expect(quests().get('AL-alfkAC').status, 'resolved');
     });
 
-    test('IK-SYN-2: an issue in TESTING whose reproduction test still fails '
+    test('IK-SYN-2: an issue in testing whose reproduction test still fails '
         'is left alone, also with --auto', () async {
-      issue(5, {'testing'});
+      expect(await issueAt(5, toTesting), 'AL-alfkAF');
       write(
         'alpha/test/c_test.dart',
-        "void main() { test('AL-5-Z-1: still fails', () {}); }\n",
+        "void main() { test('AL-alfkAF-Z-1: still fails', () {}); }\n",
       );
       write('alpha/testlog/baseline_0211_0800.csv', '''
 ID,Groups,Description,Baseline [02-11 08:00]
-AL-5-Z-1,,still fails,X/OK
+AL-alfkAF-Z-1,,still fails,X/OK
 
 ''');
 
       final (out, _) = await run([':sync', '--auto']);
 
-      expect(out, isNot(contains('#5 ')), reason: out);
-      expect(labelsOf(5), {'testing'});
+      expect(out, isNot(contains('AL-alfkAF ')), reason: out);
+      expect(quests().get('AL-alfkAF').status, 'testing');
     });
 
-    test('IK-SYN-3: --auto applies the changes: a regression is reopened, '
-        'the others take their new state', () async {
+    test('IK-SYN-3: --auto makes the moves by the tool: a regression is '
+        'reopened, the others take their new status', () async {
       final (out, result) = await run([':sync', '--auto']);
 
       expect(result.success, isTrue, reason: out);
       expect(out, contains('Applied 4 change(s).'));
-      expect(labelsOf(1), contains('verifying'));
-      expect(labelsOf(1), isNot(contains('testing')));
-      expect(labelsOf(2), containsAll(['new', 'severity:high', 'project:AL']));
-      expect(labelsOf(2), isNot(contains('resolved')));
-      expect(
-        server.repo(_issues).issues[2]!.comments.single.body,
-        contains('Regression: AL-2-X-2 fails'),
-      );
-      expect(labelsOf(4), contains('testing'));
+      final service = quests();
+      expect(service.get('AL-alfkAB').status, 'verifying');
+      expect(service.get('AL-alfkAD').status, 'verifying');
+      expect(service.get('AL-alfkAE').status, 'testing');
+      final reopened = service.get('AL-alfkAC');
+      expect(reopened.status, 'new');
+      expect(reopened.flow!.history.last.by, FlowActor.tool.name);
+      expect(reopened.item.notes, contains('Regression: AL-alfkAC-X-2 fails'));
     });
 
     test('IK-SYN-4: --auto under -n applies nothing', () async {
       final (out, _) = await run([':sync', '--auto', '-n']);
 
       expect(out, contains('Dry run: nothing applied.'));
-      expect(labelsOf(2), contains('resolved'));
-      expect(labelsOf(4), contains('assigned'));
+      expect(quests().get('AL-alfkAC').status, 'resolved');
+      expect(quests().get('AL-alfkAE').status, 'assigned');
     });
 
-    test(
-      'IK-SYN-5: a closed issue whose test fails is a regression; an '
-      'issue that cannot be read is named, the rest still reported',
-      () async {
-        issue(6, {'resolved'}, state: 'closed');
-        write(
-          'alpha/test/d_test.dart',
-          "void main() {\n  test('AL-6-W-1: w', () {});\n"
-              "  test('AL-77-V-1: v', () {});\n}\n",
-        );
-        write('alpha/testlog/baseline_0211_0800.csv', '''
+    test('IK-SYN-5: an archived closed issue whose test fails is a '
+        'regression, reopened into its live file; an id that names no issue '
+        'is named, the rest still reported', () async {
+      expect(await issueAt(6, [...toResolved, 'closed']), 'AL-alfkAG');
+      await quests().archive(quest: 'alpha');
+      expect(quests().get('AL-alfkAG').archived, isTrue);
+      write(
+        'alpha/test/d_test.dart',
+        "void main() {\n  test('AL-alfkAG-W-1: w', () {});\n"
+            "  test('AL-alfkBR-V-1: v', () {});\n}\n",
+      );
+      write('alpha/testlog/baseline_0211_0800.csv', '''
 ID,Groups,Description,Baseline [02-11 08:00]
-AL-6-W-1,,w,X/OK
+AL-alfkAG-W-1,,w,X/OK
 
 ''');
 
-        final (out, _) = await run([':sync']);
+      final (out, _) = await run([':sync']);
+      expect(
+        out,
+        matches(
+          RegExp(
+            r'AL-alfkAG +closed \(archived\) +→ new +Regression: '
+            r'AL-alfkAG-W-1 fails',
+          ),
+        ),
+      );
+      expect(out, contains('Not checked (no such issue): AL-alfkBR: no issue'));
 
-        expect(
-          out,
-          matches(RegExp(r'#6 +CLOSED +→ NEW +Regression: AL-6-W-1 fails')),
-        );
-        expect(out, contains('Not checked (issue not read): #77'));
-      },
-    );
+      await run([':sync', '--auto']);
+      final reopened = quests().get('AL-alfkAG');
+      expect(reopened.status, 'new');
+      expect(reopened.archived, isFalse);
+    });
+
+    test('IK-SYN-6: a verifying issue whose test fails again goes back to '
+        'testing [2026-12-09]', () async {
+      expect(
+        await issueAt(7, ['assigned', 'testing', 'verifying']),
+        'AL-alfkAH',
+      );
+      write(
+        'alpha/test/e_test.dart',
+        "void main() { test('AL-alfkAH-V-1: v', () {}); }\n",
+      );
+      write('alpha/testlog/baseline_0211_0800.csv', '''
+ID,Groups,Description,Baseline [02-11 08:00]
+AL-alfkAH-V-1,,v,X/OK
+
+''');
+
+      final (out, _) = await run([':sync', '--auto']);
+
+      expect(out, matches(RegExp(r'AL-alfkAH +verifying +→ testing')));
+      expect(quests().get('AL-alfkAH').status, 'testing');
+    });
   });
 
   group('IK-AGG: :aggregate [2026-12-03]', () {
@@ -243,14 +311,20 @@ AL-6-W-1,,w,X/OK
       );
       expect(
         out,
-        matches(RegExp(r'AL +AL-1-X-1 +one passes again +#1 +X +OK')),
+        matches(
+          RegExp(r'AL +AL-alfkAB-X-1 +one passes again +AL-alfkAB +X +OK'),
+        ),
       );
-      expect(out, matches(RegExp(r'BE +BE-3-Y-1 +TestY +#3 +OK')));
-      expect(out, isNot(contains('AL-5 ')), reason: 'a stub has no results');
-      expect(out, contains('Regression: AL-2-X-2 (#2) OK → X'));
-      expect(out, contains('Fix: AL-1-X-1 (#1) X → OK'));
-      expect(out, contains('New failure: AL-4-X-4 (#4) -- → X'));
-      expect(out, isNot(contains('AL-3-X-3 (#3)')));
+      expect(out, matches(RegExp(r'BE +AL-alfkAD-Y-1 +TestY +AL-alfkAD +OK')));
+      expect(
+        out,
+        isNot(contains('AL-alfkAF ')),
+        reason: 'a stub has no results',
+      );
+      expect(out, contains('Regression: AL-alfkAC-X-2 (AL-alfkAC) OK → X'));
+      expect(out, contains('Fix: AL-alfkAB-X-1 (AL-alfkAB) X → OK'));
+      expect(out, contains('New failure: AL-alfkAE-X-4 (AL-alfkAE) -- → X'));
+      expect(out, isNot(contains('AL-alfkAD-X-3 (AL-alfkAD)')));
       expect(out, contains('No tests clone configured'));
       expect(
         out.split('\n').where((l) => l != l.trimRight()),
@@ -275,12 +349,15 @@ AL-6-W-1,,w,X/OK
         lines.first,
         'Project,Test ID,Description,Issue,0210_0800,0211_0800,0211_0900',
       );
-      expect(lines, contains('AL,AL-4-X-4,"four, new failure",#4,,X,'));
+      expect(
+        lines,
+        contains('AL,AL-alfkAE-X-4,"four, new failure",AL-alfkAE,,X,'),
+      );
       expect(
         File(
           p.join(clone, 'reports', 'regression_report.md'),
         ).readAsStringSync(),
-        contains('- Regression: AL-2-X-2 (#2) OK → X'),
+        contains('- Regression: AL-alfkAC-X-2 (AL-alfkAC) OK → X'),
       );
       expect(out, contains('Wrote ${csv.path}'));
     });
@@ -302,11 +379,13 @@ AL-6-W-1,,w,X/OK
       expect([
         for (final r in jsonDecode(File(file).readAsStringSync()) as List)
           (r as Map)['testId'],
-      ], contains('AL-1-X-1'));
+      ], contains('AL-alfkAB-X-1'));
       final (md, _) = await run([':aggregate', '--output=md']);
       expect(
         md,
-        contains('| AL | AL-1-X-1 | one passes again | #1 | X | OK |'),
+        contains(
+          '| AL | AL-alfkAB-X-1 | one passes again | AL-alfkAB | X | OK |',
+        ),
       );
     });
 
@@ -325,7 +404,11 @@ AL-6-W-1,,w,X/OK
     setUp(() {
       issue(42, {'testing', 'severity:high'});
       server.repo('o/tests').nextIssueNumber = 1;
-      server.seedIssue('o/tests', title: '[D4-42] Issue 42', labels: {'stub'});
+      server.seedIssue(
+        'o/tests',
+        title: '[D4-alfkAq] Issue 42',
+        labels: {'stub'},
+      );
     });
 
     test('IK-SNP-1: writes the issues and the test entries into the tests '

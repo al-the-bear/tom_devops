@@ -49,12 +49,12 @@ test('I-BUG-14a: Records with named fields should return native record [2026-02-
 
 ### Format
 
-```
+```text
 <ID>: <description> [<creation date>] (<expected result>)
 ```
 
 | Component | Required | Format | Description |
-|-----------|----------|--------|-------------|
+| --- | --- | --- | --- |
 | ID | Optional | `PREFIX-CATEGORY-number` | Unique test identifier |
 | Description | Required | Free text | What the test validates |
 | Creation date | Optional | `YYYY-MM-DD HH:MM` | When the test was created |
@@ -67,8 +67,14 @@ Projects define their own ID prefixes and categories. Common patterns:
 - `I-BUG-n` — Interpreter bugs
 - `G-CB-n` — Generator callback tests
 - `T-REG-n` — Regression tests
+- `TC-alfkqd-PAR-7` — a test of the issue `TC-alfkqd` (issuekit's issue-linked
+  form: the issue id, then a module part; the issue id alone is a stub)
 
-The tool does not enforce ID formats — it extracts whatever text precedes the first colon as the ID.
+The tool does not enforce ID formats: the ID is the text before the first colon
+when it starts with a letter and holds only letters, digits, `_` and `-` (a
+colon followed by another, `module::test`, is no end of an ID). Besides ASCII
+the letters of an issue id's date code count: `ä`, `ñ`, `ö`, `ß`, `ü`, `Ä`,
+`Ö`, `Ü`, `Œ` and `œ` (`TC-alßkŒœ-PAR-7`).
 
 ### Expected Result
 
@@ -162,7 +168,7 @@ When multiple baseline files exist, testkit automatically uses the most recent o
 
 The tracking file is a CSV with metadata rows and a data grid:
 
-```
+```text
 ID,Groups,Description,Creation Date,Suite,Expectation,Baseline [02-10 14:30],[02-10 15:45],[02-11 09:00]
 TK-1,parser,parses JSON,2026-02-10 08:00,test/parser_test.dart,OK,OK/OK,OK/OK,X/OK
 TK-2,,known limitation,2026-02-10 08:00,test/edge_test.dart,X,X/X,X/X,X/X
@@ -175,21 +181,21 @@ Each column after the metadata columns represents a test run. The first run colu
 Each result cell uses the format: `<result>/<expectation>`
 
 | Value | Meaning |
-|-------|---------|
+| --- | --- |
 | `OK` | Test passed |
 | `X` | Test failed |
 | `-` | Test was skipped |
 | `--` | Test was not present in this run |
 
 | Expectation | Source | Meaning |
-|-------------|--------|---------|
+| --- | --- | --- |
 | `OK` | No annotation or `(PASS)` | Test is expected to pass |
 | `X` | `(FAIL)` in description | Test is a known failure |
 
 ### Result/Expectation Combinations
 
 | Cell | Interpretation |
-|------|----------------|
+| --- | --- |
 | `OK/OK` | Passed as expected — healthy |
 | `X/OK` | Failed unexpectedly — **regression** |
 | `X/X` | Failed as expected — known issue |
@@ -215,7 +221,7 @@ Within each group, tests are sorted by creation date (oldest first). Tests witho
 
 Run column headers use the compact format `MM-DD HH:MM`:
 
-```
+```text
 Baseline [02-10 14:30],[02-10 15:45],[02-11 09:00]
 ```
 
@@ -226,7 +232,7 @@ Comments, if provided via `-c`, appear in the column header. A run measured with
 ## Command Reference (Quick)
 
 | Command | Description |
-|---------|-------------|
+| --- | --- |
 | `:baseline` | Run `dart test`, create a new baseline tracking file |
 | `:test` | Run `dart test`, append results to the existing tracking file |
 | `:runs` | List all run timestamps in the tracking file |
@@ -283,13 +289,14 @@ with the failing test as `X`, and the command exits 1 (see
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-c, --comment=<text>` | Short label shown in the baseline column header |
 | `--file=<path>` | Output file path (overrides default `testlog/baseline_<ts>.csv`) |
 | `--coverage` | Measure line coverage: `coverage/lcov.info`, and the percentage in the column header ([Line Coverage](#line-coverage)) |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
 **Examples:**
+
 ```bash
 testkit :baseline                            # Baseline current project
 testkit :baseline -c "v2.0 release"          # Baseline with comment
@@ -323,7 +330,7 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-c, --comment=<text>` | Short label shown in the run column header |
 | `--file=<path>` | Tracking file to update (instead of most recent) |
 | `--baseline` | Create baseline if no tracking file exists |
@@ -336,7 +343,7 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 Common dart test options:
 
 | dart test option | Description |
-|------------------|-------------|
+| --- | --- |
 | `-n, --name=<regex>` | Filter tests by name (regex) |
 | `-N, --plain-name=<text>` | Filter tests by plain-text name |
 | `-t, --tags=<tags>` | Run only tests with specified tags |
@@ -345,6 +352,7 @@ Common dart test options:
 | `--timeout=<duration>` | Test timeout (e.g. `15s`, `2x`, `none`) |
 
 **Examples:**
+
 ```bash
 testkit :test                                # Append run to latest baseline
 testkit :test -c "after refactor"            # Run with comment
@@ -364,11 +372,12 @@ Lists all run timestamps in the tracking file. Use these timestamps with `:diff`
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` or `<format>:<filename>` |
 
 **Example output:**
-```
+
+```text
 Runs in baseline_0210_1430.csv
 
 #  Timestamp    Type      Comment
@@ -393,7 +402,8 @@ Shows a quick summary of the current tracking state without running tests.
 A regression is a test that was OK in the older run but X in the newer run. A fix is the reverse.
 
 **Example output:**
-```
+
+```text
   File: testlog/baseline_0210_1430.csv
   Runs: 3
   Tests: 87 (82 passed, 3 failed, 2 skipped)
@@ -422,7 +432,7 @@ Shows all tests that changed between the baseline (first run) and the latest run
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` or `<format>:<filename>` |
 | `--full` | Include error messages and stack traces from `last_testrun.json` |
 | `--report=<file>` | Generate a detailed Markdown report (mutually exclusive with `--output`) |
@@ -430,7 +440,7 @@ Shows all tests that changed between the baseline (first run) and the latest run
 **Change labels:**
 
 | Label | Meaning |
-|-------|---------|
+| --- | --- |
 | `REGRESSION` | Was passing, now failing |
 | `FIXED` | Was failing, now passing |
 | `REMOVED` | Test no longer present |
@@ -438,6 +448,7 @@ Shows all tests that changed between the baseline (first run) and the latest run
 | `- → OK`, `OK → -`, etc. | Other status changes |
 
 **Examples:**
+
 ```bash
 testkit :basediff                            # Show changes since baseline
 testkit :basediff --full                     # Include error details
@@ -454,6 +465,7 @@ Shows all tests that changed between the second-to-last run and the most recent 
 Same options and output format as `:basediff`. Requires at least 2 runs.
 
 **Examples:**
+
 ```bash
 testkit :lastdiff                        # Changes since previous run
 testkit :lastdiff --full                 # Include error details
@@ -467,7 +479,8 @@ testkit :lastdiff --output md            # Output as Markdown
 Compares two arbitrary runs by timestamp. Use `:runs` to see available timestamps.
 
 **Usage:**
-```
+
+```text
 testkit :diff <timestamp>              # Compare that run vs latest
 testkit :diff <timestamp1> <timestamp2>  # Compare two specific runs
 ```
@@ -477,6 +490,7 @@ testkit :diff <timestamp1> <timestamp2>  # Compare two specific runs
 Same options as `:basediff` (`--output`, `--full`, `--report`).
 
 **Examples:**
+
 ```bash
 testkit :diff 02-10_1430                     # Compare 02-10 14:30 vs latest
 testkit :diff 02-10_1430 02-11_0900          # Compare two specific runs
@@ -490,7 +504,8 @@ testkit :diff "02-10 14:30" --full           # With error details
 Shows all results for one or more tests across all runs, making it easy to track regressions and fixes over time.
 
 **Usage:**
-```
+
+```text
 testkit :history <search>
 ```
 
@@ -505,11 +520,12 @@ If multiple tests match, all are shown in the same table.
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` or `<format>:<filename>` |
 
 **Example output:**
-```
+
+```text
 History: test A
 
 Test          B 02-10 14:30  02-11 10:00  02-12 16:45
@@ -518,6 +534,7 @@ TK-A: test A  OK/OK          X/OK         OK/OK
 ```
 
 **Examples:**
+
 ```bash
 testkit :history TK-RUN-5                # By exact test ID
 testkit :history "parse JSON"            # By description substring
@@ -540,10 +557,11 @@ A **flip** is a transition between OK and X in consecutive runs (e.g., OK→X or
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` or `<format>:<filename>` |
 
 **Examples:**
+
 ```bash
 testkit :flaky                           # Show flaky tests
 testkit :flaky --output json             # Export as JSON
@@ -569,7 +587,7 @@ table counts the projects per state.
 **State:**
 
 | State | Meaning |
-|-------|---------|
+| --- | --- |
 | `green` | Every test of the latest run passed or was skipped |
 | `failing` | Tests fail in the latest run, none of them a regression |
 | `regressed` | A test that passed in the baseline fails in the latest run |
@@ -578,10 +596,11 @@ table counts the projects per state.
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<file>` | Also write the report: `<file>.md` (Markdown) or `<file>.json` (JSON), or `md:<file>` / `json:<file>`. A file inside a `doc/` folder is refused (exit 1): `doc/` holds hand-authored documents only. |
 
 **Examples:**
+
 ```bash
 testkit -s tom_ai -r -p 'tom_ai/basics/*' -p 'tom_ai/devops/*' :report   # basics and devops packages in one table
 testkit -s . -r :report --output ztmp/test_report.md              # whole workspace, also as Markdown
@@ -603,10 +622,11 @@ Maps each test in the tracking file to its source file and line number. Useful f
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--output=<spec>` | Output format: `plain`, `csv`, `json`, `md` or `<format>:<filename>` |
 
 **Examples:**
+
 ```bash
 testkit :crossreference                  # Map tests to source
 testkit :xref --output csv:xref.csv      # Export as CSV
@@ -620,7 +640,8 @@ testkit :crossref --output md:xref.md    # Export as Markdown
 Removes old run columns from the tracking file, keeping only the last N runs. The baseline (first run) is **always preserved** regardless of N.
 
 **Usage:**
-```
+
+```text
 testkit :trim <n>
 ```
 
@@ -629,10 +650,11 @@ Where `<n>` is the number of most recent runs to keep. The baseline is always in
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--force` | Skip the confirmation prompt |
 
 **Examples:**
+
 ```bash
 testkit :trim 5                          # Keep baseline + last 4 runs
 testkit :trim 3 --force                  # Trim without confirmation
@@ -648,10 +670,11 @@ Deletes all tracking files from the project's `testlog/` directory. This removes
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `--force` | Skip the confirmation prompt |
 
 **Examples:**
+
 ```bash
 testkit :reset                           # Delete with confirmation
 testkit :reset --force                   # Delete without prompt
@@ -674,7 +697,7 @@ person starts.
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-n, --iterations=<count>` | Inputs per target (default 100000 without `--duration`) |
 | `-d, --duration=<seconds>` | Seconds per target |
 | `--seed=<n>` | Seed of the mutations (default from the clock; each report names its seed) |
@@ -696,6 +719,7 @@ entries) count. A target that names no library, a campaign on an older tom_fuzz 
 `--no-coverage` reports `not measured`.
 
 **Examples:**
+
 ```bash
 testkit :fuzz --duration 600                         # ten minutes per target
 testkit :fuzz --iterations 1000000 --seed 42 --target saml_response
@@ -723,8 +747,8 @@ cache:
     requires: db
 ```
 
-The file is read line by line, not as YAML: an unindented `name:` starts a module, `- ` an entry, every other line is
-`key: value` split at the first `: ` (so an unquoted value may contain `: `); a double-quoted value has its escapes
+The file is read line by line, not as YAML: an unindented `name:` starts a module, a dash and a space an entry, every other line is
+`key: value` split at the first colon and space (so an unquoted value may contain one); a double-quoted value has its escapes
 decoded (`\n`, `\t`, `\"`); `tests` and `requires` are space-separated.
 
 **Preconditions.** A behaviour covered only by tests that self-skip without a database or a service names it in
@@ -762,7 +786,7 @@ rate reaches the threshold, and fails when no mutation ran (NOT MEASURED).
 **Options:**
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `<module> ...`, `--module=<name>` | Modules to sweep (default all) |
 | `--list` | List the selected entries and run nothing |
 | `--min-killed=<percent>` | Pass when at least this percentage of the mutations run was killed |
@@ -771,6 +795,7 @@ rate reaches the threshold, and fails when no mutation ran (NOT MEASURED).
 | `--report=<path>` | Report path without extension (default `testlog/mutations_<MMDD_HHMM>`) |
 
 **Examples:**
+
 ```bash
 testkit :mutations --list
 testkit :mutations cache endpoints
@@ -815,7 +840,7 @@ pub get`, not `dart pub get`.
 `dart test` options but not all:
 
 | Options | `dart test` | `flutter test` |
-|---------|-------------|----------------|
+| --- | --- | --- |
 | `--name`, `--plain-name`, `--tags`, `--exclude-tags`, `--timeout`, `--concurrency`, `--fail-fast`, `--run-skipped`, `--total-shards` / `--shard-index`, `--test-randomize-ordering-seed`, `--coverage` | yes | yes |
 | `--platform`, `--compiler`, `--chain-stack-traces` | yes | no |
 | `--update-goldens`, `--dart-define`, `--device-id`, `--flavor` | no | yes |
@@ -849,7 +874,7 @@ printed (`Line coverage: 81.2% (1234/1520 lines)`) and kept in the run's
 column header as `cov:<covered>/<coverable>`, so they stay with the tracking
 file:
 
-```
+```text
 Baseline [11-13 22:00] cov:1234/1520,[11-13 23:10] cov:1240/1520 after fix
 ```
 
@@ -865,7 +890,7 @@ measured it. A run without `--coverage` records none.
 so a script can tell a red suite from a green one by the exit code alone:
 
 | Exit code | Meaning |
-|-----------|---------|
+| --- | --- |
 | `0` | Every test passed (an `--failed` / `--mismatched` run with nothing to re-run included) |
 | `1` | A test failed, no test ran, a test file failed to load, or the command could not run (no tracking file, an unreadable tracking file, a pub cache that cannot supply the lock) |
 
@@ -881,7 +906,7 @@ run failed.
 These options are available on every command:
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-v, --verbose` | Enable verbose output (shows file paths, extra details) |
 | `-l, --list` | List projects that would be processed, without running the command |
 | `-h, --help` | Show help for this command |
@@ -893,7 +918,7 @@ These options are available on every command:
 
 Several commands accept `--output=<spec>` to control the output format and destination:
 
-```
+```text
 --output=plain               # Plain text table to stdout (default)
 --output=csv                 # CSV to stdout
 --output=json                # JSON to stdout
@@ -918,7 +943,7 @@ By default, testkit operates on **the current directory only** (non-recursive). 
 ### Traversal Options
 
 | Option | Description |
-|--------|-------------|
+| --- | --- |
 | `-s, --scan=<path>` | Scan a directory for projects (default: `.`) |
 | `-r, --recursive` | Also scan inside projects for nested projects (e.g. `test/` fixtures); folders without a `pubspec.yaml` are always scanned |
 | `-R, --root[=<path>]` | Workspace mode: detect or specify workspace root, scan recursively |
@@ -980,7 +1005,7 @@ testkit :test -R -l      # List all workspace projects that would be tested
 
 When processing multiple projects, testkit prints each project path as a header, followed by the command output. A summary is printed at the end:
 
-```
+```text
 packages/core:
   File: testlog/baseline_0210_1430.csv
   Runs: 3
@@ -1053,7 +1078,7 @@ testkit's built-in templates, tried in this order after the project's and the
 workspace's own:
 
 | Template | Applies to | Command | Report | Selects by name |
-| -------- | ---------- | ------- | ------ | --------------- |
+| --- | --- | --- | --- | --- |
 | `npm-test-jest` | TypeScript or JavaScript whose `test` script runs jest | `npm test -- --json --outputFile={report}` | `jest-json` | `-t '(<names>)$'` |
 | `jest` | TypeScript (ts-jest, babel) or JavaScript with jest in `package.json` | `npx jest --json --outputFile={report}` | `jest-json` | `-t '(<names>)$'` |
 | `vitest` | TypeScript or JavaScript with vitest | `npx vitest run --reporter=junit --outputFile={report}` | `junit` | `-t '(<titles>)$'` |
@@ -1326,7 +1351,7 @@ testkit:
 ```
 
 | Key | Meaning |
-| --- | ------- |
+| --- | --- |
 | `command` | The shell command, run in the project; `{report}` is the report file's path, `{python}` the project's Python (its environment, see above), `{gradle}` the nearest Gradle wrapper, else `gradle`, `{go-tool:<name>}` the module's Go tool (`go tool <name>`) when `go.mod` declares it, else `<name>`, `{cargo-workspace}` `--workspace` for a Cargo workspace, else nothing, `{report-dir}` an empty folder for report files (`testlog/reports/`), `{binary}` / `{binary-name}` the test program's path and name (with `binaries:`), `{script:<name>}` the path of a script testkit bundles (`unittest`, `jasmine-junit`, `gradle-testkit`, `nextest-testkit`), written to `testlog/` first. |
 | `report` | `testkit`, `junit`, `go-json`, `libtest`, `libtest-json` (libtest's JSON events on the output), `jest-json`, `mocha-json`, `testng` (TestNG's `testng-results.xml`), `cppunit` (CppUnit's `XmlOutputter` report, from the file or the output), `check` (Check's XML log), `unity` (Unity's output) or `tap` (default `testkit`). A `tap` report is read from the report file when the command wrote one (`{report}` or `report-path:`), else from its output. |
 | `report-path` | Where the report lands, relative to the project (a glob for several files), when not at `{report}`. |
@@ -1367,7 +1392,7 @@ A project that tests through its own script (the SOM runtimes'
 ```
 
 | Field | Meaning |
-| ----- | ------- |
+| --- | --- |
 | `test` | The test's name: its key in the tracking file. An `ID: description` name is read like a Dart test name. |
 | `result` | `ok` (or `pass`), `skip`, anything else is a failure. |
 | `suite`, `group` | Optional: the file and the group (`Groups` column; the suite when no group is given). |
@@ -1440,6 +1465,6 @@ testkit:
   the last lines of the runner's output.
 - **Selection.** `--failed` and `--mismatched` select single tests by name
   with `dart test` and with every template that declares a `filter:`; the
-  name handed over is the test's name without the `<group> > ` a name
+  name handed over is the test's name without the `<group> >` prefix (and its trailing space) a name
   reported twice is written with. A runner without a filter runs every test
   (and says so), and all its results are recorded.

@@ -14,13 +14,14 @@ class TestDescriptionParser {
   /// Regex for expected result `(PASS)` or `(FAIL)`.
   static final _expectPattern = RegExp(r'\((PASS|FAIL)\)\s*$');
 
-  /// Regex for test ID (alphanumeric with hyphens before the first colon).
+  /// Regex for test ID (letters, digits, `_` and hyphens before the first
+  /// colon).
   ///
+  /// Besides ASCII (Dart's `\w` is ASCII only) it takes the letters an issue
+  /// id's date code holds (`TC-alßkŒœ-PAR-7`): `äñößü`, `ÄÖÜ` and `Œœ`.
   /// A colon followed by another colon is a path separator (`module::test`),
   /// not the end of an ID.
-  static final _idPattern = RegExp(
-    r'^([A-Za-z][\w-]*(?:-\d+\w*)?)\s*:(?!:)\s*',
-  );
+  static final _idPattern = RegExp(r'^([A-Za-z][\wäñößüÄÖÜŒœ-]*)\s*:(?!:)\s*');
 
   /// Parses a test description into a [TestEntry].
   ///

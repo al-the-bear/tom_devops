@@ -29,9 +29,10 @@ void main(List<String> args) async {
 }
 
 /// The commands that touch no GitHub tracker: the issues kept in the quests
-/// (their files under `_ai/quests/`), `:scan` (without `--state`) and
-/// `:promote` read and rewrite test sources, `:validate` checks test ids and
-/// the quests' issue files, `:aggregate` reads baselines and writes a CSV.
+/// (their files under `_ai/quests/`), `:scan` and `:promote` read and
+/// rewrite test sources, `:validate` checks test ids and the quests' issue
+/// files, `:sync` and `:aggregate` read baselines (`:sync` moves the issue
+/// items, `:aggregate` writes a CSV).
 const _workspaceOnlyCommands = {
   'new',
   'edit',
@@ -57,6 +58,7 @@ const _workspaceOnlyCommands = {
   'scan',
   'promote',
   'validate',
+  'sync',
   'aggregate',
 };
 
@@ -104,10 +106,7 @@ Future<void> _runCli(List<String> normalizedArgs) async {
       preArgs.commands.isNotEmpty &&
       preArgs.commands.every(
         (c) =>
-            (_workspaceOnlyCommands.contains(c) &&
-                // `:scan --state` reads the issues' states from the tracker.
-                !(c == 'scan' &&
-                    preArgs.optionsFor('scan')['state'] != null)) ||
+            _workspaceOnlyCommands.contains(c) ||
             (c == 'run-tests' &&
                 preArgs.optionsFor('run-tests')['github'] != true),
       );

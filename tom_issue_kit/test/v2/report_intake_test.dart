@@ -254,12 +254,13 @@ products:
       final r = report('o/parser', 'Crash');
       r.labels.add('needs-info');
       final id = await accept('o/parser#${r.number}');
-      for (final cmd in ['assign', 'testing', 'verify']) {
-        final args = [
-          ':$cmd',
-          id,
-          if (cmd == 'assign') ...['--project', 'PARSE'],
-        ];
+      // :testing and :verify check the tests first; :status makes the same
+      // moves without them.
+      for (final args in [
+        [':assign', id, '--project', 'PARSE'],
+        [':status', id, 'testing'],
+        [':status', id, 'verifying'],
+      ]) {
         final (out, res) = await run(args);
         expect(res.success, isTrue, reason: out);
       }

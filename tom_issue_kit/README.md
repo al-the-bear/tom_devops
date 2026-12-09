@@ -51,11 +51,13 @@ issue's id still resolves, through the archive file. The design is
 A **convention-based link** ties issues to tests: a test whose ID encodes an
 issue is discovered by `issuekit :scan`, so traceability comes from naming, not
 from a brittle external mapping. The ID starts the test's name where the
-framework takes free text (`test('D4-42-PAR-7: ...')`), else it stands in a
-marker comment above the test (`// test-id: D4-42-PAR-7` above
+framework takes free text (`test('TC-alfkqd-PAR-7: ...')`), else it stands in
+a marker comment above the test (`// test-id: TC-alfkqd-PAR-7` above
 `func TestParse`, `#` in Python); the forms per language are in
 [Test IDs in Every Language](doc/issue_tracking.md#test-ids-in-every-language).
-The test scanners read the issue-linked form `<PROJECT_ID>-<number>-<part>`.
+An issue-linked test id is `<issue id>[-<module part>]`, the issue id alone a
+stub; the module part is unique within the issue. `:scan --update` records the
+ids found in the issue's test entries (`issue.tests`).
 
 ---
 
@@ -207,8 +209,8 @@ While the flow is not at an end the issue item's core status is `in-progress`;
 | `:new "<title>" --quest <q>` | Create an issue item → NEW, in the product's file with `--product <p>`, else in the quest's own issues. Options: `--severity`, `--context`, `--expected`, `--symptom` (its text), `--tags`, `--labels`, `--reporter`, `--by`. |
 | `:edit <id>` | Edit its fields: `--title`, `--severity`, `--context`, `--expected`, `--symptom`, `--tags`, `--labels`. |
 | `:analyze <id>` | → ANALYZED (`--root-cause`, `--note`); with `--project` (and `--module`) also its test entry → ASSIGNED. |
-| `:assign <id> --project <p>` | Add the project's test entry (`--module`); a NEW or ANALYZED issue → ASSIGNED. |
-| `:testing <id>`, `:verify <id>` | → TESTING, → VERIFYING. |
+| `:assign <id> --project <p>` | Add the project's test entry (`--module`, `--spec-sections`); a NEW or ANALYZED issue → ASSIGNED. |
+| `:testing <id>`, `:verify <id>` | → TESTING once a full test of the issue exists in its entries' projects, → VERIFYING once every one passes in the latest baselines; the move is the tool's. |
 | `:resolve <id>` | → RESOLVED (`--fix`, its resolution; the user only). |
 | `:close <id>` | → CLOSED. |
 | `:reopen <id>` | → NEW from CLOSED, DUPLICATE or WONTFIX (a reopen); an archived issue moves back to its live file. |
@@ -218,7 +220,7 @@ While the flow is not at an end the issue item's core status is `in-progress`;
 | `:status <id> <status>` | Any transition the flow allows, by name (`--of` with `duplicate`). |
 | `:archive [<id>...]` | Move ended issues (CLOSED, DUPLICATE, WONTFIX) to the `-archived` file (`--quest`). |
 | `:move-issue <id>` | Move it to another product's file of its quest (`--product <p>`) or to the quest's own issues (`--own`); the id stays. |
-| `:rename-issue <id> <new id>` | Rename it (after an id clash between machines), keeping the old id in its notes and following every `duplicate_of`. |
+| `:rename-issue <id> <new id>` | Rename it (after an id clash between machines), keeping the old id in its notes and following every `duplicate_of`; its tests' ids in code and in its entries follow. |
 | `:link <id>` | Record its candidate todo (`--candidate <quest>/<todo>`) or a change item (`--change-item <product>@<version>#<item>`). |
 
 ```bash
@@ -255,7 +257,7 @@ issuekit :mirror
 | `:list` | List the quests' issues (`--quest`, `--product`, `--state`, `--severity`, `--tags`, `--all` adds ended issues, `--archived` the archive, `--sort id\|severity\|status\|title`, `--output`). |
 | `:show <id>` | Show everything the issue item holds, an archived one too; names a retired quest's id. |
 | `:search "<text>"` | Search title, text, notes and context (`--quest`, `--archived`, `--output`). |
-| `:scan [<n>]` | Scan the workspace for tests linked to issues by ID convention (`-p`/`--project` project filter, `--state` (reads tom_issues, needs the token), `--missing-tests`, `--output`). |
+| `:scan [<id>]` | Scan the workspace for tests of issues by ID convention (`-p`/`--project` project filter, `--state`, `--update` writes the test entries, `--missing-tests` lists the entries without a full test, `--output`). |
 | `:summary` | Dashboard of counts by status, severity, quest and product (`--quest`, `--archived`, `--output`). |
 
 ```bash
@@ -269,11 +271,11 @@ issuekit :summary --output=md:summary.md
 
 | Command | Effect |
 | --- | --- |
-| `:promote <test-id> --issue <n>` | Promote a regular test to issue-linked (inserts the issue number; `--dry-run`). |
-| `:validate` | Check test-ID uniqueness across the workspace (`--project`, `--fix`), then the quests' issue files: every file reads, holds issue items only, each issue carries its quest's key and its file's product, has its issue flow, ids are unique ignoring case, no quest key is held twice or equals a visited project's `project_id`. |
+| `:promote <test-id> --issue <id>` | Promote a regular test to a test of the issue, `<issue id>-<part>` (`--as <part>`, `--dry-run`); a part the issue already has is refused. |
+| `:validate` | Check the test ids (`--project`, `--fix`): unique, no regular test beside its promoted one, every issue-linked id resolving, a module part in one project of its issue only; then the quests' issue files: every file reads, holds issue items only, each issue carries its quest's key and its file's product, has its issue flow, ids are unique ignoring case, no quest key is held twice or equals a visited project's `project_id`. |
 
 ```bash
-issuekit :promote D4-PAR-15 --issue 42 --dry-run
+issuekit :promote D4-PAR-15 --issue TC-alfkqd --dry-run
 issuekit :validate --project tom_d4rt
 ```
 
@@ -281,8 +283,8 @@ issuekit :validate --project tom_d4rt
 
 | Command | Effect |
 | --- | --- |
-| `:sync` | Sync issue states with test results — detect fixes and regressions (`--auto` applies transitions, `--project`, `--dry-run`). |
-| `:aggregate` | Aggregate `testkit` baselines into the `tom_tests` consolidated view (`--output`). |
+| `:sync` | Move the issue items by their tests' results — testing, verifying, regressions reopened, an archived issue included (`--auto` makes the moves, `--project`, `--dry-run`). |
+| `:aggregate` | Aggregate `testkit` baselines into the `tom_tests` consolidated view, the issue id in its `Issue` column (`--output`). |
 | `:export` | Export issues as CSV/JSON/Markdown (`--output` required; `--state`, `--severity`, `--project`, `--tags`, `--all`, `--repo`). |
 | `:import <file>` | Import issues from a file (`--dry-run`, `--repo`). |
 | `:init` | Initialise repos for tracking — labels and templates (`--repo issues\|tests\|both`, `--force`). |

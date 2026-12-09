@@ -12,8 +12,7 @@ void main() {
       });
 
       test('TK-TDP-2: should extract creation date [YYYY-MM-DD HH:MM]', () {
-        final entry =
-            TestDescriptionParser.parse('test [2026-02-10 08:00]');
+        final entry = TestDescriptionParser.parse('test [2026-02-10 08:00]');
         expect(entry.creationDate, equals(DateTime(2026, 2, 10, 8, 0)));
       });
 
@@ -34,7 +33,8 @@ void main() {
 
       test('TK-TDP-6: should parse full description with all components', () {
         final entry = TestDescriptionParser.parse(
-            'I-BUG-14a: Records with named fields [2026-02-10 08:00] (FAIL)');
+          'I-BUG-14a: Records with named fields [2026-02-10 08:00] (FAIL)',
+        );
         expect(entry.id, equals('I-BUG-14a'));
         expect(entry.description, equals('Records with named fields'));
         expect(entry.creationDate, equals(DateTime(2026, 2, 10, 8, 0)));
@@ -67,6 +67,26 @@ void main() {
         final entry = TestDescriptionParser.parse('TK-1:');
         expect(entry.id, equals('TK-1'));
         expect(entry.description, isEmpty);
+      });
+
+      test('TK-TDP-11: reads issue-linked ids with every letter of the date '
+          'code (äñößü, ÄÖÜ, Œœ) [2026-12-09]', () {
+        for (final id in [
+          'TC-alßkqd-PAR-7',
+          'TC-aläkqd-PAR-7',
+          'TC-alñkqd',
+          'TC-alökÄÖ-PAR-1',
+          'TC-alükÜä',
+          'TC-alfköü-X-1',
+          'TC-alfkŒœa-PAR-15B',
+        ]) {
+          final entry = TestDescriptionParser.parse(
+            '$id: parses [2026-12-09 10:00] (FAIL)',
+          );
+          expect(entry.id, id, reason: id);
+          expect(entry.description, 'parses', reason: id);
+          expect(entry.expectation, 'FAIL', reason: id);
+        }
       });
     });
   });

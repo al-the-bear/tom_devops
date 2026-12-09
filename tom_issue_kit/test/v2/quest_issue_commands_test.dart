@@ -1,13 +1,16 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// The issue commands on quest items (build_tom `issues_in_quests.md` § 10),
 /// each through issuekit's real parser and ToolRunner on a fixture
 /// workspace: the quests `alpha` (product `parser`) and `beta`, and the
 /// retired quest `gone`.
 ///
-/// Test IDs: IK-QCMD-1..10.
+/// Test IDs: IK-QCMD-1..14.
 @TestOn('vm')
 library;
 
 import 'dart:async';
+
+import 'package:path/path.dart' as p;
 
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
@@ -31,6 +34,32 @@ void main() {
   });
   tearDown(() => fx.dispose());
 
+  /// The project `D4SRC` (folder `d4src`) with a test file holding
+  /// [tests] (`test('<id>: x', ...)`) and a baseline of [results] (test id
+  /// to `OK` / `X`).
+  String project(List<String> tests, [Map<String, String> results = const {}]) {
+    fx.write('d4src/pubspec.yaml', 'name: d4src\n');
+    fx.write('d4src/buildkit.yaml', 'project_id: D4SRC\n');
+    fx.write(
+      'd4src/test/a_test.dart',
+      [
+        'void main() {',
+        for (final t in tests) "  test('$t: x', () {});",
+        '}',
+        '',
+      ].join('\n'),
+    );
+    fx.write(
+      'd4src/testlog/baseline_1209_1000.csv',
+      [
+        'ID,Groups,Description,Baseline [12-09 10:00]',
+        for (final MapEntry(:key, :value) in results.entries) '$key,,x,$value',
+        '',
+      ].join('\n'),
+    );
+    return p.join(fx.root.path, 'd4src');
+  }
+
   /// Runs issuekit; what it printed and reported, and its result.
   Future<(String, ToolResult)> run(
     List<String> args, {
@@ -44,6 +73,7 @@ void main() {
           service: MockIssueService(),
           issues: (_) => issues,
           projects: projects,
+          projectFolders: (_) async => {'D4SRC': p.join(fx.root.path, 'd4src')},
         ),
       ).run([...args, '-R', fx.root.path, '-s', fx.root.path]),
       zoneSpecification: ZoneSpecification(
@@ -125,6 +155,7 @@ void main() {
       expect(issues.get(id).status, status);
     }
     await run([':assign', id, '--project', 'D4SRC', '--module', 'parser']);
+    project(['$id-PAR-1'], {'$id-PAR-1': 'OK/OK'});
     for (final (cmd, status) in [
       ('block', 'blocked'),
       ('testing', 'testing'),
@@ -327,8 +358,143 @@ void main() {
     expect(r2.success, isTrue, reason: clean);
     expect(
       clean,
-      contains('the issue files, ids, quest keys and incoming repositories are in order'),
+      contains(
+        'the issue files, ids, quest keys, incoming repositories and test ids are in order',
+      ),
     );
     expect(clean, contains('not listed (no GitHub token)'));
+  });
+
+  test('IK-QCMD-11: :testing needs a full test of the issue, :verify every '
+      'one passing; the moves are the tool\'s [2026-12-09]', () async {
+    final id = await newIssue(['Crash', '--quest', 'alpha']);
+    await run([':status', id, 'assigned']);
+    final (none, r0) = await run([':testing', id]);
+    expect(r0.success, isFalse);
+    expect(none, contains('has no test entries'));
+    await run([':assign', id, '--project', 'D4SRC']);
+
+    project([id]);
+    final (stub, r1) = await run([':testing', id]);
+    expect(r1.success, isFalse);
+    expect(stub, contains('$id has no full test in D4SRC'));
+
+    project(['$id-PAR-1', '$id-PAR-2'], {'$id-PAR-1': 'OK/OK'});
+    final (moved, r2) = await run([':testing', id]);
+    expect(r2.success, isTrue, reason: moved);
+    expect(moved, contains('Full test $id-PAR-1, $id-PAR-2 found'));
+    expect(issues.get(id).flow!.history.last.by, 'tool');
+
+    final (notAll, r3) = await run([':verify', id]);
+    expect(r3.success, isFalse);
+    expect(notAll, contains('$id-PAR-2 not run'));
+
+    project(
+      ['$id-PAR-1', '$id-PAR-2'],
+      {'$id-PAR-1': 'OK/OK', '$id-PAR-2': 'X/OK'},
+    );
+    final (fails, r4) = await run([':verify', id]);
+    expect(r4.success, isFalse);
+    expect(fails, contains('$id-PAR-2 fails'));
+
+    project(
+      ['$id-PAR-1', '$id-PAR-2'],
+      {'$id-PAR-1': 'OK/OK', '$id-PAR-2': 'OK/X'},
+    );
+    final (verified, r5) = await run([':verify', id]);
+    expect(r5.success, isTrue, reason: verified);
+    expect(issues.get(id).status, 'verifying');
+    expect(issues.get(id).item.notes, contains('All 2 test(s) pass'));
+  });
+
+  test('IK-QCMD-12: :assign --spec-sections records the specification '
+      'sections, :show prints them [2026-12-09]', () async {
+    final id = await newIssue(['Crash', '--quest', 'alpha']);
+    await run([
+      ':assign',
+      id,
+      '--project',
+      'D4SRC',
+      '--spec-sections',
+      'CLAR-PARSE-3,CLAR-PARSE-4',
+    ]);
+    await run([
+      ':assign',
+      id,
+      '--project',
+      'D4SRC',
+      '--spec-sections',
+      'CLAR-PARSE-4,CLAR-LEX-1',
+    ]);
+    expect(issues.get(id).issue.tests.single['spec_sections'], [
+      'CLAR-PARSE-3',
+      'CLAR-PARSE-4',
+      'CLAR-LEX-1',
+    ]);
+    final (out, _) = await run([':show', id]);
+    expect(
+      out,
+      contains(
+        'Specification sections: CLAR-PARSE-3, CLAR-PARSE-4, CLAR-LEX-1',
+      ),
+    );
+  });
+
+  test('IK-QCMD-13: :scan --update writes the entries\' ids and scanned, '
+      'adds an entry for a project whose tests name the issue; '
+      '--missing-tests lists the entries without a full test '
+      '[2026-12-09]', () async {
+    final a = await newIssue(['A', '--quest', 'alpha']);
+    final b = await newIssue(['B', '--quest', 'alpha']);
+    final c = await newIssue(['C', '--quest', 'alpha']);
+    await run([':assign', b, '--project', 'D4SRC']);
+    await run([':assign', c, '--project', 'D4SRC']);
+    project(['$a-PAR-2', '$a-PAR-1', b]);
+
+    final (missing, _) = await run([':scan', '--missing-tests']);
+    expect(missing, contains('Missing tests (2):'));
+    expect(missing, contains('$b D4SRC: stub only (assigned)'));
+    expect(missing, contains('$c D4SRC: no test (assigned)'));
+
+    final (dry, _) = await run([':scan', '--update', '-n']);
+    expect(dry, contains('Would update the test entries of 3 issue(s)'));
+    expect(issues.get(a).issue.tests, isEmpty);
+
+    final (out, r) = await run([':scan', '--update']);
+    expect(r.success, isTrue, reason: out);
+    expect(out, contains('$a — D4SRC: $a-PAR-1, $a-PAR-2'));
+    final entry = issues.get(a).issue.tests.single;
+    expect(entry['project'], 'D4SRC');
+    expect(entry['ids'], ['$a-PAR-1', '$a-PAR-2']);
+    expect(entry['scanned'], isA<String>());
+    expect(issues.get(b).issue.tests.single['ids'], [b]);
+    expect(issues.get(c).issue.tests.single['ids'], isEmpty);
+    final (show, _) = await run([':show', a]);
+    expect(show, contains('D4SRC: $a-PAR-1, $a-PAR-2 (scanned '));
+  });
+
+  test('IK-QCMD-14: :rename-issue rewrites the tests\' ids in code and in '
+      'the entries [2026-12-09]', () async {
+    final a = await newIssue(['A', '--quest', 'alpha']);
+    await run([':assign', a, '--project', 'D4SRC']);
+    final folder = project([a, '$a-PAR-1', '${a}x-PAR-1']);
+    await run([':scan', '--update']);
+
+    final (dry, _) = await run([':rename-issue', a, '${a}k', '-n']);
+    expect(dry, contains('$a-PAR-1 → ${a}k-PAR-1'));
+
+    final (out, r) = await run([':rename-issue', a, '${a}k']);
+    expect(r.success, isTrue, reason: out);
+    expect(out, contains('Rewrote 2 test id(s) in 1 file(s)'));
+    final source = fx.read(
+      p.relative(p.join(folder, 'test', 'a_test.dart'), from: fx.root.path),
+    );
+    expect(source, contains("test('${a}k: x'"));
+    expect(source, contains("test('${a}k-PAR-1: x'"));
+    expect(source, contains("test('${a}x-PAR-1: x'"), reason: 'another issue');
+    expect(issues.get('${a}k').issue.tests.single['ids'], [
+      '${a}k',
+      '${a}k-PAR-1',
+    ]);
   });
 }

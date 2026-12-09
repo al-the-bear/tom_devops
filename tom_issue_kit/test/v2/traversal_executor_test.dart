@@ -1,3 +1,4 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// Unit tests for traversal-based issuekit command executors.
 ///
 /// Tests for ScanExecutor, PromoteExecutor,
@@ -19,6 +20,7 @@ import 'package:tom_issue_kit/src/services/test_scanner.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 
 import '../helpers/fixtures.dart';
+import '../helpers/quest_fixture.dart';
 
 // =============================================================================
 // Test Helpers
@@ -37,20 +39,19 @@ CommandContext createTestContext({
 }
 
 /// Create a [TestIdMatch] fixture for mocking scanner results.
+/// A test match of [testId], its parts read by the grammar.
 TestIdMatch createTestIdMatch({
-  String testId = 'D4-42-PAR-7',
-  String projectId = 'D4',
-  int? issueNumber = 42,
-  String projectSpecific = 'PAR-7',
+  String testId = 'D4-alfkAq-PAR-7',
   String filePath = '/projects/d4rt/test/parser_test.dart',
   int line = 15,
-  String description = 'D4-42-PAR-7: Parser handles nested arrays',
+  String description = 'D4-alfkAq-PAR-7: Parser handles nested arrays',
 }) {
+  final parts = parseTestId(testId)!;
   return TestIdMatch(
     testId: testId,
-    projectId: projectId,
-    issueNumber: issueNumber,
-    projectSpecific: projectSpecific,
+    prefix: parts.prefix,
+    issueId: parts.issueId,
+    part: parts.part,
     filePath: filePath,
     line: line,
     description: description,
@@ -76,21 +77,18 @@ void main() {
     late ScanExecutor executor;
 
     setUp(() {
-      executor = ScanExecutor(mockScanner);
+      executor = ScanExecutor(mockScanner, _noIssues);
     });
 
     test('IK-EXE-SCN-1: finds issue-linked tests in project', () async {
       final matches = [
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
+          testId: 'D4-alfkAq-PAR-7',
           filePath: '/projects/d4rt/test/parser_test.dart',
           line: 15,
         ),
         createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
+          testId: 'D4-alfkBn-LEX-3',
           filePath: '/projects/d4rt/test/lexer_test.dart',
           line: 42,
         ),
@@ -105,31 +103,26 @@ void main() {
 
       expect(result.success, isTrue);
       expect(result.message, contains('Found 2 test(s)'));
-      expect(result.message, contains('D4-42-PAR-7'));
-      expect(result.message, contains('D4-99-LEX-3'));
+      expect(result.message, contains('D4-alfkAq-PAR-7'));
+      expect(result.message, contains('D4-alfkBn-LEX-3'));
       verify(() => mockScanner.scanProject('/projects/d4rt')).called(1);
     });
 
-    test('IK-EXE-SCN-2: filters by issue number', () async {
-      final matches = [
-        createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-        ),
-      ];
-
-      when(() => mockScanner.scanForIssue(any(), any()))
-          .thenReturn(matches);
+    test('IK-EXE-SCN-2: filters by issue id', () async {
+      when(() => mockScanner.scanProject(any())).thenReturn([
+        createTestIdMatch(testId: 'D4-alfkAq-PAR-7'),
+        createTestIdMatch(testId: 'D4-alfkBn-LEX-3'),
+      ]);
 
       final result = await executor.execute(
         context,
-        const CliArgs(positionalArgs: ['42']),
+        const CliArgs(positionalArgs: ['D4-alfkAq']),
       );
 
       expect(result.success, isTrue);
       expect(result.message, contains('Found 1 test(s)'));
-      expect(result.message, contains('D4-42-PAR-7'));
-      verify(() => mockScanner.scanForIssue('/projects/d4rt', 42)).called(1);
+      expect(result.message, contains('D4-alfkAq-PAR-7'));
+      expect(result.message, isNot(contains('D4-alfkBn-LEX-3')));
     });
 
     test('IK-EXE-SCN-3: returns empty when no issue-linked tests', () async {
@@ -144,33 +137,24 @@ void main() {
       expect(result.message, contains('No issue-linked tests found'));
     });
 
-    test('IK-EXE-SCN-4: filters stubs with --missing-tests', () async {
-      final matches = [
+    test('IK-EXE-SCN-4: marks a stub, the issue id alone', () async {
+      when(() => mockScanner.scanProject(any())).thenReturn([
+        createTestIdMatch(testId: 'D4-alfkAq-PAR-7'),
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
-        ),
-        createTestIdMatch(
-          testId: 'D4-99-',
-          issueNumber: 99,
-          projectSpecific: '',
+          testId: 'D4-alfkBn',
           filePath: '/projects/d4rt/test/stub_test.dart',
           line: 5,
         ),
-      ];
+      ]);
 
-      when(() => mockScanner.scanProject(any())).thenReturn(matches);
-
-      final result = await executor.execute(
-        context,
-        const CliArgs(extraOptions: {'missing-tests': true}),
-      );
+      final result = await executor.execute(context, const CliArgs());
 
       expect(result.success, isTrue);
-      // Only the stub (empty projectSpecific) should be in results
-      expect(result.message, contains('Found 1 test(s)'));
-      expect(result.message, contains('D4-99-'));
+      expect(result.message, contains('Found 2 test(s)'));
+      expect(
+        result.message,
+        matches(RegExp(r'D4-alfkBn +test/stub_test\.dart:5 \(stub\)')),
+      );
     });
   });
 
@@ -181,22 +165,24 @@ void main() {
   group('IK-EXE-PRM: PromoteExecutor [2026-02-14]', () {
     late PromoteExecutor executor;
     late Directory tempDir;
+    late QuestFixture fx;
+    late String issueId;
 
-    setUp(() {
-      executor = PromoteExecutor(mockScanner);
+    setUp(() async {
+      fx = QuestFixture();
+      issueId = (await fx.service().create(quest: 'alpha', title: 'Bug')).id;
+      executor = PromoteExecutor(mockScanner, (_) => fx.service());
       tempDir = Directory.systemTemp.createTempSync('issuekit_promote_');
     });
 
     tearDown(() {
       tempDir.deleteSync(recursive: true);
+      fx.dispose();
     });
 
     test('IK-EXE-PRM-1: promotes test ID with dry-run', () async {
       final match = createTestIdMatch(
         testId: 'D4-PAR-7',
-        projectId: 'D4',
-        issueNumber: null,
-        projectSpecific: 'PAR-7',
         filePath: '/projects/d4rt/test/parser_test.dart',
         line: 15,
       );
@@ -205,33 +191,32 @@ void main() {
 
       final result = await executor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['D4-PAR-7'],
-          extraOptions: {'issue': 42},
+        CliArgs(
+          positionalArgs: const ['D4-PAR-7'],
+          extraOptions: {'issue': issueId},
           dryRun: true,
         ),
       );
 
       expect(result.success, isTrue);
       expect(result.message, contains('Would rename'));
-      expect(result.message, contains('D4-PAR-7'));
-      expect(result.message, contains('D4-42-PAR-7'));
+      expect(result.message, contains('D4-PAR-7 → $issueId-PAR-7'));
     });
 
-    test('IK-EXE-PRM-2: applies rename to source file', () async {
-      // Create a temp test file
+    test('IK-EXE-PRM-2: applies the rename and records the id in the '
+        "issue's entry for the project", () async {
       final testFile = File('${tempDir.path}/test/parser_test.dart');
       testFile.parent.createSync(recursive: true);
       testFile.writeAsStringSync(
         "test('D4-PAR-7: Parser handles arrays', () {});\n",
       );
+      File('${tempDir.path}/buildkit.yaml').writeAsStringSync(
+        'project_id: D4\n',
+      );
 
       final tempContext = createTestContext(path: tempDir.path);
       final match = createTestIdMatch(
         testId: 'D4-PAR-7',
-        projectId: 'D4',
-        issueNumber: null,
-        projectSpecific: 'PAR-7',
         filePath: testFile.path,
         line: 1,
       );
@@ -240,20 +225,24 @@ void main() {
 
       final result = await executor.execute(
         tempContext,
-        const CliArgs(
-          positionalArgs: ['D4-PAR-7'],
-          extraOptions: {'issue': 42},
+        CliArgs(
+          positionalArgs: const ['D4-PAR-7'],
+          extraOptions: {'issue': issueId},
         ),
       );
 
-      expect(result.success, isTrue);
+      expect(result.success, isTrue, reason: result.error);
       expect(result.message, contains('Promoted'));
-      expect(result.message, contains('D4-42-PAR-7'));
 
-      // Verify file was modified
       final content = testFile.readAsStringSync();
-      expect(content, contains('D4-42-PAR-7'));
+      expect(content, contains("'$issueId-PAR-7:"));
       expect(content, isNot(contains("'D4-PAR-7:")));
+      expect(fx.service().get(issueId).issue.tests, [
+        {
+          'project': 'D4',
+          'ids': ['$issueId-PAR-7'],
+        },
+      ]);
     });
 
     test('IK-EXE-PRM-3: reports not found in project', () async {
@@ -261,9 +250,9 @@ void main() {
 
       final result = await executor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['D4-PAR-99'],
-          extraOptions: {'issue': 42},
+        CliArgs(
+          positionalArgs: const ['D4-PAR-99'],
+          extraOptions: {'issue': issueId},
         ),
       );
 
@@ -274,7 +263,7 @@ void main() {
     test('IK-EXE-PRM-4: fails when missing test-id', () async {
       final result = await executor.execute(
         context,
-        const CliArgs(extraOptions: {'issue': 42}),
+        CliArgs(extraOptions: {'issue': issueId}),
       );
 
       expect(result.success, isFalse);
@@ -291,38 +280,25 @@ void main() {
       expect(result.error, contains('Missing required option: --issue'));
     });
 
-    test('IK-EXE-PRM-6: handles already-promoted test ID', () async {
-      // Trying to promote a test that already has an issue number
-      final match = createTestIdMatch(
-        testId: 'D4-42-PAR-7',
-        projectId: 'D4',
-        issueNumber: 42,
-        projectSpecific: 'PAR-7',
-        filePath: '/projects/d4rt/test/parser_test.dart',
-        line: 15,
-      );
+    test('IK-EXE-PRM-6: refuses a test that is already an issue\'s', () async {
+      when(() => mockScanner.scanProject(any())).thenReturn([
+        createTestIdMatch(testId: '$issueId-PAR-7'),
+      ]);
 
-      when(() => mockScanner.scanProject(any())).thenReturn([match]);
-
-      // Try to promote to a different issue
       final result = await executor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['D4-42-PAR-7'],
-          extraOptions: {'issue': 99},
+        CliArgs(
+          positionalArgs: ['$issueId-PAR-7'],
+          extraOptions: {'issue': issueId},
           dryRun: true,
         ),
       );
 
-      // Current impl will create D4-99-PAR-7 from the projectSpecific part
-      expect(result.success, isTrue);
-      expect(result.message, contains('Would rename'));
-      // New ID: D4-99-PAR-7 (replaces the original issue number)
-      expect(result.message, contains('D4-99-PAR-7'));
+      expect(result.success, isFalse);
+      expect(result.error, contains('already a test of issue $issueId'));
     });
 
     test('IK-EXE-PRM-7: handles multiple occurrences in file', () async {
-      // Create a temp test file with the test ID used multiple times
       final testFile = File('${tempDir.path}/test/parser_test.dart');
       testFile.parent.createSync(recursive: true);
       testFile.writeAsStringSync(
@@ -335,9 +311,6 @@ void main() {
       final tempContext = createTestContext(path: tempDir.path);
       final match = createTestIdMatch(
         testId: 'D4-PAR-7',
-        projectId: 'D4',
-        issueNumber: null,
-        projectSpecific: 'PAR-7',
         filePath: testFile.path,
         line: 2,
       );
@@ -346,19 +319,77 @@ void main() {
 
       final result = await executor.execute(
         tempContext,
-        const CliArgs(
-          positionalArgs: ['D4-PAR-7'],
-          extraOptions: {'issue': 42},
+        CliArgs(
+          positionalArgs: const ['D4-PAR-7'],
+          extraOptions: {'issue': issueId},
         ),
       );
 
       expect(result.success, isTrue);
-
-      // All occurrences should be replaced
       final content = testFile.readAsStringSync();
-      expect(content.contains('D4-42-PAR-7'), isTrue);
-      // Original ID should not appear
+      expect(content.contains('$issueId-PAR-7'), isTrue);
       expect(content.contains("'D4-PAR-7"), isFalse);
+    });
+
+    test('IK-EXE-PRM-8: refuses a module part the issue has in another '
+        'project, and takes another with --as [2026-12-09]', () async {
+      await fx.service().recordScan(issueId, {
+        'OTHER': ['$issueId-PAR-7'],
+      }, DateTime.utc(2026, 12, 9));
+      when(() => mockScanner.scanProject(any())).thenReturn([
+        createTestIdMatch(testId: 'D4-PAR-7'),
+      ]);
+
+      final refused = await executor.execute(
+        context,
+        CliArgs(
+          positionalArgs: const ['D4-PAR-7'],
+          extraOptions: {'issue': issueId},
+          dryRun: true,
+        ),
+      );
+      expect(refused.success, isFalse);
+      expect(
+        refused.error,
+        contains('$issueId already has the module part PAR-7 (in OTHER)'),
+      );
+
+      final renamed = await executor.execute(
+        context,
+        CliArgs(
+          positionalArgs: const ['D4-PAR-7'],
+          extraOptions: {'issue': issueId, 'as': 'PAR-7B'},
+          dryRun: true,
+        ),
+      );
+      expect(renamed.success, isTrue, reason: renamed.error);
+      expect(renamed.message, contains('D4-PAR-7 → $issueId-PAR-7B'));
+    });
+
+    test('IK-EXE-PRM-9: refuses an issue id that does not resolve and a '
+        'part out of the grammar [2026-12-09]', () async {
+      when(() => mockScanner.scanProject(any())).thenReturn([
+        createTestIdMatch(testId: 'D4-PAR-7'),
+      ]);
+      final unknown = await executor.execute(
+        context,
+        const CliArgs(
+          positionalArgs: ['D4-PAR-7'],
+          extraOptions: {'issue': 'ZZ-alfkqd'},
+        ),
+      );
+      expect(unknown.success, isFalse);
+      expect(unknown.error, contains('Issue ZZ-alfkqd not found'));
+
+      final badPart = await executor.execute(
+        context,
+        CliArgs(
+          positionalArgs: const ['D4-PAR-7'],
+          extraOptions: {'issue': issueId, 'as': 'par-7'},
+        ),
+      );
+      expect(badPart.success, isFalse);
+      expect(badPart.error, contains('"par-7" is no module part'));
     });
   });
 
@@ -383,15 +414,9 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
         ),
         createTestIdMatch(
-          testId: 'D4-42-LEX-3',
-          projectId: 'D4',
-          issueNumber: 42,
-          projectSpecific: 'LEX-3',
+          testId: 'D4-alfkAq-LEX-3',
         ),
       ];
 
@@ -414,17 +439,11 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/parser_test.dart',
           line: 10,
         ),
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/parser_v2_test.dart',
           line: 20,
         ),
@@ -445,15 +464,9 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
         ),
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          projectId: 'D4',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
+          testId: 'D4-alfkAq-PAR-7',
         ),
       ];
 
@@ -470,7 +483,7 @@ void main() {
       expect(result.success, isFalse);
       expect(result.message, contains('Conflict'));
       expect(result.message, contains('D4-PAR-7'));
-      expect(result.message, contains('D4-42-PAR-7'));
+      expect(result.message, contains('D4-alfkAq-PAR-7'));
     });
 
     test('IK-EXE-VAL-4: returns empty for no tests', () async {
@@ -490,25 +503,16 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/parser_test.dart',
           line: 10,
         ),
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/other_test.dart',
           line: 20,
         ),
         createTestIdMatch(
-          testId: 'D4-999-LEX-3',
-          projectId: 'D4',
-          issueNumber: 999,
-          projectSpecific: 'LEX-3',
+          testId: 'D4-alfkQn-LEX-3',
         ),
       ];
 
@@ -532,33 +536,21 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/file_a.dart',
           line: 10,
         ),
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/file_b.dart',
           line: 20,
         ),
         createTestIdMatch(
           testId: 'D4-LEX-3',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'LEX-3',
           filePath: '/projects/d4rt/test/file_a.dart',
           line: 30,
         ),
         createTestIdMatch(
           testId: 'D4-LEX-3',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'LEX-3',
           filePath: '/projects/d4rt/test/file_c.dart',
           line: 40,
         ),
@@ -582,33 +574,21 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/parser_a.dart',
           line: 10,
         ),
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          projectId: 'D4',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
+          testId: 'D4-alfkAq-PAR-7',
           filePath: '/projects/d4rt/test/parser_b.dart',
           line: 20,
         ),
         createTestIdMatch(
           testId: 'D4-LEX-3',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'LEX-3',
           filePath: '/projects/d4rt/test/lexer_a.dart',
           line: 30,
         ),
         createTestIdMatch(
-          testId: 'D4-99-LEX-3',
-          projectId: 'D4',
-          issueNumber: 99,
-          projectSpecific: 'LEX-3',
+          testId: 'D4-alfkBn-LEX-3',
           filePath: '/projects/d4rt/test/lexer_b.dart',
           line: 40,
         ),
@@ -637,17 +617,11 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/parser_a.dart',
           line: 10,
         ),
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          projectId: 'D4',
-          issueNumber: 42,
-          projectSpecific: 'PAR-7',
+          testId: 'D4-alfkAq-PAR-7',
           filePath: '/projects/d4rt/test/parser_b.dart',
           line: 20,
         ),
@@ -668,7 +642,7 @@ void main() {
       expect(result.success, isTrue);
       expect(result.message, contains('fix(es)'));
       expect(result.message, contains('Would remove D4-PAR-7'));
-      expect(result.message, contains('promoted D4-42-PAR-7 exists'));
+      expect(result.message, contains('promoted D4-alfkAq-PAR-7 exists'));
     });
 
     test('IK-EXE-VAL-12: --fix applies to source file', () async {
@@ -683,17 +657,11 @@ void main() {
 
       final regularMatch = createTestIdMatch(
         testId: 'D4-PAR-7',
-        projectId: 'D4',
-        issueNumber: null,
-        projectSpecific: 'PAR-7',
         filePath: testFile.path,
         line: 1,
       );
       final promotedMatch = createTestIdMatch(
-        testId: 'D4-42-PAR-7',
-        projectId: 'D4',
-        issueNumber: 42,
-        projectSpecific: 'PAR-7',
+        testId: 'D4-alfkAq-PAR-7',
         filePath: '${tempDir.path}/test/other_test.dart',
         line: 5,
       );
@@ -723,17 +691,11 @@ void main() {
       final matches = [
         createTestIdMatch(
           testId: 'D4-PAR-7',
-          projectId: 'D4',
-          issueNumber: null,
-          projectSpecific: 'PAR-7',
           filePath: '/projects/d4rt/test/parser_a.dart',
           line: 10,
         ),
         createTestIdMatch(
-          testId: 'D4-42-LEX-3',
-          projectId: 'D4',
-          issueNumber: 42,
-          projectSpecific: 'LEX-3',
+          testId: 'D4-alfkAq-LEX-3',
           filePath: '/projects/d4rt/test/lexer_b.dart',
           line: 20,
         ),
@@ -766,29 +728,29 @@ void main() {
     late ScanExecutor executor;
 
     setUp(() {
-      executor = ScanExecutor(mockScanner);
+      executor = ScanExecutor(mockScanner, _noIssues);
     });
 
-    test('IK-EXE-SCN-5: non-numeric issue number falls through to full scan',
-        () async {
-      when(() => mockScanner.scanProject(any())).thenReturn([]);
+    test('IK-EXE-SCN-5: a positional that is no issue id filters to nothing '
+        'of it', () async {
+      when(() => mockScanner.scanProject(any())).thenReturn([
+        createTestIdMatch(testId: 'D4-alfkAq-PAR-7'),
+      ]);
 
       final result = await executor.execute(
         context,
         const CliArgs(positionalArgs: ['abc']),
       );
 
-      // 'abc' is not a valid issue number; scanProject (full scan) should be called
       expect(result.success, isTrue);
+      expect(result.message, 'No tests for issue abc');
       verify(() => mockScanner.scanProject('/projects/d4rt')).called(1);
-      verifyNever(() => mockScanner.scanForIssue(any(), any()));
     });
 
     test('IK-EXE-SCN-6: output contains relative file paths', () async {
       final matches = [
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
+          testId: 'D4-alfkAq-PAR-7',
           filePath: '/projects/d4rt/test/parser_test.dart',
           line: 15,
         ),
@@ -810,8 +772,7 @@ void main() {
     test('IK-EXE-SCN-7: output contains line numbers', () async {
       final matches = [
         createTestIdMatch(
-          testId: 'D4-42-PAR-7',
-          issueNumber: 42,
+          testId: 'D4-alfkAq-PAR-7',
           filePath: '/projects/d4rt/test/parser_test.dart',
           line: 42,
         ),

@@ -982,9 +982,11 @@ void main() {
       expect(executors['show'], isA<ShowExecutor>());
       expect(executors['list'], isA<ListExecutor>());
       expect(executors['search'], isA<SearchExecutor>());
+      for (final c in ['testing', 'verify']) {
+        expect(executors[c], isA<TestedTransitionExecutor>(), reason: c);
+      }
       for (final c in [
-        'testing', 'verify', 'resolve', 'close', 'reopen', 'block',
-        'duplicate', 'wontfix',
+        'resolve', 'close', 'reopen', 'block', 'duplicate', 'wontfix',
       ]) {
         expect(executors[c], isA<TransitionExecutor>(), reason: c);
       }

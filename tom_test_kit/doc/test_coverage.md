@@ -20,7 +20,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**330 passing**) is the count reported by
+The authoritative total below (**331 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `TK-<AREA>-<n>` convention (e.g. `TK-MDT-1`), which is the stable
 handle for regression tracking.
@@ -30,12 +30,12 @@ handle for regression tracking.
 ## Overview
 
 | # | Feature Area | Tests | Status | Test File | ID Prefix |
-|---|-------------|-------|--------|-----------|-----------|
+| --- | --- | --- | --- | --- | --- |
 | 1 | [Test entry model](#1-test-entry-model) | 10 | 10✅ | `model/test_entry_test.dart` | `TK-ENT` |
 | 2 | [Test run model](#2-test-run-model) | 14 | 14✅ | `model/test_run_test.dart` | `TK-RUN` |
 | 3 | [Tracking file model](#3-tracking-file-model) | 9 | 9✅ | `model/tracking_file_test.dart` | `TK-TRK` |
 | 4 | [Dart test-output parser](#4-dart-test-output-parser) | 28 | 28✅ | `parser/dart_test_parser_test.dart` | `TK-DTP` |
-| 5 | [Test-description parser](#5-test-description-parser) | 10 | 10✅ | `parser/test_description_parser_test.dart` | `TK-TDP` |
+| 5 | [Test-description parser](#5-test-description-parser) | 11 | 11✅ | `parser/test_description_parser_test.dart` | `TK-TDP` |
 | 6 | [`:basediff` command](#6-basediff-command) | 7 | 7✅ | `tracking/basediff_command_test.dart` | `TK-BDIF` |
 | 7 | [`:crossref` command](#7-crossref-command) | 5 | 5✅ | `tracking/crossref_command_test.dart` | `TK-XREF` |
 | 8 | [`:diff` command](#8-diff-command) | 6 | 6✅ | `tracking/diff_command_test.dart` | `TK-DIF` |
@@ -68,7 +68,7 @@ handle for regression tracking.
 | 35 | [JVM runners](#35-jvm-runners) | 6 | 6✅ | `runner/jvm_runners_test.dart` | `TK-JVM` |
 | 36 | [Go and Rust runners](#36-go-and-rust-runners) | 6 | 6✅ | `runner/go_rust_runners_test.dart` | `TK-GR` |
 | 37 | [C and C++ runners](#37-c-and-c-runners) | 7 | 7✅ | `runner/c_cpp_runners_test.dart` | `TK-CC` |
-| — | **Total** | **330** | **330✅** | | |
+| — | **Total** | **331** | **331✅** | | |
 
 ---
 
@@ -82,7 +82,7 @@ Covers the `TestEntry` value object: construction, result parsing
 **How to test:** `dart test test/model/test_entry_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-ENT-1 | should include ID and description when ID is present | ✅ | `dart test --name 'TK-ENT-1'` |
 | TK-ENT-2 | should omit ID prefix when ID is null | ✅ | `dart test --name 'TK-ENT-2'` |
 | TK-ENT-3 | should include creation date when present | ✅ | `dart test --name 'TK-ENT-3'` |
@@ -104,7 +104,7 @@ handling, and baseline-column association.
 **How to test:** `dart test test/model/test_run_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-RUN-1 | should have correct labels | ✅ | `dart test --name 'TK-RUN-1'` |
 | TK-RUN-2 | should include Baseline prefix when isBaseline is true | ✅ | `dart test --name 'TK-RUN-2'` |
 | TK-RUN-3 | should omit prefix when isBaseline is false | ✅ | `dart test --name 'TK-RUN-3'` |
@@ -130,7 +130,7 @@ formatting, and row ordering.
 **How to test:** `dart test test/model/tracking_file_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-TRK-1 | should create tracking file with entries and one run | ✅ | `dart test --name 'TK-TRK-1'` |
 | TK-TRK-2 | should append a run and merge new entries | ✅ | `dart test --name 'TK-TRK-2'` |
 | TK-TRK-3 | should mark missing tests as absent in new run | ✅ | `dart test --name 'TK-TRK-3'` |
@@ -154,7 +154,7 @@ exited before reporting results (`describeRunnerExit`).
 **How to test:** `dart test test/parser/dart_test_parser_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-DTP-1 | should parse a passing test from JSON events | ✅ | `dart test --name 'TK-DTP-1'` |
 | TK-DTP-2 | should parse a failing test | ✅ | `dart test --name 'TK-DTP-2'` |
 | TK-DTP-3 | should parse a skipped test | ✅ | `dart test --name 'TK-DTP-3'` |
@@ -194,7 +194,7 @@ ID / description / date / result fields.
 **How to test:** `dart test test/parser/test_description_parser_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-TDP-1 | should extract ID before first colon | ✅ | `dart test --name 'TK-TDP-1'` |
 | TK-TDP-2 | should extract creation date [YYYY-MM-DD HH:MM] | ✅ | `dart test --name 'TK-TDP-2'` |
 | TK-TDP-3 | should extract FAIL expectation | ✅ | `dart test --name 'TK-TDP-3'` |
@@ -205,6 +205,7 @@ ID / description / date / result fields.
 | TK-TDP-8 | should handle description without any metadata | ✅ | `dart test --name 'TK-TDP-8'` |
 | TK-TDP-9 | should store suite when provided | ✅ | `dart test --name 'TK-TDP-9'` |
 | TK-TDP-10 | should handle ID-only description (no extra text) | ✅ | `dart test --name 'TK-TDP-10'` |
+| TK-TDP-11 | reads issue-linked ids with every letter of the date code (äñößü, ÄÖÜ, Œœ) | ✅ | `dart test --name 'TK-TDP-11'` |
 
 ## 6. `:basediff` command
 
@@ -216,7 +217,7 @@ detection and exit semantics.
 **How to test:** `dart test test/tracking/basediff_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-BDIF-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-BDIF-1'` |
 | TK-BDIF-2 | returns true for single-run file (no diff) | ✅ | `dart test --name 'TK-BDIF-2'` |
 | TK-BDIF-3 | returns true for multi-run file with diffs | ✅ | `dart test --name 'TK-BDIF-3'` |
@@ -234,7 +235,7 @@ Cross-references test IDs against issue links.
 **How to test:** `dart test test/tracking/crossref_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-XREF-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-XREF-1'` |
 | TK-XREF-2 | returns true for tracking file without suite info | ✅ | `dart test --name 'TK-XREF-2'` |
 | TK-XREF-3 | writes CSV cross-reference to file | ✅ | `dart test --name 'TK-XREF-3'` |
@@ -250,7 +251,7 @@ Compares two named runs and renders the change set.
 **How to test:** `dart test test/tracking/diff_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-DIF-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-DIF-1'` |
 | TK-DIF-2 | returns true when comparing two valid timestamps | ✅ | `dart test --name 'TK-DIF-2'` |
 | TK-DIF-3 | returns false for invalid timestamp | ✅ | `dart test --name 'TK-DIF-3'` |
@@ -268,7 +269,7 @@ new / removed classification).
 **How to test:** `dart test test/tracking/diff_helper_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-DIFH-1 | returns empty list when runs are identical | ✅ | `dart test --name 'TK-DIFH-1'` |
 | TK-DIFH-2 | detects regression (OK → FAIL) | ✅ | `dart test --name 'TK-DIFH-2'` |
 | TK-DIFH-3 | detects fix (FAIL → OK) | ✅ | `dart test --name 'TK-DIFH-3'` |
@@ -289,7 +290,7 @@ Detects tests that alternate pass/fail across runs.
 **How to test:** `dart test test/tracking/flaky_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-FLKY-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-FLKY-1'` |
 | TK-FLKY-2 | returns true with message when only 1 run | ✅ | `dart test --name 'TK-FLKY-2'` |
 | TK-FLKY-3 | detects flaky tests in multi-run tracking | ✅ | `dart test --name 'TK-FLKY-3'` |
@@ -306,7 +307,7 @@ Renders a per-test pass/fail history across baseline columns.
 **How to test:** `dart test test/tracking/history_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-HIST-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-HIST-1'` |
 | TK-HIST-2 | returns true for exact ID match | ✅ | `dart test --name 'TK-HIST-2'` |
 | TK-HIST-3 | returns true for substring match on description | ✅ | `dart test --name 'TK-HIST-3'` |
@@ -324,7 +325,7 @@ Diffs the most recent run against the previous one.
 **How to test:** `dart test test/tracking/lastdiff_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-LDIF-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-LDIF-1'` |
 | TK-LDIF-2 | returns true for single-run file (no diff) | ✅ | `dart test --name 'TK-LDIF-2'` |
 | TK-LDIF-3 | returns true for multi-run and detects diffs | ✅ | `dart test --name 'TK-LDIF-3'` |
@@ -340,7 +341,7 @@ Resets baseline tracking state.
 **How to test:** `dart test test/tracking/reset_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-RST-1 | returns true when no doc directory exists | ✅ | `dart test --name 'TK-RST-1'` |
 | TK-RST-2 | returns true when testlog directory is empty | ✅ | `dart test --name 'TK-RST-2'` |
 | TK-RST-3 | deletes baseline CSV files | ✅ | `dart test --name 'TK-RST-3'` |
@@ -357,7 +358,7 @@ Lists recorded runs / baseline columns.
 **How to test:** `dart test test/tracking/runs_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-RUNS-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-RUNS-1'` |
 | TK-RUNS-2 | returns true for single-run tracking file | ✅ | `dart test --name 'TK-RUNS-2'` |
 | TK-RUNS-3 | returns true for multi-run tracking file | ✅ | `dart test --name 'TK-RUNS-3'` |
@@ -373,7 +374,7 @@ Summarizes the current pass/fail/skip status of the latest run.
 **How to test:** `dart test test/tracking/status_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-STAT-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-STAT-1'` |
 | TK-STAT-2 | returns true for single-run tracking file | ✅ | `dart test --name 'TK-STAT-2'` |
 | TK-STAT-3 | returns true for multi-run tracking file | ✅ | `dart test --name 'TK-STAT-3'` |
@@ -393,7 +394,7 @@ and fails the command.
 **How to test:** `dart test test/tracking/test_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-TST-1 | returns false when no tracking file exists | ✅ | `dart test --name 'TK-TST-1'` |
 | TK-TST-2 | returns true with --baseline when no tracking file exists | ✅ | `dart test --name 'TK-TST-2'` |
 | TK-TST-3 | updates tracking file with new run results | ✅ | `dart test --name 'TK-TST-3'` |
@@ -420,7 +421,7 @@ and fails the command.
 executable, run in a temporary project.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-EXIT-1 | a failing test makes :baseline and :test exit 1 | ✅ | `dart test --name 'TK-EXIT-1'` |
 | TK-EXIT-2 | an all-green run of :baseline and :test exits 0 | ✅ | `dart test --name 'TK-EXIT-2'` |
 
@@ -433,7 +434,7 @@ Trims old baseline columns / runs to a configured retention window.
 **How to test:** `dart test test/tracking/trim_command_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-TRIM-1 | returns false when no baseline file exists | ✅ | `dart test --name 'TK-TRIM-1'` |
 | TK-TRIM-2 | returns false for keepCount < 1 | ✅ | `dart test --name 'TK-TRIM-2'` |
 | TK-TRIM-3 | does nothing when runs <= keepCount | ✅ | `dart test --name 'TK-TRIM-3'` |
@@ -452,7 +453,7 @@ Baseline-file discovery (latest-by-name), path resolution, and I/O helpers.
 **How to test:** `dart test test/util/file_helpers_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-FIL-1 | should create path with MMDD_HHMM timestamp | ✅ | `dart test --name 'TK-FIL-1'` |
 | TK-FIL-2 | should zero-pad month and day | ✅ | `dart test --name 'TK-FIL-2'` |
 | TK-FIL-3 | should return null when testlog/ does not exist | ✅ | `dart test --name 'TK-FIL-3'` |
@@ -468,7 +469,7 @@ Result-cell formatting (`OK/OK`, `X/OK`, `--/OK`) and console rendering.
 **How to test:** `dart test test/util/format_helpers_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-FMT-1 | should zero-pad single digit | ✅ | `dart test --name 'TK-FMT-1'` |
 | TK-FMT-2 | should not pad two-digit number | ✅ | `dart test --name 'TK-FMT-2'` |
 | TK-FMT-3 | should zero-pad zero | ✅ | `dart test --name 'TK-FMT-3'` |
@@ -487,7 +488,7 @@ headers, and classifies result cells.
 **How to test:** `dart test test/util/markdown_table_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-MDT-1 | should split a simple row into cells | ✅ | `dart test --name 'TK-MDT-1'` |
 | TK-MDT-2 | should handle escaped pipes within cells | ✅ | `dart test --name 'TK-MDT-2'` |
 | TK-MDT-3 | should return empty list for non-table line | ✅ | `dart test --name 'TK-MDT-3'` |
@@ -522,7 +523,7 @@ per-format table rendering. See the cross-tool
 **How to test:** `dart test test/util/output_formatter_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-OFMT-1 | tryParse returns correct formats | ✅ | `dart test --name 'TK-OFMT-1'` |
 | TK-OFMT-2 | tryParse is case-insensitive | ✅ | `dart test --name 'TK-OFMT-2'` |
 | TK-OFMT-3 | tryParse returns null for invalid format | ✅ | `dart test --name 'TK-OFMT-3'` |
@@ -549,7 +550,7 @@ help/version) built on `tom_build_base`.
 **How to test:** `dart test test/v2/testkit_tool_test.dart`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-CLI-1 | Tool has correct name and mode | ✅ | `dart test --name 'TK-CLI-1'` |
 | TK-CLI-2 | Tool has expected commands | ✅ | `dart test --name 'TK-CLI-2'` |
 | TK-CLI-NEG01 | Tool definition does not register macro/define | ✅ | `dart test --name 'TK-CLI-NEG01'` |
@@ -568,7 +569,7 @@ through it. The detection rule itself is tested in tom_build_base (BLDBAS-FLP).
 `flutter` on PATH and are skipped without it).
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-TRN-1 | a Flutter package runs `flutter test` | ✅ | `dart test --name 'TK-TRN-1'` |
 | TK-TRN-2 | a Dart package runs `dart test` | ✅ | `dart test --name 'TK-TRN-2'` |
 | TK-TRN-3 | on Windows both launchers go through the shell | ✅ | `dart test --name 'TK-TRN-3'` |
@@ -585,7 +586,7 @@ The real executable on a temporary package that takes tom_fuzz from pub.dev, wit
 with a planted bug and one clean target.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-FUZ-1 | a failing target fails the run and its input is saved | ✅ | `dart test --name 'TK-FUZ-1'` |
 | TK-FUZ-2 | a clean run exits 0 and writes the combined report | ✅ | `dart test --name 'TK-FUZ-2'` |
 | TK-FUZ-3 | a project without a campaign is skipped by name | ✅ | `dart test --name 'TK-FUZ-3'` |
@@ -602,7 +603,7 @@ with a planted bug and one clean target.
 A fixture package whose tests pin some behaviours and not others, swept for real (`dart test` per mutation).
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-MUT-1 | killed, surviving and invalid mutants; file restored; report written | ✅ | `dart test --name 'TK-MUT-1'` |
 | TK-MUT-2 | a drifted `find` stops the sweep before anything runs | ✅ | `dart test --name 'TK-MUT-2'` |
 | TK-MUT-3 | a red baseline aborts | ✅ | `dart test --name 'TK-MUT-3'` |
@@ -612,7 +613,7 @@ A fixture package whose tests pin some behaviours and not others, swept for real
 | TK-MUT-7 | a run past the time bound is killed (hung), its process tree too, and the file restored | ✅ | `dart test --name 'TK-MUT-7'` |
 | TK-MUT-8 | `--list` names the entries and runs nothing | ✅ | `dart test --name 'TK-MUT-8'` |
 | TK-MUT-9 | the testkit process exits with surviving + invalid | ✅ | `dart test --name 'TK-MUT-9'` |
-| TK-MUT-10 | the catalogue's line grammar (`: ` in values, escapes, comments, space-separated lists) | ✅ | `dart test --name 'TK-MUT-10'` |
+| TK-MUT-10 | the catalogue's line grammar (colon and space in values, escapes, comments, space-separated lists) | ✅ | `dart test --name 'TK-MUT-10'` |
 
 ## 27. Line coverage
 
@@ -621,7 +622,7 @@ A fixture package whose tests pin some behaviours and not others, swept for real
 `--coverage` on `:baseline` / `:test`; TK-COV-5 and -6 run real `dart test` and `flutter test` on a package whose test calls one of two functions.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-COV-1 | an lcov report is summed from LH/LF, or from DA records | ✅ | `dart test --name 'TK-COV-1'` |
 | TK-COV-2 | the column header keeps `cov:<covered>/<coverable>` before the comment; a tracking file round-trips it | ✅ | `dart test --name 'TK-COV-2'` |
 | TK-COV-3 | `dart test --coverage-path`, `flutter test --coverage --coverage-path` | ✅ | `dart test --name 'TK-COV-3'` |
@@ -636,7 +637,7 @@ A fixture package whose tests pin some behaviours and not others, swept for real
 `:report`: one table of the latest results of every project the traversal visits; TK-REP-5 and -6 run the command through ToolRunner on a scratch workspace.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-REP-1 | a project without `testlog/` is not measured, never clean | ✅ | `dart test --name 'TK-REP-1'` |
 | TK-REP-2 | the latest run's counts, regressions against the baseline, flaky tests, coverage | ✅ | `dart test --name 'TK-REP-2'` |
 | TK-REP-3 | the plain table and its summary line, Markdown, JSON | ✅ | `dart test --name 'TK-REP-3'` |
@@ -653,7 +654,7 @@ A fixture package whose tests pin some behaviours and not others, swept for real
 Which runner a project gets (`ProjectTestRunner.resolve`) and how a command runner reads its report.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-PTR-1 | the built-in templates per language: go, rust, python, Maven (with a `pom.xml`), Gradle, `node --test` | ✅ | `dart test --name 'TK-PTR-1'` |
 | TK-PTR-2 | jest in `package.json` picks `jest --json`, for JavaScript and TypeScript | ✅ | `dart test --name 'TK-PTR-2'` |
 | TK-PTR-3 | C, C++ and TypeScript without jest have no runner and say what to configure | ✅ | `dart test --name 'TK-PTR-3'` |
@@ -674,7 +675,7 @@ Which runner a project gets (`ProjectTestRunner.resolve`) and how a command runn
 **Test file:** `test/runner/report_parsers_test.dart` — **ID prefix `TK-RPT`**
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-RPT-1 | `go test -json`: every test and subtest, grouped by package; a failed build is a load failure | ✅ | `dart test --name 'TK-RPT-1'` |
 | TK-RPT-2 | `cargo test` libtest text: unit, integration and doc tests by test binary | ✅ | `dart test --name 'TK-RPT-2'` |
 | TK-RPT-3..5 | JUnit XML: pytest, surefire (one file per class), `node --test` (constant classname) | ✅ | `dart test --name 'TK-RPT-[345]'` |
@@ -695,7 +696,7 @@ Which runner a project gets (`ProjectTestRunner.resolve`) and how a command runn
 **Test file:** `test/runner/result_collector_test.dart` — **ID prefix `TK-RCL`**
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-RCL-1 | counts per result; the raw output and its name are kept | ✅ | `dart test --name 'TK-RCL-1'` |
 | TK-RCL-2 | a name reported in two groups is qualified by its group | ✅ | `dart test --name 'TK-RCL-2'` |
 | TK-RCL-3 | a test reported twice in one group (a retry) is one entry | ✅ | `dart test --name 'TK-RCL-3'` |
@@ -710,7 +711,7 @@ Which runner a project gets (`ProjectTestRunner.resolve`) and how a command runn
 Runner templates: the built-ins, the workspace's and a project's `testkit: runners:`, `runner:`, detection by `applies:`, and `filter:` for `--failed`. Every test runs on a scratch workspace with its own `buildkit_master.yaml`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-RT-1 | every language default is a named built-in; which built-ins select by name; Gradle with a wrapper | ✅ | `dart test --name 'TK-RT-1'` |
 | TK-RT-2 | the name filters of the built-ins (`{names}`, `{name}`, regex escaping, `cut`) | ✅ | `dart test --name 'TK-RT-2'` |
 | TK-RT-3 | `runner:` picks a template; the section changes it; an unknown name is refused | ✅ | `dart test --name 'TK-RT-3'` |
@@ -734,7 +735,7 @@ Runner templates: the built-ins, the workspace's and a project's `testkit: runne
 A real command line parsed with the tool's own definition and handed to the executor.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-BLF-1 | `--baseline` before or after the command asks for a baseline | ✅ | `dart test --name 'TK-BLF-1'` |
 | TK-BLF-2 | without the flag, no baseline is asked for | ✅ | `dart test --name 'TK-BLF-2'` |
 | TK-BLF-3 | `:test --baseline` in a project without a tracking file creates one | ✅ | `dart test --name 'TK-BLF-3'` |
@@ -749,7 +750,7 @@ A real command line parsed with the tool's own definition and handed to the exec
 The Python templates and `{python}`. TK-PY-3..6 run testkit's bundled unittest runner with the machine's Python (skipped without `python3`); TK-PY-7 reads real pytest, nose2, tox and nox reports (`test/fixtures/reports/python/`).
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-PY-1 | `{python}`: uv, Poetry, pipenv, a venv in `.venv` / `venv` / `env`, else `python3` | ✅ | `dart test --name 'TK-PY-1'` |
 | TK-PY-2 | pytest, nose2, tox and nox picked from the project's files; anything else runs `unittest` | ✅ | `dart test --name 'TK-PY-2'` |
 | TK-PY-3 | a project without pytest records every test case (errors, skips, expected failures, a module that does not import) | ✅ | `dart test --name 'TK-PY-3'` |
@@ -769,7 +770,7 @@ The Python templates and `{python}`. TK-PY-3..6 run testkit's bundled unittest r
 The Maven, Gradle, sbt, TestNG and JUnit console templates and `{gradle}`. TK-JVM-3 and TK-JVM-4 read real reports of multi-module builds (`test/fixtures/reports/jvm/`): Maven surefire and failsafe, Gradle `test` and `integrationTest` with JUnit 5 and kotest, sbt with ScalaTest (also in sbt 1's `target/test-reports/`), the JUnit console, TestNG's `testng-results.xml`.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-JVM-1 | `maven-verify` (failsafe in the pom or a module's), `maven`, `gradle` (any Gradle build or settings file), `sbt2` / `sbt`, `junit-console` and `testng` (the jar in `lib/`) picked from the project's files | ✅ | `dart test --name 'TK-JVM-1'` |
 | TK-JVM-2 | `{gradle}`: the nearest wrapper at or above the project, else `gradle` | ✅ | `dart test --name 'TK-JVM-2'` |
 | TK-JVM-3 | Maven, Gradle, sbt and the JUnit console record per-test results from every module's reports | ✅ | `dart test --name 'TK-JVM-3'` |
@@ -786,7 +787,7 @@ The Maven, Gradle, sbt, TestNG and JUnit console templates and `{gradle}`. TK-JV
 The ginkgo, gotestsum, cargo-nextest and cargo-test-json templates, `{go-tool:<name>}` and `{cargo-workspace}`. TK-GR-3 reads real reports (`test/fixtures/reports/gorust/`): gotestsum and ginkgo JUnit, `cargo test --workspace` text and libtest JSON, nextest JUnit and libtest-json.
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-GR-1 | ginkgo (go.mod requires ginkgo v2), gotestsum (a module tool, or named in a Makefile / Taskfile / justfile), cargo-nextest (`.config/nextest.toml`), cargo-test-json (a nightly toolchain file) picked from the project's files | ✅ | `dart test --name 'TK-GR-1'` |
 | TK-GR-2 | `{go-tool:<name>}`: `go tool <name>` for a declared tool, else `<name>`; `{cargo-workspace}`: `--workspace` for a workspace, else left out | ✅ | `dart test --name 'TK-GR-2'` |
 | TK-GR-3 | per-test results from every recorded report; a Cargo workspace's binaries of the same name stay apart | ✅ | `dart test --name 'TK-GR-3'` |
@@ -803,7 +804,7 @@ The ginkgo, gotestsum, cargo-nextest and cargo-test-json templates, `{go-tool:<n
 The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `build:` / `env:`, `{report-dir}`, and the CppUnit, Check and Unity readers. TK-CC-2 and TK-CC-3 read real reports (`test/fixtures/reports/cc/`).
 
 | ID | Feature | Status | How to Test |
-|----|---------|--------|-------------|
+| --- | --- | --- | --- |
 | TK-CC-1 | each C / C++ template picked from the project's files (a Bazel workspace, `meson.build` with `project(`, Ceedling's JUnit plugin, CTest, GoogleTest under CTest, a make project including a framework's header); a project's `binaries:` / `build:` / `env:` | ✅ | `dart test --name 'TK-CC-1'` |
 | TK-CC-2 | Bazel, Meson, Ceedling, CTest and CTest with GoogleTest's reports record per-test results | ✅ | `dart test --name 'TK-CC-2'` |
 | TK-CC-3 | GoogleTest, Catch2, doctest, Boost.Test, CppUnit (file and output), CMocka, Check, Unity and libtap test programs record per-test results | ✅ | `dart test --name 'TK-CC-3'` |

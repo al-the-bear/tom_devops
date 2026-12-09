@@ -1,3 +1,4 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// Unit tests for TestScanner.
 ///
 /// Tests that the scanner correctly discovers test IDs in source files
@@ -41,11 +42,11 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10] (FAIL)', () {
+  test('D4-alfkAq-PAR-7: Array parser crashes on empty arrays [2026-02-10] (FAIL)', () {
     // test body
   });
 
-  test('D4-42-PAR-8: Array parser null element [2026-02-10] (FAIL)', () {
+  test('D4-alfkAq-PAR-8: Array parser null element [2026-02-10] (FAIL)', () {
     // test body
   });
 }
@@ -54,13 +55,13 @@ void main() {
       final results = scanner.scanProject(tempDir.path);
 
       expect(results, hasLength(2));
-      expect(results[0].testId, 'D4-42-PAR-7');
-      expect(results[0].projectId, 'D4');
-      expect(results[0].issueNumber, 42);
-      expect(results[0].projectSpecific, 'PAR-7');
+      expect(results[0].testId, 'D4-alfkAq-PAR-7');
+      expect(results[0].prefix, 'D4');
+      expect(results[0].issueId, 'D4-alfkAq');
+      expect(results[0].part, 'PAR-7');
       expect(results[0].isIssueLinked, isTrue);
       expect(results[0].line, 4);
-      expect(results[1].testId, 'D4-42-PAR-8');
+      expect(results[1].testId, 'D4-alfkAq-PAR-8');
     });
 
     test('IK-SCN-2: finds regular (non-issue-linked) test IDs', () {
@@ -76,9 +77,9 @@ void main() {
 
       expect(results, hasLength(1));
       expect(results[0].testId, 'D4-PAR-15');
-      expect(results[0].projectId, 'D4');
-      expect(results[0].issueNumber, isNull);
-      expect(results[0].projectSpecific, 'PAR-15');
+      expect(results[0].prefix, 'D4');
+      expect(results[0].issueId, isNull);
+      expect(results[0].part, 'PAR-15');
       expect(results[0].isIssueLinked, isFalse);
     });
 
@@ -90,12 +91,12 @@ void main() {
     test('IK-SCN-4: scans recursively through test subdirectories', () {
       createTestFile('test/a/one_test.dart', '''
 void main() {
-  test('D4-1-A-1: test a', () {});
+  test('D4-alfkAB-A-1: test a', () {});
 }
 ''');
       createTestFile('test/b/c/two_test.dart', '''
 void main() {
-  test('D4-2-B-1: test b', () {});
+  test('D4-alfkAC-B-1: test b', () {});
 }
 ''');
 
@@ -103,18 +104,18 @@ void main() {
 
       expect(results, hasLength(2));
       final ids = results.map((r) => r.testId).toSet();
-      expect(ids, containsAll(['D4-1-A-1', 'D4-2-B-1']));
+      expect(ids, containsAll(['D4-alfkAB-A-1', 'D4-alfkAC-B-1']));
     });
 
     test('IK-SCN-5: ignores non-test dart files', () {
       createTestFile('test/helpers.dart', '''
 void main() {
-  test('D4-99-HLP-1: should be ignored', () {});
+  test('D4-alfkBn-HLP-1: should be ignored', () {});
 }
 ''');
       createTestFile('lib/src/widget.dart', '''
 void main() {
-  test('D4-99-WDG-1: also ignored', () {});
+  test('D4-alfkBn-WDG-1: also ignored', () {});
 }
 ''');
 
@@ -125,8 +126,8 @@ void main() {
     test('IK-SCN-6: detects group-level test IDs', () {
       createTestFile('test/parser_test.dart', '''
 void main() {
-  group('D4-42-PAR: Array parser tests', () {
-    test('D4-42-PAR-7: empty arrays', () {});
+  group('D4-alfkAq-PAR: Array parser tests', () {
+    test('D4-alfkAq-PAR-7: empty arrays', () {});
   });
 }
 ''');
@@ -136,7 +137,7 @@ void main() {
       // Should find both the group ID and test ID
       expect(results, hasLength(2));
       final ids = results.map((r) => r.testId).toSet();
-      expect(ids, contains('D4-42-PAR-7'));
+      expect(ids, contains('D4-alfkAq-PAR-7'));
     });
 
     test('IK-SCN-7: walks the test sources of every language, not into '
@@ -144,14 +145,14 @@ void main() {
         '[2026-12-03]', () {
       createTestFile(
         'calc_test.go',
-        '// test-id: D4-1-GO-1\nfunc TestA() {}\n',
+        '// test-id: D4-alfkAB-GO-1\nfunc TestA() {}\n',
       );
       createTestFile(
         'tests/test_a.py',
-        '# test-id: D4-1-PY-1\ndef test_a():\n',
+        '# test-id: D4-alfkAB-PY-1\ndef test_a():\n',
       );
-      createTestFile('src/a.spec.ts', "it('D4-1-TS-1: a', () => {});\n");
-      createTestFile('src/a.d.ts', "it('D4-1-DTS-1: a', () => {});\n");
+      createTestFile('src/a.spec.ts', "it('D4-alfkAB-TS-1: a', () => {});\n");
+      createTestFile('src/a.d.ts', "it('D4-alfkAB-DTS-1: a', () => {});\n");
       for (final skipped in [
         'node_modules/x/a.test.js',
         'build/a_test.go',
@@ -159,7 +160,7 @@ void main() {
         '.hidden/a.test.js',
         'nested/a.test.js',
       ]) {
-        createTestFile(skipped, "test('D4-1-NO-1: no', () => {});\n");
+        createTestFile(skipped, "test('D4-alfkAB-NO-1: no', () => {});\n");
       }
       createTestFile('nested/package.json', '{}');
 
@@ -167,7 +168,7 @@ void main() {
 
       expect(
         {for (final r in results) r.testId: r.language},
-        {'D4-1-GO-1': 'go', 'D4-1-PY-1': 'python', 'D4-1-TS-1': 'typescript'},
+        {'D4-alfkAB-GO-1': 'go', 'D4-alfkAB-PY-1': 'python', 'D4-alfkAB-TS-1': 'typescript'},
       );
       final go = results.firstWhere((r) => r.language == 'go');
       expect(go.identifier, 'TestA');
@@ -180,49 +181,155 @@ void main() {
 
     test('IK-SCN-8: build-output names are skipped directly under the '
         'project only; deeper they are ordinary test folders [2026-12-03]', () {
-      createTestFile('build/x_test.dart', "test('D4-1-OUT-1: out', () {});\n");
+      createTestFile('build/x_test.dart', "test('D4-alfkAB-OUT-1: out', () {});\n");
       createTestFile(
         'testlog/x_test.dart',
-        "test('D4-1-OUT-2: out', () {});\n",
+        "test('D4-alfkAB-OUT-2: out', () {});\n",
       );
       createTestFile(
         'test/build/edge_cases_test.dart',
-        "test('D4-1-BLD-1: build', () {});\n",
+        "test('D4-alfkAB-BLD-1: build', () {});\n",
       );
       createTestFile(
         'test/out/a_test.dart',
-        "test('D4-1-OUT-3: out', () {});\n",
+        "test('D4-alfkAB-OUT-3: out', () {});\n",
       );
       createTestFile(
         'test/node_modules/a_test.dart',
-        "test('D4-1-NM-1: no', () {});\n",
+        "test('D4-alfkAB-NM-1: no', () {});\n",
       );
 
       expect(scanner.scanProject(tempDir.path).map((m) => m.testId).toSet(), {
-        'D4-1-BLD-1',
-        'D4-1-OUT-3',
+        'D4-alfkAB-BLD-1',
+        'D4-alfkAB-OUT-3',
       });
     });
 
-    test('IK-SCN-9: a stub `<PROJECT_ID>-<issue>` is read as the issue\'s '
+    test('IK-SCN-9: a stub, the issue id alone, is read as the issue\'s '
         'test still to be written [2026-12-03]', () {
       createTestFile('test/a_test.dart', '''
 void main() {
-  test('D4-42: array parser crashes on empty arrays', () {});
+  test('D4-alfkAq: array parser crashes on empty arrays', () {});
   test('D4-PAR-15: nested arrays', () {});
 }
 ''');
-      createTestFile('stub_test.go', '// test-id: CR-103\nfunc TestX() {}\n');
+      createTestFile('stub_test.go', '// test-id: CR-alfkBr\nfunc TestX() {}\n');
 
       final byId = {
         for (final m in scanner.scanProject(tempDir.path)) m.testId: m,
       };
-      expect(byId['D4-42']!.issueNumber, 42);
-      expect(byId['D4-42']!.isStub, isTrue);
-      expect(byId['CR-103']!.issueNumber, 103);
-      expect(byId['CR-103']!.isStub, isTrue);
+      expect(byId['D4-alfkAq']!.issueId, 'D4-alfkAq');
+      expect(byId['D4-alfkAq']!.isStub, isTrue);
+      expect(byId['CR-alfkBr']!.issueId, 'CR-alfkBr');
+      expect(byId['CR-alfkBr']!.isStub, isTrue);
       expect(byId['D4-PAR-15']!.isIssueLinked, isFalse);
       expect(byId['D4-PAR-15']!.isStub, isFalse);
+    });
+  });
+
+  // ===========================================================================
+  // IK-SCN-GRM: the test-id grammar (build_tom issues_in_quests.md § 6.1)
+  // ===========================================================================
+
+  group('IK-SCN-GRM: the test-id grammar [2026-12-09]', () {
+    test('IK-SCN-GRM-1: an issue-linked id is its issue id and module part',
+        () {
+      expect(parseTestId('TC-alfkqd-PAR-7'), (
+        prefix: 'TC',
+        issueId: 'TC-alfkqd',
+        part: 'PAR-7',
+      ));
+      expect(parseTestId('TC-alfkqda-PAR-15B'), (
+        prefix: 'TC',
+        issueId: 'TC-alfkqda',
+        part: 'PAR-15B',
+      ));
+      expect(parseTestId('TC-alfkqd'), (
+        prefix: 'TC',
+        issueId: 'TC-alfkqd',
+        part: '',
+      ));
+    });
+
+    test('IK-SCN-GRM-2: a regular id and the old issue form are regular', () {
+      expect(parseTestId('D4SRC-PAR-15'), (
+        prefix: 'D4SRC',
+        issueId: null,
+        part: 'PAR-15',
+      ));
+      expect(parseTestId('D4-42-PAR-7'), (
+        prefix: 'D4',
+        issueId: null,
+        part: '42-PAR-7',
+      ));
+      expect(parseTestId('X-1'), (prefix: 'X', issueId: null, part: '1'));
+    });
+
+    test('IK-SCN-GRM-3: every letter of the date code is read', () {
+      for (final id in [
+        'TC-alßkqd',
+        'TC-alökqd',
+        'TC-alükqd',
+        'TC-alñkqd',
+        'TC-aläkqd',
+        'TC-alfkÄÖ',
+        'TC-alfkÜä',
+        'TC-alfköü',
+        'TC-alfkŒœ',
+      ]) {
+        expect(parseTestId('$id-PAR-1')?.issueId, id, reason: id);
+      }
+    });
+
+    test('IK-SCN-GRM-4: the scanner reads the special letters in a name and '
+        'a marker', () {
+      createTestFile('test/a_test.dart', """
+void main() {
+  test('TC-alßkŒœ-PAR-1: day 27, minute and second 58 and 59', () {});
+  test('TC-alükÄÖb: a stub with a clash letter', () {});
+}
+""");
+      createTestFile('a_test.go', '// test-id: TC-alñkäö-GO-1\nfunc TestA() {}\n');
+      final byId = {
+        for (final m in scanner.scanProject(tempDir.path)) m.testId: m,
+      };
+      expect(byId.keys, unorderedEquals([
+        'TC-alßkŒœ-PAR-1',
+        'TC-alükÄÖb',
+        'TC-alñkäö-GO-1',
+      ]));
+      expect(byId['TC-alßkŒœ-PAR-1']!.issueId, 'TC-alßkŒœ');
+      expect(byId['TC-alßkŒœ-PAR-1']!.part, 'PAR-1');
+      expect(byId['TC-alßkŒœ-PAR-1']!.name, 'day 27, minute and second 58 and 59');
+      expect(byId['TC-alükÄÖb']!.isStub, isTrue);
+      expect(byId['TC-alñkäö-GO-1']!.identifier, 'TestA');
+    });
+
+    test('IK-SCN-GRM-6: a file marked `issuekit: fixture-ids` holds test ids '
+        'as data and is not scanned', () {
+      createTestFile('test/fixture_test.dart', """
+// issuekit: fixture-ids
+void main() {
+  test('TC-alfkqd-PAR-1: data', () {});
+}
+""");
+      createTestFile('test/real_test.dart', """
+void main() {
+  test('TC-alfkqd-PAR-2: real', () {});
+}
+""");
+      expect(
+        scanner.scanProject(tempDir.path).map((m) => m.testId),
+        ['TC-alfkqd-PAR-2'],
+      );
+    });
+
+    test('IK-SCN-GRM-5: a date code out of its alphabets is no issue id', () {
+      // Month `m` (13th), hour `y` (24th).
+      expect(parseTestId('TC-amfkqd-PAR-1'), isNull);
+      expect(parseTestId('TC-alfyqd-PAR-1'), isNull);
+      expect(isTestIdPart('PAR-15B'), isTrue);
+      expect(isTestIdPart('par-1'), isFalse);
     });
   });
 
@@ -234,17 +341,17 @@ void main() {
     test('IK-SCN-ISS-1: returns only tests matching the issue number', () {
       createTestFile('test/parser_test.dart', '''
 void main() {
-  test('D4-42-PAR-7: linked to 42', () {});
-  test('D4-56-PAR-8: linked to 56', () {});
+  test('D4-alfkAq-PAR-7: linked to 42', () {});
+  test('D4-alfkAö-PAR-8: linked to 56', () {});
   test('D4-PAR-15: no issue link', () {});
 }
 ''');
 
-      final results = scanner.scanForIssue(tempDir.path, 42);
+      final results = scanner.scanForIssue(tempDir.path, 'D4-alfkAq');
 
       expect(results, hasLength(1));
-      expect(results[0].testId, 'D4-42-PAR-7');
-      expect(results[0].issueNumber, 42);
+      expect(results[0].testId, 'D4-alfkAq-PAR-7');
+      expect(results[0].issueId, 'D4-alfkAq');
     });
 
     test('IK-SCN-ISS-2: returns empty when no tests match issue', () {
@@ -254,7 +361,7 @@ void main() {
 }
 ''');
 
-      final results = scanner.scanForIssue(tempDir.path, 99);
+      final results = scanner.scanForIssue(tempDir.path, 'D4-alfkBn');
       expect(results, isEmpty);
     });
   });
@@ -305,13 +412,13 @@ void main() {
     test('IK-SCN-PB-1: parses baseline CSV into ID-status map', () {
       const csv =
           'ID,Groups,Description,0211_0800\n'
-          'D4-42-PAR-7,"parser","Array crash",OK/X\n'
-          'D4-42-PAR-8,"parser","Null element",X/X\n';
+          'D4-alfkAq-PAR-7,"parser","Array crash",OK/X\n'
+          'D4-alfkAq-PAR-8,"parser","Null element",X/X\n';
 
       final parsed = scanner.parseBaseline(csv);
 
-      expect(parsed['D4-42-PAR-7'], 'OK/X');
-      expect(parsed['D4-42-PAR-8'], 'X/X');
+      expect(parsed['D4-alfkAq-PAR-7'], 'OK/X');
+      expect(parsed['D4-alfkAq-PAR-8'], 'X/X');
     });
 
     test('IK-SCN-PB-2: handles quoted fields with commas', () {
@@ -338,7 +445,7 @@ void main() {
           ',calc.CalcTest,"say ""hi""()",X/OK\n'
           '\n'
           'Run,Comment\n'
-          'D4-1-X,"after the table",x,X/OK\n';
+          'D4-alfkAB-X,"after the table",x,X/OK\n';
 
       final parsed = scanner.parseBaseline(csv);
 
@@ -355,13 +462,13 @@ void main() {
 
   group('IK-SCN-ST: baselineStatus [2026-12-03]', () {
     TestIdMatch match(String? identifier) => TestIdMatch(
-      testId: 'D4-7-PAR-1',
-      projectId: 'D4',
-      issueNumber: 7,
-      projectSpecific: 'PAR-1',
+      testId: 'D4-alfkAH-PAR-1',
+      prefix: 'D4',
+      issueId: 'D4-alfkAH',
+      part: 'PAR-1',
       filePath: 'x',
       line: 1,
-      description: '// test-id: D4-7-PAR-1',
+      description: '// test-id: D4-alfkAH-PAR-1',
       identifier: identifier,
     );
     Map<String, String> rows(List<(String, String, String)> rows) => {
@@ -373,7 +480,7 @@ void main() {
         'row by name is taken', () {
       expect(
         baselineStatus(match('TestParse'), {
-          'D4-7-PAR-1': 'X/OK',
+          'D4-alfkAH-PAR-1': 'X/OK',
           ...rows([('', 'TestParse', 'OK/OK')]),
         }),
         'X/OK',

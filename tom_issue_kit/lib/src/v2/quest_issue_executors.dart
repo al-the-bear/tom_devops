@@ -38,16 +38,50 @@ typedef IntakeFor =
 /// The incoming repositories of [issues]' quests: `repos.yaml` at or above
 /// the workspace root, and the projects' folders as `buildkit :projects`
 /// lists them (only when a product lists projects).
-Future<IssueIntake> workspaceIntake(CliArgs args, QuestIssueService issues) {
-  final root = _workspaceRoot(args);
-  return IssueIntake.load(
-    issues.records,
-    workspaceRoot: root,
-    projectFolders: () async => {
-      for (final x in await ProjectIdResolver.listWorkspace(root))
-        if (x.idFromBuildkit) x.id: x.absolutePath,
-    },
-  );
+Future<IssueIntake> workspaceIntake(CliArgs args, QuestIssueService issues) =>
+    IssueIntake.load(
+      issues.records,
+      workspaceRoot: _workspaceRoot(args),
+      projectFolders: () => workspaceProjectFolders(args),
+    );
+
+/// Gives each project's absolute folder by its `project_id`.
+typedef ProjectFoldersFor = Future<Map<String, String>> Function(CliArgs args);
+
+/// The folders of the projects of the workspace [args] runs in, as
+/// `buildkit :projects` lists them.
+Future<Map<String, String>> workspaceProjectFolders(CliArgs args) async => {
+  for (final x in await ProjectIdResolver.listWorkspace(_workspaceRoot(args)))
+    if (x.idFromBuildkit) x.id: x.absolutePath,
+};
+
+/// The tests of issue [issue] in the projects of its test entries, read from
+/// their sources, with each test's status in its project's latest testkit
+/// baseline (null: not in it), and the entries' projects that have no
+/// folder in [folders].
+({List<(TestIdMatch, String?)> tests, List<String> missing}) _issueTests(
+  QuestIssue issue,
+  Map<String, String> folders,
+  TestScanner scanner,
+) {
+  final tests = <(TestIdMatch, String?)>[];
+  final missing = <String>[];
+  for (final entry in issue.issue.tests) {
+    final project = '${entry['project']}';
+    final folder = folders[project];
+    if (folder == null) {
+      missing.add(project);
+      continue;
+    }
+    final baseline = scanner.readLatestBaseline(folder);
+    final statuses = baseline == null
+        ? const <String, String>{}
+        : scanner.parseBaseline(baseline);
+    for (final t in scanner.scanForIssue(folder, issue.id)) {
+      tests.add((t, baselineStatus(t, statuses)));
+    }
+  }
+  return (tests: tests, missing: missing);
 }
 
 /// The base of the commands on quest issues: run once, without traversal.
@@ -242,6 +276,91 @@ class TransitionExecutor extends _QuestIssueExecutor {
   }
 }
 
+/// `:testing` and `:verify` (build_tom `issues_in_quests.md` § 6.3): a flow
+/// move made once the issue's tests allow it, read from the sources of its
+/// test entries' projects and their latest testkit baselines. `:testing`
+/// needs a full test of the issue, `:verify` a full test and every one
+/// passing. The move is the tool's (`by: tool`) where the flow lets the tool
+/// make it, else the user's; `--by` names another.
+class TestedTransitionExecutor extends _QuestIssueExecutor {
+  TestedTransitionExecutor(
+    super.issuesFor,
+    super.command,
+    this.to, {
+    required this.scanner,
+    required this.projectFolders,
+  });
+
+  /// The status it moves to: `testing` or `verifying`.
+  final String to;
+  final TestScanner scanner;
+  final ProjectFoldersFor projectFolders;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final id = positional(args, 0, 'issue id');
+    final issue = issues.get(id);
+    // Why: the move rests on the tool's check, so it is the tool's where the
+    // flow lets the tool make it (assigned → testing); from `blocked` only a
+    // person may move on, and the user who ran the command makes it.
+    final facet = issues.facets.issue;
+    final by = opts['by'] != null
+        ? actor(opts)
+        : facet.refusal(issue.status, to, FlowActor.tool) == null
+        ? FlowActor.tool
+        : FlowActor.user;
+    final refusal = issues.facets.issue.refusal(issue.status, to, by);
+    if (refusal != null) throw QuestIssueException('$id: $refusal');
+    if (issue.issue.tests.isEmpty) {
+      throw QuestIssueException(
+        '$id has no test entries: assign it to a project first (:assign)',
+      );
+    }
+    final (:tests, :missing) = _issueTests(
+      issue,
+      await projectFolders(args),
+      scanner,
+    );
+    final full = [
+      for (final (t, status) in tests)
+        if (!t.isStub) (t, status),
+    ];
+    final where = missing.isEmpty
+        ? ''
+        : ' (no project with the id ${missing.join(', ')})';
+    if (full.isEmpty) {
+      throw QuestIssueException(
+        '$id has no full test in ${issue.issue.tests.map((t) => t['project']).join(', ')}$where: '
+        'write its test as $id-<module part>',
+      );
+    }
+    final ids = full.map((x) => x.$1.testId).join(', ');
+    var reason = 'Full test $ids found';
+    if (to == 'verifying') {
+      final notPassing = [
+        for (final (t, status) in full)
+          if (!(status?.startsWith('OK') ?? false))
+            '${t.testId} ${status == null ? 'not run' : 'fails'}',
+      ];
+      if (notPassing.isNotEmpty) {
+        throw QuestIssueException(
+          '$id: not every test passes in the latest baselines: '
+          '${notPassing.join(', ')}',
+        );
+      }
+      reason = 'All ${full.length} test(s) pass: $ids';
+    }
+    if (args.dryRun) {
+      return preview(
+        '[DRY RUN] Would move $id: ${issue.status} → $to ($reason)',
+      );
+    }
+    final note = opts['note'] as String?;
+    final moved = await issues.transition(id, to, by: by, note: note ?? reason);
+    return done(moved, '${moved.id}: ${issue.status} → $to ($reason)');
+  }
+}
+
 /// `issuekit :status <id> <status>`: any allowed move by name.
 class StatusExecutor extends _QuestIssueExecutor {
   StatusExecutor(QuestIssuesFor issuesFor) : super(issuesFor, 'status');
@@ -315,8 +434,10 @@ class AnalyzeExecutor extends _QuestIssueExecutor {
   }
 }
 
-/// `issuekit :assign <id> --project <p> [--module <m>]`: a test entry for the
-/// project; a `new` or `analyzed` issue moves to `assigned`.
+/// `issuekit :assign <id> --project <p> [--module <m>]`, with
+/// `--spec-sections s1,s2`: a test entry for the project (the specification sections its
+/// tests are derived from added to it); a `new` or `analyzed` issue moves to
+/// `assigned`.
 class AssignExecutor extends _QuestIssueExecutor {
   AssignExecutor(QuestIssuesFor issuesFor, {this.projects})
     : super(issuesFor, 'assign');
@@ -342,6 +463,7 @@ class AssignExecutor extends _QuestIssueExecutor {
       id,
       project: project,
       module: o['module'] as String?,
+      specSections: _splitTags(o['spec-sections'] as String?),
       by: actor(o),
       note: o['note'] as String?,
     );
@@ -529,10 +651,15 @@ class ShowExecutor extends _QuestIssueExecutor {
       b.writeln('  Test entries:');
       for (final t in x.tests) {
         final ids = (t['ids'] as List?)?.join(', ');
+        final sections = (t['spec_sections'] as List?)?.join(', ');
         b.writeln(
           '    ${t['project']}${t['module'] == null ? '' : ' (${t['module']})'}'
-          '${ids == null || ids.isEmpty ? ' — no test yet' : ': $ids'}',
+          '${ids == null || ids.isEmpty ? ' — no test yet' : ': $ids'}'
+          '${t['scanned'] == null ? '' : ' (scanned ${t['scanned']})'}',
         );
+        if (sections != null && sections.isNotEmpty) {
+          b.writeln('      Specification sections: $sections');
+        }
       }
     }
     final flow = i.flow;
@@ -697,19 +824,63 @@ class MoveIssueExecutor extends _QuestIssueExecutor {
 
 /// `issuekit :rename-issue <old id> <new id>`.
 class RenameIssueExecutor extends _QuestIssueExecutor {
-  RenameIssueExecutor(QuestIssuesFor issuesFor)
-    : super(issuesFor, 'rename-issue');
+  RenameIssueExecutor(
+    QuestIssuesFor issuesFor, {
+    required this.scanner,
+    required this.projectFolders,
+  }) : super(issuesFor, 'rename-issue');
+
+  final TestScanner scanner;
+  final ProjectFoldersFor projectFolders;
 
   @override
   Future<ToolResult> run(issues, args, opts) async {
     final oldId = positional(args, 0, 'issue id');
     final newId = positional(args, 1, 'new issue id');
+    final before = issues.get(oldId);
+    final (:tests, :missing) = before.issue.tests.isEmpty
+        ? (tests: const <(TestIdMatch, String?)>[], missing: const <String>[])
+        : _issueTests(before, await projectFolders(args), scanner);
+    String where(TestIdMatch t) => '${t.filePath}:${t.line}';
     if (args.dryRun) {
-      issues.get(oldId);
-      return preview('[DRY RUN] Would rename $oldId to $newId');
+      return preview(
+        [
+          '[DRY RUN] Would rename $oldId to $newId',
+          for (final (t, _) in tests)
+            '  ${t.testId} → ${renamedTestId(t.testId, oldId, newId)} '
+                'in ${where(t)}',
+        ].join('\n'),
+      );
     }
     final issue = await issues.renameIssue(oldId, newId);
-    return done(issue, 'Renamed $oldId to ${issue.id}');
+    // The tests' ids in code follow (§ 4.2), file by file.
+    final byFile = <String, List<TestIdMatch>>{};
+    for (final (t, _) in tests) {
+      (byFile[t.filePath] ??= []).add(t);
+    }
+    for (final MapEntry(key: path, value: inFile) in byFile.entries) {
+      final file = File(path);
+      var text = file.readAsStringSync();
+      for (final t in inFile) {
+        text = rewriteTestId(
+          text,
+          t.lines,
+          t.testId,
+          renamedTestId(t.testId, oldId, newId),
+        );
+      }
+      file.writeAsStringSync(text);
+    }
+    return done(
+      issue,
+      [
+        'Renamed $oldId to ${issue.id}',
+        if (tests.isNotEmpty)
+          'Rewrote ${tests.length} test id(s) in ${byFile.length} file(s)',
+        if (missing.isNotEmpty)
+          'Not rewritten (no project with the id ${missing.join(', ')})',
+      ].join('\n'),
+    );
   }
 }
 

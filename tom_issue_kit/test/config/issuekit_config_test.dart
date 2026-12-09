@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 import 'package:tom_issue_kit/src/config/issuekit_config.dart';
 
 void main() {
-  group('IK-CFG-1: IssueTrackingConfig [2026-02-13]', () {
+  group('IK-CFG-G1: IssueTrackingConfig [2026-02-13]', () {
     test('IK-CFG-1: Parse valid config', () {
       final config = IssueTrackingConfig.tryParse({
         'issues_repo': 'al-the-bear/tom_issues',
@@ -75,7 +75,7 @@ void main() {
     });
   });
 
-  group('IK-CFG-2: ProjectConfig [2026-02-13]', () {
+  group('IK-CFG-G2: ProjectConfig [2026-02-13]', () {
     test('IK-CFG-6: Parse valid project config', () {
       final config = ProjectConfig.tryParse({
         'project_id': 'D4',
@@ -111,7 +111,7 @@ void main() {
     });
   });
 
-  group('IK-CFG-3: GitHubAuthConfig [2026-02-13]', () {
+  group('IK-CFG-G3: GitHubAuthConfig [2026-02-13]', () {
     test('IK-CFG-9: Resolve token from direct value', () {
       final config = GitHubAuthConfig(
         token: 'ghp_test_token',
@@ -175,7 +175,7 @@ void main() {
     });
   });
 
-  group('IK-CFG-4: IssueKitConfig [2026-02-13]', () {
+  group('IK-CFG-G4: IssueKitConfig [2026-02-13]', () {
     test('IK-CFG-15: isValid returns true when issueTracking is set', () {
       final config = IssueKitConfig(
         issueTracking: IssueTrackingConfig(

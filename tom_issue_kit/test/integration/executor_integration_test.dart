@@ -1,3 +1,4 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// Integration tests for issuekit executors using TestProject infrastructure.
 ///
 /// These tests use real filesystem operations with temporary test projects
@@ -14,6 +15,7 @@ import 'package:tom_issue_kit/src/services/test_scanner.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 
 import '../helpers/fixtures.dart';
+import '../helpers/quest_fixture.dart';
 import '../helpers/test_filesystem.dart';
 
 // =============================================================================
@@ -57,7 +59,7 @@ void main() {
     setUp(() {
       project = TestProject.create(name: 'test_app', projectId: 'TA');
       scanner = TestScanner();
-      executor = ScanExecutor(scanner);
+      executor = ScanExecutor(scanner, _noIssues);
     });
 
     tearDown(() => project.dispose());
@@ -68,15 +70,15 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('TA-42-PAR-1: parses simple expressions', () {
+  test('TA-alfkAq-PAR-1: parses simple expressions', () {
     expect(true, isTrue);
   });
 
-  test('TA-42-PAR-2: handles nested brackets', () {
+  test('TA-alfkAq-PAR-2: handles nested brackets', () {
     expect(true, isTrue);
   });
 
-  test('TA-99-LEX-1: tokenizes keywords', () {
+  test('TA-alfkBn-LEX-1: tokenizes keywords', () {
     expect(true, isTrue);
   });
 }
@@ -86,7 +88,7 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('TA-42-UTL-1: formats output correctly', () {
+  test('TA-alfkAq-UTL-1: formats output correctly', () {
     expect(true, isTrue);
   });
 }
@@ -97,33 +99,33 @@ void main() {
 
       expect(result.success, isTrue);
       // Should find 4 issue-linked tests
-      expect(result.message, contains('TA-42-PAR-1'));
-      expect(result.message, contains('TA-42-PAR-2'));
-      expect(result.message, contains('TA-99-LEX-1'));
-      expect(result.message, contains('TA-42-UTL-1'));
+      expect(result.message, contains('TA-alfkAq-PAR-1'));
+      expect(result.message, contains('TA-alfkAq-PAR-2'));
+      expect(result.message, contains('TA-alfkBn-LEX-1'));
+      expect(result.message, contains('TA-alfkAq-UTL-1'));
     });
 
-    test('IK-INT-SCN-2: filters by issue number', () async {
+    test('IK-INT-SCN-2: filters by issue id', () async {
       project.addTestFile('mixed_test.dart', r'''
 import 'package:test/test.dart';
 
 void main() {
-  test('TA-42-FTR-1: issue 42 test', () {});
-  test('TA-43-FTR-1: issue 43 test', () {});
-  test('TA-42-FTR-2: another issue 42 test', () {});
+  test('TA-alfkAq-FTR-1: issue 42 test', () {});
+  test('TA-alfkAr-FTR-1: issue 43 test', () {});
+  test('TA-alfkAq-FTR-2: another issue 42 test', () {});
 }
 ''');
 
       final context = contextFor(project);
       final result = await executor.execute(
         context,
-        const CliArgs(positionalArgs: ['42']),
+        const CliArgs(positionalArgs: ['TA-alfkAq']),
       );
 
       expect(result.success, isTrue);
-      expect(result.message, contains('TA-42-FTR-1'));
-      expect(result.message, contains('TA-42-FTR-2'));
-      expect(result.message, isNot(contains('TA-43')));
+      expect(result.message, contains('TA-alfkAq-FTR-1'));
+      expect(result.message, contains('TA-alfkAq-FTR-2'));
+      expect(result.message, isNot(contains('TA-alfkAr')));
     });
 
     test('IK-INT-SCN-3: handles tests across multiple files', () async {
@@ -131,14 +133,14 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('TA-50-AA-1: test in first file', () {});
+  test('TA-alfkAy-AA-1: test in first file', () {});
 }
 ''');
       project.addTestFile('second_test.dart', r'''
 import 'package:test/test.dart';
 
 void main() {
-  test('TA-51-BB-1: test in second file', () {});
+  test('TA-alfkAz-BB-1: test in second file', () {});
 }
 ''');
 
@@ -146,8 +148,8 @@ void main() {
       final result = await executor.execute(context, const CliArgs());
 
       expect(result.success, isTrue);
-      expect(result.message, contains('TA-50-AA-1'));
-      expect(result.message, contains('TA-51-BB-1'));
+      expect(result.message, contains('TA-alfkAy-AA-1'));
+      expect(result.message, contains('TA-alfkAz-BB-1'));
     });
 
     test('IK-INT-SCN-4: returns empty for project with no issue-linked tests', () async {
@@ -194,8 +196,8 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('VA-1-AA-1: unique test 1', () {});
-  test('VA-2-BB-1: unique test 2', () {});
+  test('VA-alfkAB-AA-1: unique test 1', () {});
+  test('VA-alfkAC-BB-1: unique test 2', () {});
 }
 ''');
 
@@ -211,8 +213,8 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('VA-1-FTR-1: first occurrence', () {});
-  test('VA-1-FTR-1: duplicate occurrence', () {});
+  test('VA-alfkAB-FTR-1: first occurrence', () {});
+  test('VA-alfkAB-FTR-1: duplicate occurrence', () {});
 }
 ''');
 
@@ -221,8 +223,7 @@ void main() {
 
       expect(result.success, isFalse);
       expect(result.message, contains('Duplicate'));
-      // Duplicates are keyed by projectId-projectSpecific, not full testId
-      expect(result.message, contains('VA-FTR-1'));
+      expect(result.message, contains('Duplicate VA-alfkAB-FTR-1'));
     });
 
     test('IK-INT-VAL-3: detects regular/promoted conflicts', () async {
@@ -231,7 +232,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('VA-FTR-1: regular test', () {});
-  test('VA-10-FTR-1: promoted version', () {});
+  test('VA-alfkAK-FTR-1: promoted version', () {});
 }
 ''');
 
@@ -241,7 +242,31 @@ void main() {
       expect(result.success, isFalse);
       expect(result.message, contains('Conflict'));
       expect(result.message, contains('VA-FTR-1'));
-      expect(result.message, contains('VA-10-FTR-1'));
+      expect(result.message, contains('VA-alfkAK-FTR-1'));
+    });
+
+    test('IK-INT-VAL-6: with a project_id only the project\'s own regular '
+        'ids conflict with a promoted test [2026-12-09]', () async {
+      project.writeFile('buildkit.yaml', 'project_id: VA\n');
+      project.addTestFile('conflict_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('VA-FTR-1: regular test', () {});
+  test('XX-FTR-2: another project\'s id', () {});
+  test('ALP-alfkAK-FTR-1: promoted version', () {});
+  test('ALP-alfkAK-FTR-2: another issue test', () {});
+}
+''');
+
+      final result = await executor.execute(contextFor(project), const CliArgs());
+
+      expect(result.success, isFalse);
+      expect(
+        result.message,
+        contains('Conflict: regular VA-FTR-1 AND promoted ALP-alfkAK-FTR-1'),
+      );
+      expect(result.message, isNot(contains('XX-FTR-2')));
     });
 
     test('IK-INT-VAL-4: --fix removes regular ID when promoted exists', () async {
@@ -250,8 +275,8 @@ import 'package:test/test.dart';
 
 void main() {
   test('VA-FTR-1: regular test to be removed', () {});
-  test('VA-10-FTR-1: promoted version to keep', () {});
-  test('VA-2-OTH-1: unrelated test', () {});
+  test('VA-alfkAK-FTR-1: promoted version to keep', () {});
+  test('VA-alfkAC-OTH-1: unrelated test', () {});
 }
 ''');
 
@@ -267,8 +292,8 @@ void main() {
 
       // Verify the file was modified
       final content = project.readFile('test/fixable_test.dart');
-      expect(content, contains('VA-10-FTR-1')); // Promoted version kept
-      expect(content, contains('VA-2-OTH-1')); // Unrelated test kept
+      expect(content, contains('VA-alfkAK-FTR-1')); // Promoted version kept
+      expect(content, contains('VA-alfkAC-OTH-1')); // Unrelated test kept
       // Regular version should be commented out
       expect(content, contains('// REMOVED'));
     });
@@ -279,7 +304,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('VA-FTR-1: regular test', () {});
-  test('VA-10-FTR-1: promoted version', () {});
+  test('VA-alfkAK-FTR-1: promoted version', () {});
 }
 ''';
       project.addTestFile('dryrun_test.dart', originalContent);
@@ -307,14 +332,21 @@ void main() {
     late TestProject project;
     late TestScanner scanner;
     late PromoteExecutor executor;
+    late QuestFixture fx;
+    late String issueId;
 
-    setUp(() {
+    setUp(() async {
       project = TestProject.create(name: 'promote_app', projectId: 'PR');
       scanner = TestScanner();
-      executor = PromoteExecutor(scanner);
+      fx = QuestFixture();
+      issueId = (await fx.service().create(quest: 'alpha', title: 'Bug')).id;
+      executor = PromoteExecutor(scanner, (_) => fx.service());
     });
 
-    tearDown(() => project.dispose());
+    tearDown(() {
+      project.dispose();
+      fx.dispose();
+    });
 
     test('IK-INT-PRM-1: promotes regular test ID to issue-linked', () async {
       project.addTestFile('promote_test.dart', r'''
@@ -322,28 +354,28 @@ import 'package:test/test.dart';
 
 void main() {
   test('PR-FTR-1: regular test', () {});
-  test('PR-123-OTH-1: already promoted', () {});
+  test('PR-alfkCD-OTH-1: already promoted', () {});
 }
 ''');
 
       final context = contextFor(project);
       final result = await executor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['PR-FTR-1'],
-          extraOptions: {'issue': 42},
+        CliArgs(
+          positionalArgs: const ['PR-FTR-1'],
+          extraOptions: {'issue': issueId},
         ),
       );
 
       expect(result.success, isTrue);
       expect(result.message, contains('Promoted'));
-      expect(result.message, contains('PR-42-FTR-1'));
+      expect(result.message, contains('$issueId-FTR-1'));
 
       // Verify file was modified
       final content = project.readFile('test/promote_test.dart');
-      expect(content, contains('PR-42-FTR-1'));
+      expect(content, contains('$issueId-FTR-1'));
       expect(content, isNot(contains("'PR-FTR-1:"))); // Old ID should be gone
-      expect(content, contains('PR-123-OTH-1')); // Other tests unchanged
+      expect(content, contains('PR-alfkCD-OTH-1')); // Other tests unchanged
     });
 
     test('IK-INT-PRM-2: --dry-run shows preview without modifying', () async {
@@ -359,10 +391,10 @@ void main() {
       final context = contextFor(project);
       final result = await executor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['PR-FTR-1'],
+        CliArgs(
+          positionalArgs: const ['PR-FTR-1'],
           dryRun: true,
-          extraOptions: {'issue': 42},
+          extraOptions: {'issue': issueId},
         ),
       );
 
@@ -387,9 +419,9 @@ void main() {
       final context = contextFor(project);
       final result = await executor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['PR-FTR-999'],
-          extraOptions: {'issue': 42},
+        CliArgs(
+          positionalArgs: const ['PR-FTR-999'],
+          extraOptions: {'issue': issueId},
         ),
       );
 
@@ -415,7 +447,7 @@ void main() {
       scanner = TestScanner();
       mockService = MockIssueService();
       stubMockService(mockService);
-      scanExecutor = ScanExecutor(scanner);
+      scanExecutor = ScanExecutor(scanner, _noIssues);
       validateExecutor = ValidateExecutor(scanner, _noIssues);
     });
 
@@ -428,7 +460,7 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('AC-1-COR-1: core functionality', () {});
+  test('AC-alfkAB-COR-1: core functionality', () {});
 }
 ''');
 
@@ -437,21 +469,21 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('AU-2-UI-1: ui rendering', () {});
+  test('AU-alfkAC-UI-1: ui rendering', () {});
 }
 ''');
 
       // Scan project A
       var context = contextForWorkspace(workspace, projA);
       var result = await scanExecutor.execute(context, const CliArgs());
-      expect(result.message, contains('AC-1-COR-1'));
-      expect(result.message, isNot(contains('AU-')));
+      expect(result.message, contains('AC-alfkAB-COR-1'));
+      expect(result.message, isNot(contains('AU-alfk')));
 
       // Scan project B
       context = contextForWorkspace(workspace, projB);
       result = await scanExecutor.execute(context, const CliArgs());
-      expect(result.message, contains('AU-2-UI-1'));
-      expect(result.message, isNot(contains('AC-')));
+      expect(result.message, contains('AU-alfkAC-UI-1'));
+      expect(result.message, isNot(contains('AC-alfk')));
     });
 
     test('IK-INT-WS-2: validates each project independently', () async {
@@ -461,8 +493,8 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('BP-1-A-1: first', () {});
-  test('BP-1-A-1: duplicate!', () {});
+  test('BP-alfkAB-A-1: first', () {});
+  test('BP-alfkAB-A-1: duplicate!', () {});
 }
 ''');
 
@@ -472,8 +504,8 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('GP-1-A-1: unique', () {});
-  test('GP-1-A-2: also unique', () {});
+  test('GP-alfkAB-A-1: unique', () {});
+  test('GP-alfkAB-A-2: also unique', () {});
 }
 ''');
 
@@ -501,7 +533,7 @@ void main() {
 import 'package:test/test.dart';
 
 void main() {
-  test('NA-5-NES-1: nested project test', () {});
+  test('NA-alfkAF-NES-1: nested project test', () {});
 }
 ''');
 
@@ -509,7 +541,7 @@ void main() {
       final result = await scanExecutor.execute(context, const CliArgs());
 
       expect(result.success, isTrue);
-      expect(result.message, contains('NA-5-NES-1'));
+      expect(result.message, contains('NA-alfkAF-NES-1'));
     });
   });
 
@@ -522,14 +554,22 @@ void main() {
     late TestScanner scanner;
     late MockIssueService mockService;
 
-    setUp(() {
+    late QuestFixture fx;
+    late String issueId;
+
+    setUp(() async {
       project = TestProject.create(name: 'e2e_app', projectId: 'E2E');
       scanner = TestScanner();
       mockService = MockIssueService();
       stubMockService(mockService);
+      fx = QuestFixture();
+      issueId = (await fx.service().create(quest: 'alpha', title: 'Bug')).id;
     });
 
-    tearDown(() => project.dispose());
+    tearDown(() {
+      project.dispose();
+      fx.dispose();
+    });
 
     test('IK-INT-E2E-1: scan → validate → promote workflow', () async {
       // Step 1: Create initial test with regular ID (not issue-linked)
@@ -545,7 +585,7 @@ void main() {
       final context = contextFor(project);
 
       // Step 2: Scan - regular tests are NOT shown (no issue link)
-      final scanExecutor = ScanExecutor(scanner);
+      final scanExecutor = ScanExecutor(scanner, _noIssues);
       var result = await scanExecutor.execute(context, const CliArgs());
       expect(result.success, isTrue);
       expect(result.message, contains('No issue-linked tests'));
@@ -556,13 +596,13 @@ void main() {
       expect(result.success, isTrue);
       expect(result.message, contains('validated'));
 
-      // Step 4: Promote first test to link to issue #100
-      final promoteExecutor = PromoteExecutor(scanner);
+      // Step 4: Promote first test to a test of the issue
+      final promoteExecutor = PromoteExecutor(scanner, (_) => fx.service());
       result = await promoteExecutor.execute(
         context,
-        const CliArgs(
-          positionalArgs: ['E2E-FTR-1'],
-          extraOptions: {'issue': 100},
+        CliArgs(
+          positionalArgs: const ['E2E-FTR-1'],
+          extraOptions: {'issue': issueId},
         ),
       );
       expect(result.success, isTrue);
@@ -570,7 +610,7 @@ void main() {
 
       // Step 5: Scan again - now shows the promoted test
       result = await scanExecutor.execute(context, const CliArgs());
-      expect(result.message, contains('E2E-100-FTR-1'));
+      expect(result.message, contains('$issueId-FTR-1'));
 
       // Step 6: Validate again - should still pass
       result = await validateExecutor.execute(context, const CliArgs());
@@ -584,7 +624,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('E2E-CNF-1: regular version', () {});
-  test('E2E-50-CNF-1: promoted version', () {});
+  test('E2E-alfkAy-CNF-1: promoted version', () {});
   test('E2E-OTH-1: unrelated test', () {});
 }
 ''');
@@ -620,7 +660,7 @@ void main() {
 
       // Verify promoted version is kept, regular is commented out
       content = project.readFile('test/conflict_workflow_test.dart');
-      expect(content, contains('E2E-50-CNF-1')); // Promoted kept
+      expect(content, contains('E2E-alfkAy-CNF-1')); // Promoted kept
       expect(content, contains('E2E-OTH-1')); // Unrelated kept
       expect(content, contains('// REMOVED')); // Regular commented out
 

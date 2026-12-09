@@ -1,3 +1,12 @@
+## Unreleased
+
+### Fixed
+
+- The test-id parser reads the letters of an issue id's date code
+  (`äñößü`, `ÄÖÜ`, `Œœ`): `TC-alßkŒœ-PAR-7: ...` gives the id
+  `TC-alßkŒœ-PAR-7`; before, Dart's ASCII-only `\w` left such a name without
+  an id.
+
 ## 1.21.0
 
 ### Changed

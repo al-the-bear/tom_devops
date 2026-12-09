@@ -263,7 +263,8 @@ class TestWorkspace {
     final projectPath = subdir ?? name;
 
     // Create project structure within workspace
-    final pubspec = '''
+    final pubspec =
+        '''
 name: $name
 description: Test project
 version: 1.0.0
@@ -278,12 +279,7 @@ library;
     _root.createDir('$projectPath/test');
 
     // Create a wrapper that points to the subdirectory
-    final project = _WorkspaceProject(
-      _root,
-      projectPath,
-      name,
-      projectId,
-    );
+    final project = _WorkspaceProject(_root, projectPath, name, projectId);
     _projects.add(project);
     return project;
   }
@@ -307,10 +303,10 @@ class _WorkspaceProject extends TestProject {
     String name,
     String projectId,
   ) : super._(
-          TestDirectory._(_createSubdir(workspace, subdir)),
-          name,
-          projectId,
-        );
+        TestDirectory._(_createSubdir(workspace, subdir)),
+        name,
+        projectId,
+      );
 
   static Directory _createSubdir(TestDirectory workspace, String subdir) {
     final dir = Directory(workspace.resolve(subdir));
@@ -376,22 +372,18 @@ class TestFileGenerator {
     return buffer.toString();
   }
 
-  /// Generates a stub test entry (issue-linked but no project-specific part).
-  static String stubTest({
-    required String projectId,
-    required int issueNumber,
-  }) {
-    return "  test('$projectId-$issueNumber: stub for issue #$issueNumber', () {});";
+  /// Generates a stub test entry: the issue id alone (`TC-alfkqd`).
+  static String stubTest({required String issueId}) {
+    return "  test('$issueId: stub for issue $issueId', () {});";
   }
 
-  /// Generates a full test entry (with project-specific part).
+  /// Generates a full test entry: `<issue id>-<module part>`.
   static String fullTest({
-    required String projectId,
-    required int issueNumber,
-    required String projectSpecific,
+    required String issueId,
+    required String part,
     required String description,
   }) {
-    return "  test('$projectId-$issueNumber-$projectSpecific: $description', () {});";
+    return "  test('$issueId-$part: $description', () {});";
   }
 }
 

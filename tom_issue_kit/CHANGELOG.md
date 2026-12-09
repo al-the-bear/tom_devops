@@ -47,9 +47,42 @@
   `:rename-issue` moves the report's label. `:validate` refuses a repository
   two quests take in and, with a token, lists unowned repositories with open
   reports.
-- `:testing` and `:verify` are flow transitions; `:show` no longer visits
-  projects; `:list --repo`, `:edit --project/--module/--assignee` and
-  `:link --test-id` are gone.
+- **The test-id grammar** `<issue id>[-<module part>]` (`TC-alfkqd-PAR-7`;
+  the issue id alone is the stub) in the scanners of every language: an id is
+  issue-linked when its second segment is a date code with an optional clash
+  letter, read with the letters `äñößü`, `ÄÖÜ`, `Œœ`; the old form
+  `<PROJECT_ID>-<number>-<part>` is a regular id. `TestIdMatch` carries
+  `prefix`, `issueId` and `part`; `parseTestId` reads an id. A test source
+  holding the comment `issuekit: fixture-ids` (test ids as data) is not
+  scanned.
+- **Test entries** are the issue items' `issue.tests`: `:scan --update`
+  writes each scanned project's `ids` and `scanned` and adds an entry for a
+  project whose tests name the issue; `:scan --missing-tests` lists the
+  entries without a full test; `:scan <issue id>` and `:scan --state` read
+  the issue items (no token). `:assign --spec-sections` records the
+  specification sections a project's tests are derived from; `:show` prints
+  them with the ids and the scan time.
+- **`:promote <test-id> --issue <issue id> [--as <part>]`** renames a regular
+  test to `<issue id>-<part>`, refuses a part the issue already has in any
+  project, and records the new id in the issue's entry.
+- **`:testing` and `:verify`** read the tests of the issue's entries'
+  projects: `:testing` needs a full test, `:verify` every test passing in the
+  latest baselines; the move is the tool's where the flow allows it.
+- **`:sync`** moves the issue items (no token): `assigned` with a full test
+  to `testing`, `testing` all passing to `verifying`, `verifying` with a
+  failure back to `testing`, a failing `resolved` or `closed` issue reopened
+  (an archived one moved back to its live file); `--auto` makes the moves by
+  the tool.
+- **`:aggregate`** writes the issue id into the `Issue` column and the
+  project whose sources hold the test into `Project`.
+- **`:validate`** resolves every issue-linked test id (an archived issue's and
+  a retired quest's resolve), reports a module part in two projects of one
+  issue, checks duplicates by the full id, and takes only the project's own
+  regular ids for a conflict with a promoted test.
+- **`:rename-issue`** rewrites the issue's tests' ids in the sources of its
+  entries' projects and in the entries.
+- `:show` no longer visits projects; `:list --repo`,
+  `:edit --project/--module/--assignee` and `:link --test-id` are gone.
 
 ## 1.8.0
 

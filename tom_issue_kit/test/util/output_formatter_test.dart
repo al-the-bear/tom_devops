@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import 'package:tom_issue_kit/src/util/output_formatter.dart';
 
 void main() {
-  group('IK-FMT-1: OutputSpec [2026-02-13]', () {
+  group('IK-FMT-G1: OutputSpec [2026-02-13]', () {
     test('IK-FMT-1: Parse format without filename', () {
       final spec = OutputSpec.tryParse('json');
       expect(spec, isNotNull);
@@ -46,7 +46,7 @@ void main() {
     });
   });
 
-  group('IK-FMT-2: OutputFormatter Table [2026-02-13]', () {
+  group('IK-FMT-G2: OutputFormatter Table [2026-02-13]', () {
     test('IK-FMT-6: Format plain text table', () {
       final output = OutputFormatter.formatTable(
         [
@@ -81,7 +81,7 @@ void main() {
     });
   });
 
-  group('IK-FMT-3: OutputFormatter CSV [2026-02-13]', () {
+  group('IK-FMT-G3: OutputFormatter CSV [2026-02-13]', () {
     test('IK-FMT-9: Format CSV with headers', () {
       final output = OutputFormatter.formatCsv(
         [
@@ -121,22 +121,22 @@ void main() {
     });
   });
 
-  group('IK-FMT-4: OutputFormatter JSON [2026-02-13]', () {
+  group('IK-FMT-G4: OutputFormatter JSON [2026-02-13]', () {
     test('IK-FMT-13: Format JSON with pretty print', () {
-      final output = OutputFormatter.formatJson(
-        {'name': 'Alice', 'age': 30},
-        pretty: true,
-      );
+      final output = OutputFormatter.formatJson({
+        'name': 'Alice',
+        'age': 30,
+      }, pretty: true);
 
       expect(output, contains('"name": "Alice"'));
       expect(output, contains('\n')); // Pretty format has newlines
     });
 
     test('IK-FMT-14: Format JSON compact', () {
-      final output = OutputFormatter.formatJson(
-        {'name': 'Alice', 'age': 30},
-        pretty: false,
-      );
+      final output = OutputFormatter.formatJson({
+        'name': 'Alice',
+        'age': 30,
+      }, pretty: false);
 
       expect(output, isNot(contains('\n')));
     });
@@ -148,7 +148,7 @@ void main() {
     });
   });
 
-  group('IK-FMT-5: OutputFormatter Markdown [2026-02-13]', () {
+  group('IK-FMT-G5: OutputFormatter Markdown [2026-02-13]', () {
     test('IK-FMT-16: Format Markdown table', () {
       final output = OutputFormatter.formatMarkdownTable(
         [
@@ -184,7 +184,7 @@ void main() {
     });
   });
 
-  group('IK-FMT-6: Severity Enum [2026-02-13]', () {
+  group('IK-FMT-G6: Severity Enum [2026-02-13]', () {
     test('IK-FMT-19: Parse severity strings', () {
       expect(Severity.tryParse('critical'), Severity.critical);
       expect(Severity.tryParse('high'), Severity.high);
@@ -202,7 +202,7 @@ void main() {
     });
   });
 
-  group('IK-FMT-7: IssueState Enum [2026-02-13]', () {
+  group('IK-FMT-G7: IssueState Enum [2026-02-13]', () {
     test('IK-FMT-21: Parse issue state strings', () {
       expect(IssueState.tryParse('new'), IssueState.newState);
       expect(IssueState.tryParse('analyzed'), IssueState.analyzed);

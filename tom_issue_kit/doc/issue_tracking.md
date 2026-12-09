@@ -98,6 +98,30 @@ todos:
 
 The keys under `issue:` are `severity` (`critical`, `high`, `normal` by default, `low`), `reporter` (`login` for a report from outside, `name` for an issue filed in the workspace), `report` (`repo`, `number`, `url` of the GitHub report it was accepted from), `labels`, `context`, `expected`, `root_cause`, `resolution`, `duplicate_of`, `candidate` (`<quest>/<todo id>`), `change_items` (`<product>@<version>#<item id>`), `tests` (one entry per project: `project`, `module`, `ids`, `scanned`, `spec_sections`), `mirror` and `migrated_from`.
 
+### Test entries
+
+An issue's test entries are its `issue.tests`, one per project the issue concerns:
+
+```yaml
+    issue:
+      tests:
+        - project: D4SRC
+          module: parser
+          ids: [TC-alfkqd-PAR-7, TC-alfkqd-PAR-8]
+          scanned: "2026-12-10T14:02+01:00"
+          spec_sections: [CLAR-PARSE-3]
+```
+
+| Key | Written by | Holds |
+| --- | --- | --- |
+| `project` | `:assign`, `:analyze --project`, `:scan --update`, `:promote` | The project's buildkit `project_id` |
+| `module` | `:assign --module` | The module inside the project, free text |
+| `ids` | `:scan --update`, `:promote` | The issue's test ids issuekit found in the project at its last scan; never written by hand — the code is the source |
+| `scanned` | `:scan --update` | When `ids` was last written |
+| `spec_sections` | `:assign --spec-sections` | The specification sections the project's tests of the issue are derived from (Phase 5's test map); `:show` prints them |
+
+`:scan --update` writes `ids` and `scanned` of every entry whose project it scanned, and adds an entry for a project whose tests name an issue that has none for it. `:scan --missing-tests` lists the entries of the scanned projects without a full test.
+
 ### The issue id
 
 An issue id is `<quest key>-<date code>`, with a clash letter appended when needed: `TC-alfkqd`, `TC-alfkqda`. The quest key is the `key:` of the quest's record `_ai/quests/<quest>/quest.yaml`. The date code is six characters from the creation time in UTC; every position's alphabet is in Unicode code-point order, so the ids of one quest sort by time:
@@ -191,7 +215,7 @@ graph TB
     end
 
     subgraph "@code — project repos"
-        C["test/parser/array_parser_test.dart<br/>test('D4-42-PAR-7: Array parser crashes...', () { ... })"]
+        C["test/parser/array_parser_test.dart<br/>test('TC-alfkqd-PAR-7: Array parser crashes...', () { ... })"]
     end
 
     I ---|"ID convention<br/>(test ID in test description)"| C
@@ -207,7 +231,7 @@ graph TB
 | Test results (pass/fail) | @code via testkit baselines | @issues, @tests (derived) |
 | Issue-to-test links | ID convention (scanned; the last scan's ids recorded in `issue.tests[].ids`) | — |
 
-**Key rule**: Adding a second test (@code) for an issue (@issues) is done by simply creating a test with a corresponding ID (e.g., `D4-42-PAR-8`). issuekit discovers it automatically by scanning. There are no link records to maintain — the codebase IS the link.
+**Key rule**: Adding a second test (@code) for an issue (@issues) is done by simply creating a test with a corresponding ID (e.g., `TC-alfkqd-PAR-8`). issuekit discovers it automatically by scanning. There are no link records to maintain — the codebase IS the link.
 
 ---
 
@@ -299,7 +323,7 @@ tom_tests/
 ### Project Repositories (@code)
 
 - **Contain:** The actual code and the tests (@code) linked to issues via IDs.
-- **Tests (@code) use the `<PROJECT_ID>-<issue-number>-<project-specific-ids>` naming convention** in test descriptions to link back to issues (@issues).
+- **Tests (@code) use the `<issue id>-<module part>` naming convention** in test descriptions to link back to issues (@issues).
 - **Projects are identified by Project ID**, not by repository. When a project moves between repos, its tests (@code) and Project ID move with it.
 
 ### Why This Separation Matters
@@ -321,7 +345,7 @@ Issues (@issues) and their test entries (@tests) are issue items in the quest th
 
 ### 2. Codebase as Source of Truth for Test Linking
 
-The primary linking mechanism between issues (@issues) and tests (@code) is the **test description in source code**, not a database. By embedding the issue number in the test ID using a naming convention, we can **scan the codebase** to discover all tests (@code) related to any issue — across all projects and repositories.
+The primary linking mechanism between issues (@issues) and tests (@code) is the **test description in source code**, not a database. By starting the test ID with the issue id, we can **scan the codebase** to discover all tests (@code) related to any issue — across all projects and repositories.
 
 This eliminates synchronization problems: there is no link record that can get out of date. The test code IS the link.
 
@@ -358,7 +382,7 @@ Every issue (@issues) in a project MUST have an associated test (@code), even if
 
 ## ID Scheme
 
-The ID scheme creates a globally unique, scannable connection between issues, projects, and tests. It extends the existing test ID convention to optionally include a `tom_issues` issue number.
+The ID scheme creates a globally unique, scannable connection between issues, projects, and tests: a test of an issue carries the issue's id at the start of its own.
 
 ### Project ID
 
@@ -375,7 +399,7 @@ Each project in the workspace has a short unique prefix, defined as `project_id`
 | `tom_crypto` | `CRYPTO` |
 | `tom_basics` | `BASICS` |
 
-The examples in this document use short, made-up IDs for readability: `D4` for a parser project named `tom_d4rt`, `BK` for `tom_build_kit`, `CR` for a crypto project. The real ID of every project is the `project_id` of its `buildkit.yaml` (`buildkit :projects --all` lists them). A command's `--project` takes a project's `project_id`, its name or its folder name and stores the `project_id`: `--project tom_d4rt` writes `project:D4` and the test entry `[D4-42]`.
+The examples in this document use short, made-up IDs for readability: `D4` for a parser project named `tom_d4rt`, `BK` for `tom_build_kit`, `CR` for a crypto project, `TC` and `D4R` for quest keys. The real ID of every project is the `project_id` of its `buildkit.yaml` (`buildkit :projects --all` lists them). A command's `--project` takes a project's `project_id`, its name or its folder name and stores the `project_id`: `--project tom_d4rt` writes the test entry `{project: D4}`.
 
 A Project ID is 2 to 8 upper-case letters and digits, starting with a letter (`D4`, `TODOM`, `BLDBAS`): the shared rule of `tom_build_base` (`projectIdError`), which `buildkit :projects --check-ids` checks as well. IDs must be unique across the workspace. Each project declares its ID:
 
@@ -423,93 +447,91 @@ test('BK-BLD-3: Build with missing pubspec fails gracefully [2026-01-20 09:00]',
 
 #### Issue-Linked Test IDs
 
-Tests linked to a `tom_issues` issue embed the issue number between the Project ID and the project-specific part:
+A test of an issue carries the issue's id, then a module part:
 
 ```text
-<PROJECT_ID>-<issue-number>-<project-specific-ids>
+<issue id>[-<module part>]
 ```
 
 | Component | Description |
 | --- | --- |
-| `<PROJECT_ID>` | Project prefix (e.g., `D4`, `BK`) |
-| `<issue-number>` | The GitHub issue number from `tom_issues` |
-| `<project-specific-ids>` | Project-defined test identifier — must be unique within the project |
+| `<issue id>` | The issue's id: its quest's key and the date code (`TC-alfkqd`, with a clash letter `TC-alfkqda`) |
+| `<module part>` | Upper-case letters and digits in segments joined by `-`, starting with a letter or a digit (`PAR-7`, `PAR-15B`); unique **within the issue**, across every project that tests it |
+
+A test id is issue-linked when its first segment is a quest key and its second a date code with an optional clash letter. The test's project is the project whose sources hold it; the id does not name it.
 
 **Examples:**
 
 ```text
-D4-42-PAR-7        → tom_d4rt, issue #42, parser test 7
-D4-42-PAR-8        → tom_d4rt, issue #42, parser test 8
-BK-42-BLD-3        → tom_build_kit, issue #42, build test 3
-D4-156-INT-GLOB-43 → tom_d4rt, issue #156, integration / globals test 43
+TC-alfkqd-PAR-7        → issue TC-alfkqd, parser test 7
+TC-alfkqd-PAR-8        → issue TC-alfkqd, parser test 8
+TC-alfkqd-BLD-3        → issue TC-alfkqd, build test 3 (another project)
 ```
 
 ```dart
-test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', () {
+test('TC-alfkqd-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', () {
   final result = parseArray('[]');
   expect(result, isEmpty);
 });
 ```
 
+The date code holds the letters `ß`, `ä`, `ñ`, `ö`, `ü`, `Ä`, `Ö`, `Ü`, `Œ` and `œ` (`TC-alßkŒœ-PAR-1`); issuekit's scanners and testkit's test-id parser read them. The form `<PROJECT_ID>-<number>-<part>` (`D4-42-PAR-7`) is no issue link: such a test is a regular test.
+
 #### Test ID Promotion
 
-A regular test can be **promoted** to an issue-linked test by inserting the issue number. Since the project-specific part is unique within the project, the test retains its identity:
+A regular test can be **promoted** to a test of an issue: its id becomes the issue id and a module part, by default the regular id's project-specific part:
 
 ```text
 D4-PAR-15              → regular test (no issue)
-D4-42-PAR-15           → promoted: now linked to issue #42
+TC-alfkqd-PAR-15       → promoted: now a test of issue TC-alfkqd
 ```
 
-This is useful when a test that was written for a feature turns out to be relevant to a reported issue. The project-specific ID (`PAR-15`) remains the same — only the issue number is inserted.
+This is useful when a test that was written for a feature turns out to be relevant to a reported issue. When the issue already has the module part (`PAR-15` in another project), `:promote` refuses and asks for another (`--as PAR-15B`).
 
 #### Issue Stub IDs
 
-When an issue is first assigned to a project during triage, an initial stub is created with just the Project ID and issue number:
+The issue id alone is a **stub**: the issue's test in that project is not written yet:
 
 ```text
-D4-42                  → stub: issue #42 assigned to tom_d4rt, no test yet
+TC-alfkqd              → stub: the test is still to be written
+TC-alfkqd-PAR-7        → test created (stub promoted to full test ID)
 ```
 
-This stub has no project-specific part. issuekit detects this as a "test missing" state — the issue is assigned but no reproduction test has been created yet. During test creation, the ID is promoted:
-
-```text
-D4-42                  → stub (detected as "needs test")
-D4-42-PAR-7            → test created (stub promoted to full test ID)
-```
+`:scan` marks a stub; `:scan --missing-tests` lists the test entries whose project has a stub or no test of the issue; `:testing` needs a full test.
 
 #### Uniqueness Rules
 
-- The `<project-specific-ids>` part must be **unique within the project**, regardless of whether an issue number is present.
-- `D4-PAR-15` and `D4-42-PAR-15` refer to the same conceptual test (PAR-15 in D4) — one is just issue-linked. They should not both exist simultaneously; promotion replaces the old ID.
-- issuekit provides a `:validate` command to check test ID uniqueness across the workspace.
+- A regular test id's project-specific part is **unique within the project**; an issue-linked test id's module part is **unique within the issue**, across its projects.
+- `D4-PAR-15` and `TC-alfkqd-PAR-15` in one project refer to the same test — one promoted. They should not both exist; promotion replaces the old ID (`:validate --fix` comments the regular one out).
+- `:validate` checks the test ids of the projects it visits: no id twice, no regular test beside its promoted one, every issue-linked id resolving (an archived issue's and a retired quest's do), a module part in one project of its issue only.
 
 ### Test IDs in Every Language
 
 issuekit links tests in every language testkit runs: **Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript, TypeScript, C and C++**. A test carries its ID in one of two places:
 
 - **At the start of the test's name**, where the framework takes free text: `<ID>: <description>`. testkit reads the ID from that name and writes it into the baseline's ID column.
-- **In a marker comment on the line above the test's declaration**, where the test's name is an identifier: `// test-id: D4-42-PAR-7` (`# test-id: ...` in Python). Annotations, attributes, decorators and comments may stand between the marker and the declaration. testkit lists such a test under the name its runner reports; issuekit takes that name from the declaration below the marker.
+- **In a marker comment on the line above the test's declaration**, where the test's name is an identifier: `// test-id: TC-alfkqd-PAR-7` (`# test-id: ...` in Python). Annotations, attributes, decorators and comments may stand between the marker and the declaration. testkit lists such a test under the name its runner reports; issuekit takes that name from the declaration below the marker.
 
 | Language | Files scanned | ID in the name | Marker above |
 | --- | --- | --- | --- |
-| Dart, Flutter | `*_test.dart` | `test('D4-42-PAR-7: ...')`, `group(...)`, `testWidgets(...)` | — |
+| Dart, Flutter | `*_test.dart` | `test('TC-alfkqd-PAR-7: ...')`, `group(...)`, `testWidgets(...)` | — |
 | Go | `*_test.go` | — (`t.Run` names lose their spaces) | `func TestParse(t *testing.T)` |
 | Rust | `*.rs` | — | `#[test] fn parses_empty()` |
 | Python | `*.py` | — | `def test_parse(...)` (pytest, unittest) |
-| Java | `*.java` | `@DisplayName("D4-42-PAR-7: ...")` | `@Test void parsesEmpty()` |
-| Kotlin | `*.kt` | ``fun `D4-42-PAR-7: ...`()``, `@DisplayName`, Kotest `test("...")`, `"...": { }` | `@Test fun parsesEmpty()` |
-| Scala | `*.scala` | `test("D4-42-PAR-7: ...")`, `"D4-42-PAR-7: ..." in { }`, `it`, `describe` | `def parsesEmpty()` |
+| Java | `*.java` | `@DisplayName("TC-alfkqd-PAR-7: ...")` | `@Test void parsesEmpty()` |
+| Kotlin | `*.kt` | ``fun `TC-alfkqd-PAR-7: ...`()``, `@DisplayName`, Kotest `test("...")`, `"...": { }` | `@Test fun parsesEmpty()` |
+| Scala | `*.scala` | `test("TC-alfkqd-PAR-7: ...")`, `"TC-alfkqd-PAR-7: ..." in { }`, `it`, `describe` | `def parsesEmpty()` |
 | JavaScript, TypeScript | `*.js`, `*.mjs`, `*.cjs`, `*.jsx`, `*.ts`, `*.tsx`, `*.mts`, `*.cts` | `test(...)`, `it(...)`, `describe(...)`, `suite`, `context`, `specify`, also `it.skip(...)`, `test.each([...])(...)` | — |
 | C | `*.c` | — | `void test_parse(void)` (Unity, CUnit), `START_TEST(parse)` (Check) |
-| C++ | `*.cc`, `*.cpp`, `*.cxx`, `*.c++` | `TEST_CASE("D4-42-PAR-7: ...")`, `SCENARIO`, `SECTION`, `SUBCASE` (Catch2, doctest) | `TEST(Calc, Parses)` (Google Test: `Calc.Parses`), `BOOST_AUTO_TEST_CASE(parses)`, `void testParse()` (CppUnit) |
+| C++ | `*.cc`, `*.cpp`, `*.cxx`, `*.c++` | `TEST_CASE("TC-alfkqd-PAR-7: ...")`, `SCENARIO`, `SECTION`, `SUBCASE` (Catch2, doctest) | `TEST(Calc, Parses)` (Google Test: `Calc.Parses`), `BOOST_AUTO_TEST_CASE(parses)`, `void testParse()` (CppUnit) |
 
 ```go
-// test-id: D4-42-PAR-7
+// test-id: TC-alfkqd-PAR-7
 func TestParseEmptyArray(t *testing.T) { ... }
 ```
 
 ```python
-# test-id: D4-42-PAR-7
+# test-id: TC-alfkqd-PAR-7
 @pytest.mark.parametrize("text", ["[]", "[ ]"])
 def test_parse_empty_array(text): ...
 ```
@@ -518,12 +540,12 @@ The scan walks the whole project folder; it does not enter hidden folders, folde
 
 ### Why This Matters
 
-Given issue `#42`, we can find **every reproduction test in the entire workspace** by scanning the test sources for the pattern `<PROJECT_ID>-42-` in test names and marker comments:
+Given issue `TC-alfkqd`, we can find **every reproduction test in the entire workspace** by scanning the test sources for ids starting with `TC-alfkqd` in test names and marker comments:
 
 ```text
-tom_d4rt/test/parser/array_parser_test.dart       → D4-42-PAR-7
-tom_d4rt/test/parser/array_null_test.dart          → D4-42-PAR-8
-tom_build_kit/test/build/edge_cases_test.dart      → BK-42-BLD-3
+tom_d4rt/test/parser/array_parser_test.dart       → TC-alfkqd-PAR-7
+tom_d4rt/test/parser/array_null_test.dart          → TC-alfkqd-PAR-8
+tom_build_kit/test/build/edge_cases_test.dart      → TC-alfkqd-BLD-3
 ```
 
 No database. No link records. The codebase is the source of truth.
@@ -604,14 +626,14 @@ This is the complete workflow from problem discovery to confirmed resolution.
 graph TB
     A["1. Issue (@issues) recorded<br/>as an issue item in its quest (D4R-alixqd)"] --> B["2. Triage<br/>(analyze + assign to project)"]
     B --> B2["2b. Test entry (@tests) added<br/>to the issue item: project D4, module parser"]
-    B2 --> C["3. issuekit detects missing test<br/>(stub has no project-specific ID)"]
-    C --> C2["3b. Developer creates test (@code)<br/>D4-42-PAR-7 (FAIL)"]
+    B2 --> C["3. issuekit detects missing test<br/>(stub D4R-alixqd, no module part)"]
+    C --> C2["3b. Developer creates test (@code)<br/>D4R-alixqd-PAR-7 (FAIL)"]
     C2 --> D["4. Developer fixes bug"]
     D --> E["5. testkit detects test passes<br/>(OK/X in baseline)"]
     E --> F["6. issuekit :verify D4R-alixqd<br/>the linked tests pass → verifying"]
     F --> G["7. Reporter confirms fix<br/>(human verification)"]
     G --> H["8. issuekit :resolve + :close<br/>the issue item → closed"]
-    H --> I["9. Test D4-42-PAR-7 remains<br/>as permanent regression guard"]
+    H --> I["9. Test D4R-alixqd-PAR-7 remains<br/>as permanent regression guard"]
     I --> J{"Regression?"}
     J -->|"test fails later"| K["issuekit :sync detects<br/>the regression: reopen"]
     K --> C2
@@ -657,7 +679,7 @@ issuekit :analyze D4R-alixqd \
 
 ### Step 3: Detect Missing Test and Create Reproduction Test (→ TESTING)
 
-issuekit can detect issues (@issues) whose test (@code) is not written yet: a stub in the code, a test ID without a project-specific part (`D4-120`, as a test name or a `test-id:` marker), marks the place. `:scan --missing-tests` lists the stubs:
+issuekit can detect issues (@issues) whose test (@code) is not written yet: a test entry whose project holds a stub — the issue id alone, `D4R-alixqd`, as a test name or a `test-id:` marker — or no test of the issue. `:scan --missing-tests` lists them:
 
 ```bash
 issuekit :scan --missing-tests
@@ -666,48 +688,41 @@ issuekit :scan --missing-tests
 Output:
 
 ```text
->>> tom_build_kit
-  -> :scan No issue-linked tests found
->>> tom_d4rt
-  -> :scan Found 1 test(s):
-D4-120           test/runtime/timeout_test.dart:4
->>> tom_crypto_go
-  -> :scan No issue-linked tests found
-
-Done. No errors.
+Missing tests (1):
+  D4R-alixqd D4: stub only (assigned)
 ```
 
-`:summary` counts the issues in ASSIGNED as _Missing tests_.
+`:summary` counts the issues in ASSIGNED without a recorded test as _Missing tests_.
 
 The developer (or Copilot) creates a test (@code) in the target project, promoting the stub to a full test ID:
 
 ```dart
-test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', () {
+test('D4R-alixqd-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', () {
   final result = parseArray('[]');
   expect(result, isEmpty);
 });
 ```
 
-Once the reproduction test exists, the issue (@issues) moves to `testing`:
+Once the reproduction test exists, the issue (@issues) moves to `testing`; `:testing` scans the projects of its test entries and refuses while none holds a full test:
 
 ```bash
-issuekit :testing D4R-alixqd --note "D4-42-PAR-7 reproduces it"
+issuekit :testing D4R-alixqd
 ```
 
-**Multiple tests per issue:** One issue (@issues) can spawn multiple tests (@code), potentially across projects:
+**Multiple tests per issue:** One issue (@issues) can spawn multiple tests (@code), potentially across projects; each module part is the issue's once:
 
 ```dart
 // In tom_d4rt — tests the parser directly (@code)
-test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', ...);
+test('D4R-alixqd-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00] (FAIL)', ...);
 
 // In tom_d4rt — tests a related edge case (@code)
-test('D4-42-PAR-8: Array parser crashes on null elements [2026-02-10 14:00] (FAIL)', ...);
+test('D4R-alixqd-PAR-8: Array parser crashes on null elements [2026-02-10 14:00] (FAIL)', ...);
 
 // In tom_build_kit — tests that build handles the parser error gracefully (@code)
-test('BK-42-BLD-12: Build recovers from parser crash on empty arrays [2026-02-10 15:00] (FAIL)', ...);
+test('D4R-alixqd-BLD-12: Build recovers from parser crash on empty arrays [2026-02-10 15:00] (FAIL)', ...);
 ```
 
-All three are discoverable by scanning for `-42-` in test IDs prefixed by a known Project ID.
+All three are discoverable by scanning for ids starting with `D4R-alixqd`; `:scan --update` records them in the issue's test entries (`tom_build_kit`'s entry is added when the issue had none for it).
 
 ### Step 4: Fix the Bug
 
@@ -721,11 +736,13 @@ If the test (@code) now passes, testkit shows it as `OK/X` (passed unexpectedly 
 
 ### Step 5: Verify the Fix (→ VERIFYING)
 
-When the linked tests pass in the testkit baselines (`issuekit :sync` reports it per issue), the issue moves to `verifying`:
+When the linked tests pass in the testkit baselines, the issue moves to `verifying`; `:verify` reads the tests of its entries' projects and their latest baselines, and refuses while one is not run or fails (`:sync --auto` makes the same move for every issue):
 
 ```bash
 issuekit :verify D4R-alixqd
 ```
+
+`:testing` and `:verify` record the move as the tool's (`by: tool`), where the flow lets the tool make it; `--by` names another.
 
 ### Step 6: Confirm Resolution (→ RESOLVED)
 
@@ -740,7 +757,7 @@ Only the user moves an issue to `resolved` (the flow refuses `--by agent`).
 The developer updates the test (@code) expectation from `(FAIL)` to `(PASS)` or removes it:
 
 ```dart
-test('D4-42-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00]', ...);
+test('D4R-alixqd-PAR-7: Array parser crashes on empty arrays [2026-02-10 14:00]', ...);
 ```
 
 Now testkit tracks it as `OK/OK` — a healthy test. Any future regression will show as `X/OK`.
@@ -763,18 +780,18 @@ This is the key mechanism that connects issues (@issues) to tests (@code) withou
 ### How It Works
 
 1. **Assign an issue (@issues)** to a project → issuekit adds a test entry (@tests) with the project and module to the issue item
-2. **Create the test (@code)** with an issue-linked ID: `D4-42-PAR-7`
-3. **issuekit discovers it** by scanning the test sources of every project testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)) for `<PROJECT_ID>-<issue-number>-` in test names and marker comments
+2. **Create the test (@code)** with an issue-linked ID: `TC-alfkqd-PAR-7`
+3. **issuekit discovers it** by scanning the test sources of every project testkit runs (see [Test IDs in Every Language](#test-ids-in-every-language)) for ids starting with an issue id, in test names and marker comments; `:scan --update` records them in the issue's test entries
 4. **testkit tracks it** as a normal test — the ID format is transparent to testkit
-5. **issuekit reads testkit baselines** to check if linked tests pass or fail
-6. **issuekit reports the fixes and regressions** (`:sync`)
+5. **issuekit reads testkit baselines** to check if linked tests pass or fail (`:testing`, `:verify`)
+6. **issuekit moves the issues by their tests** (`:sync`): `assigned` with a full test to `testing`, `testing` with every test passing to `verifying`, `verifying` with a failing test back to `testing`, and a `resolved` or `closed` issue whose test fails again back to `new` — an archived one moved back to its live file
 
 ### Scanning
 
 The `:scan` command discovers all tests (@code) for an issue (@issues):
 
 ```bash
-issuekit :scan 42
+issuekit :scan TC-alfkqd
 ```
 
 Output:
@@ -782,37 +799,43 @@ Output:
 ```text
 >>> tom_build_kit
   -> :scan Found 1 test(s):
-BK-42-BLD-12     test/build/edge_cases_test.dart:4
+TC-alfkqd-BLD-12     test/build/edge_cases_test.dart:4
 >>> tom_d4rt
   -> :scan Found 2 test(s):
-D4-42-PAR-8      test/parser/array_null_test.dart:4
-D4-42-PAR-7      test/parser/array_parser_test.dart:6
+TC-alfkqd-PAR-8      test/parser/array_null_test.dart:4
+TC-alfkqd-PAR-7      test/parser/array_parser_test.dart:6
 >>> tom_crypto_go
-  -> :scan No tests for issue #42
+  -> :scan No tests for issue TC-alfkqd
 
 Done. No errors.
 ```
 
-`:show 42` lists the same tests with their baseline status, and the issue itself.
+`:show TC-alfkqd` prints the issue with its test entries (the ids of the last `:scan --update`).
 
 Other scanning modes:
 
 ```bash
 issuekit :scan                         # All issue-linked tests
 issuekit :scan --project tom_d4rt      # Only in tom_d4rt
-issuekit :scan --state testing         # Only for issues in TESTING state
-issuekit :scan --missing-tests         # The stubs: issues whose test is not written yet
+issuekit :scan --state testing         # Only for issues at flow status testing
+issuekit :scan --update                # Write the issues' test entries
+issuekit :scan --missing-tests         # The entries without a full test
 ```
+
+A test of an archived issue is no finding: its id resolves through the archive.
 
 ### Test Promotion
 
-Existing tests (@code) can be promoted to issue-linked tests when a connection is discovered:
+Existing tests (@code) can be promoted to tests of an issue when a connection is discovered:
 
 ```bash
-issuekit :promote D4-PAR-15 --issue 42
+issuekit :promote D4-PAR-15 --issue TC-alfkqd
+issuekit :promote D4-PAR-15 --issue TC-alfkqd --as PAR-15B
 ```
 
-This renames the test ID from `D4-PAR-15` to `D4-42-PAR-15` in the source file, in any language: on the line that spells it (the test's name, or its marker comment and a declaration below it that names it too), where it stands as a whole ID — `D4-PAR-15` is not touched inside `D4-PAR-150`. The project-specific part (`PAR-15`) stays the same, preserving the test's identity in testkit baselines.
+This renames the test ID from `D4-PAR-15` to `TC-alfkqd-PAR-15` in the source file, in any language: on the line that spells it (the test's name, or its marker comment and a declaration below it that names it too), where it stands as a whole ID — `D4-PAR-15` is not touched inside `D4-PAR-150`. The module part is `--as`, else the regular id's project-specific part; a part the issue already has (in this project's sources or another project's entry) is refused. The new id is added to the issue's entry for the project.
+
+When an issue is renamed (`:rename-issue`), its tests' ids in the sources of its entries' projects follow: `<old id>[-<part>]` becomes `<new id>[-<part>]`.
 
 ### Why Not a Database?
 
@@ -958,12 +981,14 @@ A consolidated baseline merges testkit baselines from all projects into a single
 
 ```csv
 Project,Test ID,Description,Issue,0210_1430,0211_0800
-BK,BK-42-BLD-12,Build with an empty pubspec list,#42,OK,OK
-BK,BK-56-BLD-3,Build in a path with spaces,#56,OK,X
-D4,D4-42-PAR-8,Array parser null element,#42,X,X
-D4,D4-42-PAR-7,Array parser crashes on empty arrays,#42,X,OK
-CR,CR-103-ENC-4,TestCipherEmptyInput,#103,X,X
+BK,TC-alfkqd-BLD-12,Build with an empty pubspec list,TC-alfkqd,OK,OK
+BK,TC-algaBC-BLD-3,Build in a path with spaces,TC-algaBC,OK,X
+D4,TC-alfkqd-PAR-8,Array parser null element,TC-alfkqd,X,X
+D4,TC-alfkqd-PAR-7,Array parser crashes on empty arrays,TC-alfkqd,X,OK
+CR,CRY-almcde-ENC-4,TestCipherEmptyInput,CRY-almcde,X,X
 ```
+
+`Project` is the `project_id` of the project whose sources hold the test, `Issue` the issue id.
 
 This gives a single-file view of every issue's test (@code) status across the entire workspace, with history.
 
@@ -972,8 +997,8 @@ This gives a single-file view of every issue's test (@code) status across the en
 By comparing each test's last two results, regressions are immediately visible. `:aggregate` prints the changes and writes them to `reports/regression_report.md` beside the consolidated baseline:
 
 ```text
-Regression: BK-56-BLD-3 (#56) OK → X
-Fix: D4-42-PAR-7 (#42) X → OK
+Regression: TC-algaBC-BLD-3 (TC-algaBC) OK → X
+Fix: TC-alfkqd-PAR-7 (TC-alfkqd) X → OK
 ```
 
 A test whose first result is a failure is a new failure (`-- → X`).
@@ -989,35 +1014,38 @@ graph LR
     A["Test run<br/>(issuekit :run-tests)"] --> B["issuekit :sync<br/>reads the baselines"]
     B --> C{"A linked test of a RESOLVED<br/>or CLOSED issue fails?"}
     C -->|"Yes"| D["issuekit :sync detects<br/>regression"]
-    D --> E["Reopen issue @issues<br/>via GitHub API"]
-    E --> F["Add comment:<br/>'Regression detected —<br/>test D4-42-PAR-7 now fails'"]
+    D --> E["Reopen the issue item @issues<br/>(an archived one moves back)"]
+    E --> F["Note on the move:<br/>'Regression: TC-alfkqd-PAR-7 fails'"]
     C -->|"No"| G["All clear"]
     B --> H["Issue @issues in TESTING<br/>whose tests all pass:<br/>→ VERIFYING"]
 ```
 
 ### How `:sync` Works
 
-The `:sync` command cross-references issues (@issues) in `tom_issues` with test (@code) results:
+The `:sync` command cross-references the issue items (@issues) with test (@code) results:
 
-Per project it reads the issue-linked tests and their status in the latest testkit baseline; then it reads the state of each issue they link to:
+Per project it reads the issue-linked tests and their status in the latest testkit baseline; then it reads each issue item they link to, an archived one included:
 
-1. For issues in `NEW`, `ANALYZED` or `ASSIGNED` state: if a full test (not just a stub) is found, suggests `→ TESTING`.
-2. For issues in `TESTING` state: if all their tests pass, suggests `→ VERIFYING`. A reproduction test that still fails leaves the issue in TESTING.
-3. For issues in `RESOLVED` or `CLOSED` state: if a linked test (@code) fails, it is a regression: suggests `→ NEW`, and with `--auto` **reopens the issue (@issues)** with a comment naming the failing tests.
+1. An issue at `assigned` with a full test (not just a stub): suggests `→ testing`.
+2. An issue at `testing` whose tests all pass: suggests `→ verifying`. A reproduction test that still fails leaves the issue in `testing`.
+3. An issue at `verifying` with a failing test: suggests `→ testing`.
+4. An issue at `resolved` or `closed` with a failing test: a regression, suggests `→ new`; with `--auto` it is **reopened**, an archived one moved back to its live file, with a note naming the failing tests.
 
-It prints the suggestions as the Sync Report; `--auto` applies them:
+It prints the suggestions as the Sync Report; `--auto` makes the moves, each by the tool (`by: tool`):
 
 ```text
 Sync Report
 ===========
 
-Issue  Current   Suggested  Reason
------  --------  ---------  -----------------------------
-#56    RESOLVED  → NEW      Regression: BK-56-BLD-3 fails
-#103   ASSIGNED  → TESTING  Full test CR-103-ENC-4 found
+Issue       Current   Suggested  Reason
+----------  --------  ---------  ---------------------------------
+TC-algaBC   resolved  → new      Regression: TC-algaBC-BLD-3 fails
+CRY-almcde  assigned  → testing  Full test CRY-almcde-ENC-4 found
 
 Run with --auto to apply changes.
 ```
+
+An id that resolves to no issue is listed under _Not checked_.
 
 This creates a fully automated feedback loop: fix a bug → test passes → issue resolves. Bug reappears → test fails → issue reopens. No manual tracking required.
 
@@ -1041,8 +1069,8 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 | `:edit` | Edit an issue's fields |
 | `:analyze` | Record the analysis → `analyzed`; with `--project` its test entry → `assigned` |
 | `:assign` | Add a project's test entry; a `new` or `analyzed` issue → `assigned` |
-| `:testing` | → `testing`: a reproduction test exists |
-| `:verify` | → `verifying`: every linked test passes |
+| `:testing` | → `testing`: a full test of the issue exists in its entries' projects |
+| `:verify` | → `verifying`: every test of the issue passes in the latest baselines |
 | `:resolve` | → `resolved`: the fix is confirmed (the user only) |
 | `:close` | → `closed` |
 | `:reopen` | → `new` from an end status; an archived issue moves back to its live file |
@@ -1050,7 +1078,7 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 | `:status` | Any transition the flow allows, by name |
 | `:archive` | Move ended issues to the `-archived` file |
 | `:move-issue` | Move an issue to another product's file of its quest |
-| `:rename-issue` | Rename an issue after an id clash |
+| `:rename-issue` | Rename an issue after an id clash; its tests' ids in code follow |
 | `:link` | Record the candidate todo or a change item |
 
 ### Discovery and Querying
@@ -1060,22 +1088,22 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 | `:list` | List the quests' issues with filtering and sorting |
 | `:show` | Show everything an issue item holds |
 | `:search` | Search the issues' title, text, notes and context |
-| `:scan` | Scan workspace for tests linked to issues via ID convention |
+| `:scan` | Scan the projects for issue-linked tests; `--update` writes the test entries, `--missing-tests` lists the entries without a full test |
 | `:summary` | Dashboard: counts by status, severity, quest, product |
 
 ### Test Management
 
 | Command | Description |
 | --- | --- |
-| `:promote` | Promote a regular test to issue-linked (insert issue number) |
-| `:validate` | Check test ID uniqueness across the workspace, the quests' issue files, ids and keys, and the incoming repositories |
+| `:promote` | Promote a regular test to a test of an issue (`<issue id>-<part>`) |
+| `:validate` | Check the test ids (unique, issue-linked ones resolving), the quests' issue files, ids and keys, and the incoming repositories |
 
 ### Workflow Integration
 
 | Command | Description |
 | --- | --- |
-| `:sync` | Sync issue states with test results — detect fixes and regressions |
-| `:aggregate` | Aggregate testkit baselines into `tom_tests` consolidated view |
+| `:sync` | Move the issues by their tests' results: testing, verifying, regressions reopened |
+| `:aggregate` | Aggregate testkit baselines into `tom_tests` consolidated view (the issue id in its `Issue` column) |
 | `:export` | Export issues as CSV, JSON, or Markdown |
 | `:import` | Import issues from a file |
 | `:init` | Initialize a project repo for issue tracking (set up templates, labels) |
@@ -1091,16 +1119,16 @@ graph TB
     subgraph "Issue Lifecycle"
         I1["Issue item D4R-alixqd<br/>created in quest tom_d4rt"]
         I2["Test entry D4 added<br/>(assigned, no test)"]
-        I3["Test D4-42-PAR-7 created<br/>in tom_d4rt (FAIL)"]
+        I3["Test D4R-alixqd-PAR-7 created<br/>in tom_d4rt (FAIL)"]
         I4["Developer fixes bug"]
-        I5["testkit :test<br/>D4-42-PAR-7: OK/X"]
+        I5["testkit :test<br/>D4R-alixqd-PAR-7: OK/X"]
         I6["issuekit :verify D4R-alixqd<br/>all tests pass → verifying"]
         I7["Reporter confirms<br/>→ RESOLVED → CLOSED"]
     end
 
     subgraph "Regression Guard"
         R1["Later test runs"]
-        R2{"D4-42-PAR-7<br/>still passes?"}
+        R2{"D4R-alixqd-PAR-7<br/>still passes?"}
         R3["All clear"]
         R4["issuekit :sync<br/>reports the regression → reopen"]
     end
@@ -1116,23 +1144,23 @@ graph TB
 
 | Question | Answer from scanning |
 | --- | --- |
-| "What tests exist for issue #42?" | Scan the projects' test sources for `<PROJECT_ID>-42-` in test names and marker comments |
+| "What tests exist for issue TC-alfkqd?" | Scan the projects' test sources for ids starting with `TC-alfkqd` in test names and marker comments (`:scan TC-alfkqd`) |
 | "Do those tests pass?" | Check testkit baselines in the corresponding projects |
-| "Which project has tests for this issue?" | The Project ID prefix (e.g., `D4-`) |
-| "Does this issue have a full test yet?" | Check if any match has a project-specific part beyond the stub |
+| "Which project has tests for this issue?" | The project whose sources hold them; `:scan --update` records them in the issue's test entries |
+| "Does this issue have a full test yet?" | Check if any match has a module part beyond the stub (`:scan --missing-tests`) |
 | "Is this issue still a problem?" | `:verify` — if all tests pass, the fix works |
 | "Did a fix regress?" | `:sync` — checks resolved/closed issues against test results |
 
 ### Testkit Baseline Cross-Reference
 
-`:verify`, `:sync`, `:show` and `:aggregate` read the project's latest testkit baseline, `testlog/baseline_*.csv` (where testkit writes it), else `doc/baseline_*.csv` (where older testkit versions wrote it), and take each test's latest result. A test's rows are found per runner:
+`:verify`, `:sync` and `:aggregate` read the project's latest testkit baseline, `testlog/baseline_*.csv` (where testkit writes it), else `doc/baseline_*.csv` (where older testkit versions wrote it), and take each test's latest result. A test's rows are found per runner:
 
 - **By ID:** the row whose ID column holds the test ID — every test whose ID is in its name.
 - **By name:** for a test with a marker comment, the rows without an ID whose name is the declaration's name as its runner reports it: `TestParse` and its subtests `TestParse/...` (Go), `module::tests::parse` (Rust), `test_parse[...]` per parameter (pytest), `parseEmpty()` (JUnit), `Parses` in the group `Calc` (Google Test's `Calc.Parses`).
 
 When several rows belong to a test (subtests, parameters), it passes only when all of them pass.
 
-If testkit hasn't been run recently, `:verify` will report `NOT RUN`.
+If testkit hasn't been run on a test, `:verify` reports it as not run and refuses the move.
 
 ### Buildkit Integration
 
@@ -1337,14 +1365,14 @@ issuekit :snapshot --tests-only       # Export only tom_tests test entries
 When adopting issuekit in a codebase that already has tests (@code), you need to:
 
 1. Scan existing tests for IDs
-2. Decide which tests should be linked to issues
-3. Create the initial test entries (@tests) in `tom_tests`
+2. Decide which tests reproduce an issue
+3. File each such issue, promote its tests and record them in its test entries (@tests)
 
 ### Scanning Existing Tests
 
 ```bash
 testkit :list                         # List all tests with their IDs
-issuekit :scan                        # List all issue-linked tests (those with issue numbers in IDs)
+issuekit :scan                        # List all issue-linked tests (those whose IDs start with an issue id)
 ```
 
 ### Initial Import Workflow
@@ -1352,26 +1380,18 @@ issuekit :scan                        # List all issue-linked tests (those with 
 ```mermaid
 graph TB
     A["1. :scan existing tests (@code)"] --> B["2. Identify tests that represent issues"]
-    B --> C["3. For each: file matching issue @issues"]
-    C --> D["4. :assign creates test entry @tests"]
-    D --> E["5. :testing links test to issue"]
+    B --> C["3. :new files the issue @issues"]
+    C --> D["4. :promote renames each test to the issue's id"]
+    D --> E["5. :scan --update records them in the test entries @tests"]
 ```
 
-For a codebase with many existing tests:
+For each issue:
 
 ```bash
-# Step 1: Export existing tests to CSV
-testkit :list --output=csv:existing_tests.csv
-
-# Step 2: Review and annotate (offline)
-# Mark which tests should be issue-linked
-
-# Step 3: Bulk create issues
-issuekit :import annotated_tests.csv --create-issues
-
-# Step 4: Bulk assign to projects
-# (issuekit infers project from test ID prefix)
-issuekit :assign --bulk annotated_tests.csv
+issuekit :new "Array parser crashes on empty arrays" --quest tom_d4rt
+issuekit :promote D4-PAR-15 --issue D4R-alixqd --project tom_d4rt
+issuekit :scan --update --project tom_d4rt
+issuekit :testing D4R-alixqd
 ```
 
 ### Test Result Storage

@@ -1,3 +1,4 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// The options that were declared but read by no command, and `--project`
 /// as a project's id, name or folder name: each through issuekit's real
 /// parser and ToolRunner — the issues kept in the quests of the temporary
@@ -97,10 +98,18 @@ void main() {
     final ids = <String>[];
     for (final (title, severity, path) in [
       ('Array parser crashes', 'high', ['assigned', 'testing']),
-      ('Build fails', 'normal', ['assigned', 'testing', 'verifying', 'resolved']),
+      (
+        'Build fails',
+        'normal',
+        ['assigned', 'testing', 'verifying', 'resolved'],
+      ),
       ('Docs typo', 'low', <String>[]),
     ]) {
-      final i = await quests.create(quest: 'alpha', title: title, severity: severity);
+      final i = await quests.create(
+        quest: 'alpha',
+        title: title,
+        severity: severity,
+      );
       for (final s in path) {
         await quests.transition(i.id, s);
       }
@@ -109,6 +118,7 @@ void main() {
     }
     return ids;
   }
+
   tearDown(() => ws.deleteSync(recursive: true));
 
   /// Runs issuekit; what it printed and its result.
@@ -141,7 +151,10 @@ void main() {
     final ids = await seed();
     final (csv, _) = await run([':list', '--output=csv', '--all']);
     expect(csv, contains('id,status,severity,quest,product,title,archived'));
-    expect(csv, contains('${ids[0]},testing,high,alpha,,Array parser crashes,false'));
+    expect(
+      csv,
+      contains('${ids[0]},testing,high,alpha,,Array parser crashes,false'),
+    );
 
     final file = p.join(ws.path, 'issues.json');
     final (wrote, _) = await run([':list', '--output=json:$file', '--all']);
@@ -157,7 +170,10 @@ void main() {
       '[2026-12-09]', () async {
     final ids = await seed();
     final (md, _) = await run([':search', 'parser', '--output=md']);
-    expect(md, contains('| id | status | severity | quest | product | title |'));
+    expect(
+      md,
+      contains('| id | status | severity | quest | product | title |'),
+    );
     expect(md, contains('| ${ids[0]} | testing | high | alpha |'));
   });
 
@@ -179,32 +195,40 @@ void main() {
     expect(File(file).readAsStringSync(), startsWith('Issue Tracking Summary'));
   });
 
+  /// The seeded issues' tests in tom_alpha: one of the issue in testing,
+  /// one of the resolved issue.
+  Future<List<String>> seedTests() async {
+    final ids = await seed();
+    write('tom_alpha/test/a_test.dart', '''
+void main() {
+  test('${ids[0]}-PAR-7: parses', () {});
+  test('${ids[1]}-PAR-8: builds', () {});
+}
+''');
+    return ids;
+  }
+
   test('IK-OPTS-4: :scan --output writes every project\'s tests as one table '
       'after the traversal [2026-12-03]', () async {
+    final ids = await seedTests();
     final (csv, result) = await run([':scan', '--output=csv']);
     expect(result.success, isTrue, reason: csv);
     expect(csv, contains('project,testId,issue,file,line'));
-    expect(csv, contains('tom_alpha,ALPHA-42-PAR-7,42,test/a_test.dart,2'));
+    expect(csv, contains('ALPHA,${ids[0]}-PAR-7,${ids[0]},test/a_test.dart,2'));
 
     final file = p.join(ws.path, 'scan.md');
     final (wrote, _) = await run([':scan', '--output=md:$file']);
     expect(wrote, contains('Wrote 2 test(s) as md to $file'));
-    expect(File(file).readAsStringSync(), contains('| ALPHA-56-PAR-8 |'));
+    expect(File(file).readAsStringSync(), contains('| ${ids[1]}-PAR-8 |'));
   });
 
-  test('IK-OPTS-5: :scan --state keeps the tests of the issues in that state, '
-      'listing the issues once [2026-12-03]', () async {
-    server.requestLog.clear();
+  test('IK-OPTS-5: :scan --state keeps the tests of the issues at that flow '
+      'status, read from the issue items [2026-12-09]', () async {
+    final ids = await seedTests();
     final (out, _) = await run([':scan', '--state', 'testing']);
 
-    expect(out, contains('ALPHA-42-PAR-7'));
-    expect(out, isNot(contains('ALPHA-56-PAR-8')), reason: '#56 is resolved');
-    expect(
-      server.requestLog.where(
-        (r) => r.startsWith('GET /repos/$_issues/issues'),
-      ),
-      hasLength(1),
-    );
+    expect(out, contains('${ids[0]}-PAR-7'));
+    expect(out, isNot(contains('${ids[1]}-PAR-8')), reason: 'it is resolved');
     final (none, _) = await run([':scan', '--state', 'verifying']);
     expect(none, contains('No tests of issues in state verifying'));
   });
@@ -248,12 +272,16 @@ void main() {
     }
     expect(quests.get(ids[2]).issue.tests, hasLength(2));
 
-    final (unknown, refused) = await run([':assign', ids[2], '--project', 'nope']);
+    final (unknown, refused) = await run([
+      ':assign',
+      ids[2],
+      '--project',
+      'nope',
+    ]);
     expect(refused.success, isFalse);
     expect(unknown, contains('`nope` is no project of this workspace'));
 
     final (noId, _) = await run([':assign', ids[2], '--project', 'gamma']);
     expect(noId, contains('has no project_id in its buildkit.yaml'));
   });
-
 }

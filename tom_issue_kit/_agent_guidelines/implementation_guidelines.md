@@ -9,7 +9,7 @@ This document defines the development workflow for `tom_issue_kit`, emphasizing 
 **Tests verify that the code meets its design specification — not that the current implementation works.**
 
 | Approach | What It Tests | Problem |
-|----------|---------------|---------|
+| --- | --- | --- |
 | Testing implementation | "Does the code do what it currently does?" | Tests pass even when the code is wrong |
 | Testing specification | "Does the code do what it should do?" | Tests fail when the code deviates from design |
 
@@ -19,7 +19,7 @@ Always write tests from the specification. If a test fails, the implementation i
 
 ## Development Sequence
 
-```
+```text
 1. Specification    → What should the code do?
 2. Tests            → How do we verify it does that?
 3. Implementation   → Make the tests pass
@@ -73,14 +73,14 @@ Implement the minimum code needed to make tests pass.
 
 All tests use a structured naming format:
 
-```
+```text
 <ID>: <description> [<creation-timestamp>] (<expectation>)
 ```
 
 ### Components
 
 | Component | Format | Description |
-|-----------|--------|-------------|
+| --- | --- | --- |
 | **ID** | `IK-<CAT>-<num>` | Unique identifier (IK = Issue Kit) |
 | **Description** | Free text | What the test verifies |
 | **Timestamp** | `YYYY-MM-DD HH:MM` | When the test was created |
@@ -89,7 +89,7 @@ All tests use a structured naming format:
 ### ID Categories
 
 | Prefix | Category | Examples |
-|--------|----------|----------|
+| --- | --- | --- |
 | `IK-NEW-n` | :new command | IK-NEW-1 |
 | `IK-EDT-n` | :edit command | IK-EDT-1 |
 | `IK-SHW-n` | :show command | IK-SHW-1 |
@@ -120,11 +120,15 @@ All tests use a structured naming format:
 
 ### Issue-Linked Tests
 
-Tests linked to a `tom_issues` issue embed the issue number:
+A test of an issue starts with the issue id, then a module part unique within
+the issue (`doc/issue_tracking.md`, Issue-Linked Test IDs):
 
+```text
+<issue id>-<CAT>-<num>        e.g. BT-alfkqd-SCN-1
 ```
-IK-<issue-number>-<CAT>-<num>
-```
+
+A test file of issuekit's own whose sources hold test ids as fixture data
+carries the comment `// issuekit: fixture-ids`, so the scanners skip it.
 
 ---
 

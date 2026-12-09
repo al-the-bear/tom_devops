@@ -165,6 +165,13 @@ const assignOptions = <OptionDefinition>[
     description: 'Target module within the project',
     valueName: 'name',
   ),
+  OptionDefinition.option(
+    name: 'spec-sections',
+    description:
+        'The specification sections the project\'s tests of the issue are '
+        'derived from (added to the entry)',
+    valueName: 's1,s2',
+  ),
   _noteOption,
   _byOption,
 ];
@@ -345,14 +352,20 @@ const summaryOptions = <OptionDefinition>[
 const scanOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'state',
+    description: 'Only tests of issues at this flow status',
+    valueName: 'status',
+  ),
+  OptionDefinition.flag(
+    name: 'update',
     description:
-        'Only tests of issues in this state (lists the issues once; needs the token)',
-    valueName: 'state',
+        'Write the issues\' test entries: ids and scanned per scanned project; '
+        'a project whose tests name an issue gets an entry',
   ),
   OptionDefinition.flag(
     name: 'missing-tests',
     description:
-        'Show the stubs: issue-linked IDs without a project-specific part',
+        'List the test entries of the scanned projects without a full test '
+        '(a stub or nothing)',
   ),
   OptionDefinition.option(
     name: 'output',
@@ -369,8 +382,15 @@ const scanOptions = <OptionDefinition>[
 const promoteOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'issue',
-    description: 'Issue number to link to (required)',
-    valueName: 'number',
+    description: 'The issue the test becomes a test of (required)',
+    valueName: 'issue id',
+  ),
+  OptionDefinition.option(
+    name: 'as',
+    description:
+        'The module part of the new id (default: the regular id\'s '
+        'project-specific part)',
+    valueName: 'part',
   ),
   OptionDefinition.flag(
     name: 'dry-run',
@@ -581,12 +601,15 @@ const assignCommand = CommandDefinition(
   examples: [
     'issuekit :assign TC-alfkqd --project tom_d4rt',
     'issuekit :assign TC-alfkqd --project tom_d4rt --module parser',
+    'issuekit :assign TC-alfkqd --project D4SRC --spec-sections CLAR-PARSE-3',
   ],
 );
 
 const testingCommand = CommandDefinition(
   name: 'testing',
-  description: 'Move to testing: a reproduction test exists',
+  description:
+      'Move to testing: a full test of the issue exists in its entries\' '
+      'projects',
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -597,7 +620,9 @@ const testingCommand = CommandDefinition(
 
 const verifyCommand = CommandDefinition(
   name: 'verify',
-  description: 'Move to verifying: every linked test passes',
+  description:
+      'Move to verifying: every test of the issue passes in the latest '
+      'baselines',
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -710,7 +735,9 @@ const moveIssueCommand = CommandDefinition(
 
 const renameIssueCommand = CommandDefinition(
   name: 'rename-issue',
-  description: 'Rename an issue (after an id clash between machines)',
+  description:
+      'Rename an issue (after an id clash between machines), its tests\' ids '
+      'in code included',
   options: [],
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -842,12 +869,15 @@ const mirrorCommand = CommandDefinition(
 
 const scanCommand = CommandDefinition(
   name: 'scan',
-  description: 'Scan workspace for tests linked to issues via ID convention',
+  description:
+      'Scan the projects for issue-linked tests; --update writes the issues\' '
+      'test entries',
   options: scanOptions,
   worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: [
-    'issuekit :scan 42',
+    'issuekit :scan TC-alfkqd',
+    'issuekit :scan --update',
     'issuekit :scan --missing-tests',
     'issuekit :scan --project tom_d4rt',
   ],
@@ -857,21 +887,23 @@ const scanCommand = CommandDefinition(
 // Test Management Commands
 const promoteCommand = CommandDefinition(
   name: 'promote',
-  description: 'Promote a regular test to issue-linked (insert issue number)',
+  description:
+      'Promote a regular test to a test of an issue (<issue id>-<part>)',
   options: promoteOptions,
   worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
   examples: [
-    'issuekit :promote D4-PAR-15 --issue 42',
-    'issuekit :promote D4-PAR-15 --issue 42 --dry-run',
+    'issuekit :promote D4SRC-PAR-15 --issue TC-alfkqd',
+    'issuekit :promote D4SRC-PAR-15 --issue TC-alfkqd --as PAR-15B',
+    'issuekit :promote D4SRC-PAR-15 --issue TC-alfkqd --dry-run',
   ],
 );
 
 const validateCommand = CommandDefinition(
   name: 'validate',
   description:
-      'Check test ID uniqueness across the workspace, and the quests\' issue '
-      'files, issue ids and keys',
+      'Check the test ids (unique, issue-linked ones resolving) and the '
+      'quests\' issue files, issue ids and keys',
   options: validateOptions,
   worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
@@ -882,7 +914,9 @@ const validateCommand = CommandDefinition(
 // Workflow Integration Commands
 const syncCommand = CommandDefinition(
   name: 'sync',
-  description: 'Sync issue states with test results — detect fixes/regressions',
+  description:
+      'Move the issues by their tests\' results: testing, verifying, '
+      'regressions reopened',
   options: syncOptions,
   worksWithNatures: testedNatures,
   supportsProjectTraversal: true,

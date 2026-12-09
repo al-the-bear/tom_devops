@@ -1,17 +1,22 @@
+// issuekit: fixture-ids — the test ids in this file's sources are data.
 /// issuekit in every language testkit runs: a fixture project per language
 /// (Dart, Flutter, Go, Rust, Python, Java, Kotlin, Scala, JavaScript,
 /// TypeScript, C, C++), each visited by the real traversal of `:scan`,
 /// `:sync` and `:promote`.
 ///
-/// Every project holds four tests: `<P>-7-LNK-1` (issue 7, passes in the
-/// baseline), `<P>-8-LNK-3` (issue 8, fails), `<P>-REG-2` (regular, promoted
-/// to issue 7) and `<P>-REG-20` (the near miss `:promote` must not touch).
-/// Each writes them the way its frameworks do: the ID at the start of a
-/// free-text name, or a `test-id:` marker comment above a declaration whose
-/// name the runner reports. Its testkit baseline in `testlog/` lists them as
-/// that language's runner reports them.
+/// The issues are items of the quest `qk` (key `QK`). Every project holds
+/// four tests: `QK-alfkAH-<P>-LNK-1` (a test of issue `QK-alfkAH`, passes in
+/// the baseline), `QK-alfkAI-<P>-LNK-3` (issue `QK-alfkAI`, fails),
+/// `<P>-REG-2` (regular, promoted to issue `QK-alfkAH`) and `<P>-REG-20` (the
+/// near miss `:promote` must not touch). Each writes them the way its
+/// frameworks do: the ID at the start of a free-text name, or a `test-id:`
+/// marker comment above a declaration whose name the runner reports. Its
+/// testkit baseline in `testlog/` lists them as that language's runner
+/// reports them. Below them, in the language's comment syntax, three more
+/// IDs: the stub `QK-alfkAJ`, `QK-alfkAK-<P>-OLD-1` of the archived issue
+/// `QK-alfkAK`, and the old issue form `<P>-42-OLD-1`, a regular ID.
 ///
-/// Test IDs: `IK-LANG-<language>-1..3`.
+/// Test IDs: `IK-LANG-<language>-1..4`.
 @TestOn('vm')
 library;
 
@@ -22,6 +27,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart';
+import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
+import 'package:tom_issue_kit/src/services/test_scanner.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
 
@@ -74,16 +81,21 @@ import 'package:test/test.dart';
 
 void main() {
   group('calc', () {
-    test('P-7-LNK-1: parses an empty input [2026-12-03]', () {});
-    test('P-8-LNK-3: rejects garbage', () {});
+    test('QK-alfkAH-P-LNK-1: parses an empty input [2026-12-03]', () {});
+    test('QK-alfkAI-P-LNK-3: rejects garbage', () {});
   });
   test('P-REG-2: regular', () {});
   test('P-REG-20: near miss', () {});
 }
 ''',
     baseline: [
-      ['P-7-LNK-1', 'calc', 'parses an empty input [2026-12-03]', 'OK/OK'],
-      ['P-8-LNK-3', 'calc', 'rejects garbage', 'X/OK'],
+      [
+        'QK-alfkAH-P-LNK-1',
+        'calc',
+        'parses an empty input [2026-12-03]',
+        'OK/OK',
+      ],
+      ['QK-alfkAI-P-LNK-3', 'calc', 'rejects garbage', 'X/OK'],
       ['P-REG-2', '', 'regular', 'OK/OK'],
       ['P-REG-20', '', 'near miss', 'OK/OK'],
     ],
@@ -97,15 +109,15 @@ void main() {
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('P-7-LNK-1: shows the title', (tester) async {});
-  testWidgets('P-8-LNK-3: shows the error', (tester) async {});
+  testWidgets('QK-alfkAH-P-LNK-1: shows the title', (tester) async {});
+  testWidgets('QK-alfkAI-P-LNK-3: shows the error', (tester) async {});
   testWidgets("P-REG-2: regular", (tester) async {});
   testWidgets('P-REG-20: near miss', (tester) async {});
 }
 ''',
     baseline: [
-      ['P-7-LNK-1', '', 'shows the title', 'OK/OK'],
-      ['P-8-LNK-3', '', 'shows the error', 'X/OK'],
+      ['QK-alfkAH-P-LNK-1', '', 'shows the title', 'OK/OK'],
+      ['QK-alfkAI-P-LNK-3', '', 'shows the error', 'X/OK'],
       ['P-REG-2', '', 'regular', 'OK/OK'],
       ['P-REG-20', '', 'near miss', 'OK/OK'],
     ],
@@ -120,12 +132,12 @@ package calc
 
 import "testing"
 
-// test-id: P-7-LNK-1
+// test-id: QK-alfkAH-P-LNK-1
 func TestParse(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {})
 }
 
-// test-id: P-8-LNK-3
+// test-id: QK-alfkAI-P-LNK-3
 func TestReject(t *testing.T) {
 	t.Run("garbage", func(t *testing.T) {})
 }
@@ -159,11 +171,11 @@ pub fn add(a: i32, b: i32) -> i32 { a + b }
 
 #[cfg(test)]
 mod tests {
-    // test-id: P-7-LNK-1
+    // test-id: QK-alfkAH-P-LNK-1
     #[test]
     fn parses_empty() {}
 
-    // test-id: P-8-LNK-3
+    // test-id: QK-alfkAI-P-LNK-3
     #[test]
     #[should_panic]
     fn rejects_garbage() {}
@@ -195,14 +207,14 @@ mod tests {
 import pytest
 
 
-# test-id: P-7-LNK-1
+# test-id: QK-alfkAH-P-LNK-1
 @pytest.mark.parametrize("text", ["", " "])
 def test_parses_empty(text):
     pass
 
 
 class TestReject:
-    # test-id: P-8-LNK-3
+    # test-id: QK-alfkAI-P-LNK-3
     def test_rejects_garbage(self):
         pass
 
@@ -241,11 +253,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class CalcTest {
-    // test-id: P-7-LNK-1
+    // test-id: QK-alfkAH-P-LNK-1
     @Test
     void parsesEmpty() {}
 
-    @DisplayName("P-8-LNK-3: rejects garbage")
+    @DisplayName("QK-alfkAI-P-LNK-3: rejects garbage")
     @Test
     void rejectsGarbage() {}
 
@@ -278,9 +290,9 @@ import org.junit.jupiter.api.Test
 
 class CalcTest {
     @Test
-    fun `P-7-LNK-1: parses an empty input`() {}
+    fun `QK-alfkAH-P-LNK-1: parses an empty input`() {}
 
-    // test-id: P-8-LNK-3
+    // test-id: QK-alfkAI-P-LNK-3
     @Test
     fun rejectsGarbage() {}
 
@@ -293,7 +305,12 @@ class CalcTest {
 ''',
     // Gradle reports a backtick name as written.
     baseline: [
-      ['P-7-LNK-1', 'calc.CalcTest', 'parses an empty input()', 'OK/OK'],
+      [
+        'QK-alfkAH-P-LNK-1',
+        'calc.CalcTest',
+        'parses an empty input()',
+        'OK/OK',
+      ],
       ['', 'calc.CalcTest', 'rejectsGarbage()', 'X/OK'],
       ['P-REG-2', 'calc.CalcTest', 'regular()', 'OK/OK'],
       ['P-REG-20', 'calc.CalcTest', 'near miss()', 'OK/OK'],
@@ -310,9 +327,9 @@ package calc
 import org.scalatest.funsuite.AnyFunSuite
 
 class CalcSpec extends AnyFunSuite {
-  test("P-7-LNK-1: parses an empty input") {}
+  test("QK-alfkAH-P-LNK-1: parses an empty input") {}
 
-  "P-8-LNK-3: rejects garbage" in {}
+  "QK-alfkAI-P-LNK-3: rejects garbage" in {}
 
   test("P-REG-2: regular") {}
 
@@ -320,8 +337,8 @@ class CalcSpec extends AnyFunSuite {
 }
 ''',
     baseline: [
-      ['P-7-LNK-1', 'calc.CalcSpec', 'parses an empty input', 'OK/OK'],
-      ['P-8-LNK-3', 'calc.CalcSpec', 'rejects garbage', 'X/OK'],
+      ['QK-alfkAH-P-LNK-1', 'calc.CalcSpec', 'parses an empty input', 'OK/OK'],
+      ['QK-alfkAI-P-LNK-3', 'calc.CalcSpec', 'rejects garbage', 'X/OK'],
       ['P-REG-2', 'calc.CalcSpec', 'regular', 'OK/OK'],
       ['P-REG-20', 'calc.CalcSpec', 'near miss', 'OK/OK'],
     ],
@@ -335,16 +352,16 @@ class CalcSpec extends AnyFunSuite {
 const { describe, it, test } = require('node:test');
 
 describe('calc', () => {
-  it('P-7-LNK-1: parses an empty input', () => {});
-  it.skip("P-8-LNK-3: rejects garbage", () => {});
+  it('QK-alfkAH-P-LNK-1: parses an empty input', () => {});
+  it.skip("QK-alfkAI-P-LNK-3: rejects garbage", () => {});
 });
 
 test(`P-REG-2: regular`, () => {});
 test('P-REG-20: near miss', () => {});
 ''',
     baseline: [
-      ['P-7-LNK-1', 'calc', 'parses an empty input', 'OK/OK'],
-      ['P-8-LNK-3', 'calc', 'rejects garbage', '-/OK'],
+      ['QK-alfkAH-P-LNK-1', 'calc', 'parses an empty input', 'OK/OK'],
+      ['QK-alfkAI-P-LNK-3', 'calc', 'rejects garbage', '-/OK'],
       ['P-REG-2', '', 'regular', 'OK/OK'],
       ['P-REG-20', '', 'near miss', 'OK/OK'],
     ],
@@ -363,18 +380,18 @@ test('P-REG-20: near miss', () => {});
 import { describe, expect, it, test } from 'vitest';
 
 describe('calc', () => {
-  it('P-7-LNK-1: parses an empty input', () => {
+  it('QK-alfkAH-P-LNK-1: parses an empty input', () => {
     expect(1).toBe(1);
   });
-  test.each([1, 2])('P-8-LNK-3: rejects garbage %i', () => {});
+  test.each([1, 2])('QK-alfkAI-P-LNK-3: rejects garbage %i', () => {});
 });
 
 test('P-REG-2: regular', () => {});
 test('P-REG-20: near miss', () => {});
 ''',
     baseline: [
-      ['P-7-LNK-1', 'calc', 'parses an empty input', 'OK/OK'],
-      ['P-8-LNK-3', 'calc', 'rejects garbage 1', 'X/OK'],
+      ['QK-alfkAH-P-LNK-1', 'calc', 'parses an empty input', 'OK/OK'],
+      ['QK-alfkAI-P-LNK-3', 'calc', 'rejects garbage 1', 'X/OK'],
       ['P-REG-2', '', 'regular', 'OK/OK'],
       ['P-REG-20', '', 'near miss', 'OK/OK'],
     ],
@@ -390,10 +407,10 @@ test('P-REG-20: near miss', () => {});
     source: '''
 #include "unity.h"
 
-// test-id: P-7-LNK-1
+// test-id: QK-alfkAH-P-LNK-1
 void test_parses_empty(void) {}
 
-// test-id: P-8-LNK-3
+// test-id: QK-alfkAI-P-LNK-3
 START_TEST(rejects_garbage)
 {
 }
@@ -423,10 +440,10 @@ void test_near_miss(void) {}
     source: '''
 #include <gtest/gtest.h>
 
-// test-id: P-7-LNK-1
+// test-id: QK-alfkAH-P-LNK-1
 TEST(Calc, ParsesEmpty) {}
 
-TEST_CASE("P-8-LNK-3: rejects garbage") {}
+TEST_CASE("QK-alfkAI-P-LNK-3: rejects garbage") {}
 
 // test-id: P-REG-2
 TEST_F(CalcFixture, Regular) {}
@@ -435,11 +452,11 @@ TEST_F(CalcFixture, Regular) {}
 TEST(Calc, NearMiss) {}
 ''',
     // Google Test via JUnit XML: the name, the suite as its classname. A test
-    // of the same name in another suite fails; it is not P-7-LNK-1.
+    // of the same name in another suite fails; it is not QK-alfkAH-P-LNK-1.
     baseline: [
       ['', 'Calc', 'ParsesEmpty', 'OK/OK'],
       ['', 'Other', 'ParsesEmpty', 'X/OK'],
-      ['P-8-LNK-3', '', 'rejects garbage', 'X/OK'],
+      ['QK-alfkAI-P-LNK-3', '', 'rejects garbage', 'X/OK'],
       ['', 'CalcFixture', 'Regular', 'OK/OK'],
       ['', 'Calc', 'NearMiss', 'OK/OK'],
     ],
@@ -455,7 +472,7 @@ void main() {
   late Directory ws;
   late MockIssueService service;
 
-  setUp(() {
+  setUp(() async {
     ws = Directory(
       Directory.systemTemp
           .createTempSync('ik_lang_')
@@ -471,7 +488,17 @@ void main() {
         write(key, value);
       }
       write('buildkit.yaml', 'project_id: ${f.projectId}\n');
-      write(f.testFile, f.source.replaceAll('P-', '${f.projectId}-'));
+      final c = testLanguageNamed(
+        f.language == 'flutter' ? 'dart' : f.language,
+      ).commentPrefix;
+      write(
+        f.testFile,
+        '${f.source}\n'
+                '$c test-id: QK-alfkAJ\n'
+                '$c test-id: QK-alfkAK-P-OLD-1\n'
+                '$c test-id: P-42-OLD-1\n'
+            .replaceAll('P-', '${f.projectId}-'),
+      );
       write(
         'testlog/baseline_1203_1000.csv',
         [
@@ -486,26 +513,50 @@ void main() {
       );
     }
     service = MockIssueService();
-    when(
-      () => service.updateIssue(
-        issueNumber: any(named: 'issueNumber'),
-        state: any(named: 'state'),
-      ),
-    ).thenAnswer((_) async => createTestIssue());
+    File(
+      p.join(ws.path, '_ai', 'quests', 'qk', 'quest.yaml'),
+    ).createSync(recursive: true);
+    File(
+      p.join(ws.path, '_ai', 'quests', 'qk', 'quest.yaml'),
+    ).writeAsStringSync('type: folder\nkey: QK\n');
+    // QK-alfkAH, QK-alfkAI, QK-alfkAJ live; QK-alfkAK closed and archived.
+    for (final second in [7, 8, 9, 10]) {
+      final quests = QuestIssueService(
+        aiRoot: p.join(ws.path, '_ai'),
+        clock: () => DateTime.utc(2026, 12, 6, 10, 0, second),
+      );
+      final id = (await quests.create(quest: 'qk', title: 'Issue $second')).id;
+      if (second == 10) {
+        for (final to in [
+          'assigned',
+          'testing',
+          'verifying',
+          'resolved',
+          'closed',
+        ]) {
+          await quests.transition(id, to);
+        }
+        await quests.archive(quest: 'qk');
+      }
+    }
   });
   tearDown(() => ws.deleteSync(recursive: true));
+
+  /// Runs issuekit on the project of [f] through the real traversal; the
+  /// run's result.
+  Future<ToolResult> runAll(_Fixture f, List<String> args) => runZoned(
+    () => ToolRunner(
+      tool: issuekitTool,
+      executors: createIssuekitExecutors(service: service),
+    ).run([...args, '-R', ws.path, '-s', p.join(ws.path, f.language)]),
+    zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}),
+  );
 
   /// Runs issuekit on the project of [f] through the real traversal; the
   /// project's item result.
   Future<ItemResult> run(_Fixture f, List<String> args) async {
     final project = p.join(ws.path, f.language);
-    final result = await runZoned(
-      () => ToolRunner(
-        tool: issuekitTool,
-        executors: createIssuekitExecutors(service: service),
-      ).run([...args, '-R', ws.path, '-s', project]),
-      zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}),
-    );
+    final result = await runAll(f, args);
     final items = result.itemResults.where((i) => i.path == project);
     expect(
       items,
@@ -523,42 +574,74 @@ void main() {
     String ids(String text) => text.replaceAll('P-', '${f.projectId}-');
 
     group('IK-LANG-$id: ${f.language} [2026-12-03]', () {
-      test('IK-LANG-$id-1: :scan finds the issue-linked tests', () async {
+      test('IK-LANG-$id-1: :scan finds the issue-linked tests: a module '
+          'part, a stub, an archived issue\'s test; the old form is '
+          'regular', () async {
         final item = await run(f, [':scan']);
         expect(item.success, isTrue, reason: item.message);
-        expect(item.message, contains('Found 2 test(s)'));
-        expect(item.message, contains(ids('P-7-LNK-1')));
-        expect(item.message, contains(ids('P-8-LNK-3')));
+        expect(item.message, contains('Found 4 test(s)'));
+        expect(item.message, contains(ids('QK-alfkAH-P-LNK-1')));
+        expect(item.message, contains(ids('QK-alfkAI-P-LNK-3')));
+        expect(item.message, contains(ids('QK-alfkAK-P-OLD-1')));
+        expect(item.message, matches(RegExp(r'QK-alfkAJ +\S+ \(stub\)')));
         expect(item.message, contains(f.testFile));
         expect(item.message, isNot(contains(ids('P-REG-2'))));
+        expect(item.message, isNot(contains(ids('P-42-OLD-1'))));
+
+        final byId = {
+          for (final m in TestScanner().scanProject(
+            p.join(ws.path, f.language),
+          ))
+            m.testId: m,
+        };
+        expect(byId[ids('QK-alfkAH-P-LNK-1')]!.issueId, 'QK-alfkAH');
+        expect(byId[ids('QK-alfkAH-P-LNK-1')]!.part, ids('P-LNK-1'));
+        expect(byId['QK-alfkAJ']!.isStub, isTrue);
+        expect(byId[ids('P-42-OLD-1')]!.isIssueLinked, isFalse);
       });
 
       test('IK-LANG-$id-2: :sync matches the baseline rows of its runner '
           '(testlog/)', () async {
-        when(() => service.getIssue(any())).thenThrow(Exception('offline'));
         final item = await run(f, [':sync', '--dry-run']);
         expect(item.success, isTrue, reason: item.message);
         expect(
           item.message,
-          '2 issue-linked test(s): 1 passing, 1 failing',
-          reason: 'P-7-LNK-1 passes and P-8-LNK-3 fails in the baseline',
+          '3 issue-linked test(s): 1 passing, 1 failing, 1 not run',
+          reason:
+              'QK-alfkAH-<P>-LNK-1 passes and QK-alfkAI-<P>-LNK-3 fails in '
+              'the baseline; the archived issue\'s test is in none',
         );
       });
 
       test('IK-LANG-$id-3: :promote rewrites the ID in the source, not the '
           'longer ID it is a prefix of', () async {
-        final item = await run(f, [':promote', ids('P-REG-2'), '--issue', '7']);
+        final item = await run(f, [
+          ':promote',
+          ids('P-REG-2'),
+          '--issue',
+          'QK-alfkAH',
+        ]);
         expect(item.success, isTrue, reason: item.message);
         expect(item.message, contains('Promoted'));
         final source = File(
           p.join(ws.path, f.language, f.testFile),
         ).readAsStringSync();
-        expect(source, contains(ids('P-7-REG-2')));
+        expect(source, contains(ids('QK-alfkAH-REG-2')));
         expect(source, contains(ids('P-REG-20')));
         expect(source, isNot(contains(RegExp('${ids('P-REG-2')}(?!0)'))));
 
-        final scan = await run(f, [':scan', '7']);
-        expect(scan.message, contains(ids('P-7-REG-2')));
+        final scan = await run(f, [':scan', 'QK-alfkAH']);
+        expect(scan.message, contains('QK-alfkAH-REG-2'));
+      });
+
+      test('IK-LANG-$id-4: :validate resolves every issue-linked id, the '
+          'archived issue\'s too [2026-12-09]', () async {
+        final result = await runAll(f, [':validate']);
+        final issues = result.itemResults.singleWhere(
+          (i) => i.name == 'issues',
+        );
+        expect(issues.success, isTrue, reason: issues.message);
+        expect(issues.message, contains('test ids are in order'));
       });
     });
   }
