@@ -12,7 +12,7 @@ import 'package:tom_issue_kit/src/config/issuekit_config.dart';
 import 'package:tom_issue_kit/src/quests/issue_migration.dart';
 import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/quests/report_desk.dart';
-import 'package:tom_issue_kit/src/services/issue_service.dart';
+import 'package:tom_issue_kit/src/services/test_workflow_service.dart';
 import 'package:tom_issue_kit/src/services/project_ids.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
@@ -33,7 +33,8 @@ void main(List<String> args) async {
 /// (their files under `_ai/quests/`), `:scan` and `:promote` read and
 /// rewrite test sources, `:validate` checks test ids and the quests' issue
 /// files, `:sync` and `:aggregate` read baselines (`:sync` moves the issue
-/// items, `:aggregate` writes a CSV).
+/// items, `:aggregate` writes a CSV), `:export` and `:snapshot` write the
+/// issue items out.
 const _workspaceOnlyCommands = {
   'new',
   'edit',
@@ -61,6 +62,8 @@ const _workspaceOnlyCommands = {
   'validate',
   'sync',
   'aggregate',
+  'export',
+  'snapshot',
 };
 
 /// Run the issuekit CLI flow through the v2 [ToolRunner].
@@ -124,8 +127,13 @@ Future<void> _runCli(List<String> normalizedArgs) async {
     return;
   }
 
-  // Verify issue tracking is configured
-  if (!config.isValid && !localRunTests) {
+  // Only the tests repository's workflow (`:run-tests --github`) needs the
+  // repositories of `issue_tracking:`; `:migrate-issues` checks it itself.
+  final needsTracking = preArgs.commands.any(
+    (c) =>
+        c == 'run-tests' && preArgs.optionsFor('run-tests')['github'] == true,
+  );
+  if (!config.isValid && needsTracking) {
     stderr.writeln(
       'Error: issuekit: issue_tracking: not configured in buildkit_master.yaml',
     );
@@ -133,11 +141,11 @@ Future<void> _runCli(List<String> normalizedArgs) async {
     return;
   }
 
-  // Create GitHub API client and Issue Service
+  // The GitHub client; the tests repository's workflow (`:run-tests
+  // --github`).
   final client = GitHubApiClient(token: token);
-  final service = IssueService(
+  final service = TestWorkflowService(
     client: client,
-    issuesRepo: config.issueTracking?.issuesRepo ?? '',
     testsRepo: config.issueTracking?.testsRepo ?? '',
   );
 

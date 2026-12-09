@@ -470,76 +470,60 @@ const aggregateOptions = <OptionDefinition>[
 const exportOptions = <OptionDefinition>[
   OptionDefinition.option(
     name: 'output',
-    description: 'Output format: csv, json, md, or <format>:<file> (required)',
+    description:
+        'Output format: csv, json, md, plain, or <format>:<file> (required)',
     valueName: 'format',
+  ),
+  _questOption,
+  OptionDefinition.option(
+    name: 'product',
+    description: 'Only the issues of this product',
+    valueName: 'product',
   ),
   OptionDefinition.option(
     name: 'state',
-    description: 'Filter by state',
-    valueName: 'state',
+    description: 'Only the issues at this flow status',
+    valueName: 'status',
   ),
   OptionDefinition.option(
     name: 'severity',
-    description: 'Filter by severity',
+    description: 'Only the issues of this severity',
     valueName: 'level',
   ),
   OptionDefinition.option(
     name: 'project',
-    description: 'Filter by project (its project_id, name or folder name)',
+    description:
+        'Only the issues with a test entry for this project (its project_id, '
+        'name or folder name)',
     valueName: 'name',
   ),
   OptionDefinition.option(
     name: 'tags',
-    description: 'Filter by tags',
+    description: 'Only the issues with all these tags',
     valueName: 't1,t2',
   ),
-  OptionDefinition.flag(name: 'all', description: 'Include closed issues'),
-  OptionDefinition.option(
-    name: 'repo',
-    description: 'Which tracker to export from: issues (default), tests',
-    valueName: 'issues|tests',
-  ),
-];
-
-/// Options for :import command.
-const importOptions = <OptionDefinition>[
+  OptionDefinition.flag(name: 'all', description: 'Include ended issues'),
   OptionDefinition.flag(
-    name: 'dry-run',
-    description: 'Show what would be created without actually creating',
-  ),
-  OptionDefinition.option(
-    name: 'repo',
-    description: 'Which tracker to import into: issues (default), tests',
-    valueName: 'issues|tests',
+    name: 'archived',
+    description: 'Include the archived issues (and the ended ones)',
   ),
 ];
 
 /// Options for :init command.
 const initOptions = <OptionDefinition>[
-  OptionDefinition.option(
-    name: 'repo',
-    description: 'Which tracker(s) to initialize: issues, tests, both',
-    valueName: 'issues|tests|both',
-  ),
+  _questOption,
   OptionDefinition.flag(
     name: 'force',
-    description: 'Overwrite existing labels and templates',
+    description: 'Also set the colour and description of the labels there',
   ),
 ];
 
 /// Options for :snapshot command.
 const snapshotOptions = <OptionDefinition>[
-  OptionDefinition.flag(
-    name: 'issues-only',
-    description: 'Only snapshot issues from tom_issues',
-  ),
-  OptionDefinition.flag(
-    name: 'tests-only',
-    description: 'Only snapshot test entries from tom_tests',
-  ),
   OptionDefinition.option(
     name: 'output',
-    description: 'Output directory (default: tom_tests/snapshots/)',
+    description:
+        'The folder the snapshot goes to (default: <tests clone>/snapshots/)',
     valueName: 'dir',
   ),
 ];
@@ -602,7 +586,8 @@ const editCommand = CommandDefinition(
 
 const analyzeCommand = CommandDefinition(
   name: 'analyze',
-  description: 'Record the analysis (root cause; with --project the assignment)',
+  description:
+      'Record the analysis (root cause; with --project the assignment)',
   options: analyzeOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -614,7 +599,8 @@ const analyzeCommand = CommandDefinition(
 
 const assignCommand = CommandDefinition(
   name: 'assign',
-  description: "Add a project's test entry; a new or analyzed issue moves to assigned",
+  description:
+      "Add a project's test entry; a new or analyzed issue moves to assigned",
   options: assignOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -633,9 +619,7 @@ const testingCommand = CommandDefinition(
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :testing TC-alfkqd',
-  ],
+  examples: ['issuekit :testing TC-alfkqd'],
 );
 
 const verifyCommand = CommandDefinition(
@@ -646,9 +630,7 @@ const verifyCommand = CommandDefinition(
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :verify TC-alfkqd',
-  ],
+  examples: ['issuekit :verify TC-alfkqd'],
 );
 
 const resolveCommand = CommandDefinition(
@@ -657,9 +639,7 @@ const resolveCommand = CommandDefinition(
   options: resolveOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :resolve TC-alfkqd --fix "Added null check in parser"',
-  ],
+  examples: ['issuekit :resolve TC-alfkqd --fix "Added null check in parser"'],
 );
 
 const closeCommand = CommandDefinition(
@@ -668,20 +648,17 @@ const closeCommand = CommandDefinition(
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :close TC-alfkqd',
-  ],
+  examples: ['issuekit :close TC-alfkqd'],
 );
 
 const reopenCommand = CommandDefinition(
   name: 'reopen',
-  description: 'Reopen an issue (back to new); an archived one moves back to its live file',
+  description:
+      'Reopen an issue (back to new); an archived one moves back to its live file',
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :reopen TC-alfkqd --note "Regression detected"',
-  ],
+  examples: ['issuekit :reopen TC-alfkqd --note "Regression detected"'],
 );
 
 const blockCommand = CommandDefinition(
@@ -690,9 +667,7 @@ const blockCommand = CommandDefinition(
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :block TC-alfkqd --note "Waits for the SDK fix"',
-  ],
+  examples: ['issuekit :block TC-alfkqd --note "Waits for the SDK fix"'],
 );
 
 const duplicateCommand = CommandDefinition(
@@ -701,9 +676,7 @@ const duplicateCommand = CommandDefinition(
   options: duplicateOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :duplicate TC-alfkqd --of TC-alfkqa',
-  ],
+  examples: ['issuekit :duplicate TC-alfkqd --of TC-alfkqa'],
 );
 
 const wontfixCommand = CommandDefinition(
@@ -712,14 +685,13 @@ const wontfixCommand = CommandDefinition(
   options: transitionOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :wontfix TC-alfkqd --note "Works as specified"',
-  ],
+  examples: ['issuekit :wontfix TC-alfkqd --note "Works as specified"'],
 );
 
 const statusCommand = CommandDefinition(
   name: 'status',
-  description: 'Move an issue to a status by name (any transition the flow allows)',
+  description:
+      'Move an issue to a status by name (any transition the flow allows)',
   options: statusOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -731,7 +703,8 @@ const statusCommand = CommandDefinition(
 
 const archiveCommand = CommandDefinition(
   name: 'archive',
-  description: 'Move ended issues (closed, duplicate, wontfix) to the -archived file',
+  description:
+      'Move ended issues (closed, duplicate, wontfix) to the -archived file',
   options: archiveOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -743,7 +716,8 @@ const archiveCommand = CommandDefinition(
 
 const moveIssueCommand = CommandDefinition(
   name: 'move-issue',
-  description: "Move an issue to another product's file of its quest (keeps its id)",
+  description:
+      "Move an issue to another product's file of its quest (keeps its id)",
   options: moveIssueOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -761,9 +735,7 @@ const renameIssueCommand = CommandDefinition(
   options: [],
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :rename-issue TC-alfkqd TC-alfkqdb',
-  ],
+  examples: ['issuekit :rename-issue TC-alfkqd TC-alfkqdb'],
 );
 
 const listCommand = CommandDefinition(
@@ -785,9 +757,7 @@ const showCommand = CommandDefinition(
   options: [],
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: [
-    'issuekit :show TC-alfkqd',
-  ],
+  examples: ['issuekit :show TC-alfkqd'],
 );
 
 const searchCommand = CommandDefinition(
@@ -826,15 +796,6 @@ const linkCommand = CommandDefinition(
   ],
 );
 
-
-
-
-
-
-
-
-
-
 // GitHub reports (the intake and the mirror)
 const incomingCommand = CommandDefinition(
   name: 'incoming',
@@ -863,7 +824,8 @@ const acceptCommand = CommandDefinition(
 
 const rejectCommand = CommandDefinition(
   name: 'reject',
-  description: 'Reject a GitHub report: the reason commented, the report closed',
+  description:
+      'Reject a GitHub report: the reason commented, the report closed',
   options: rejectOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
@@ -900,8 +862,6 @@ const migrateIssuesCommand = CommandDefinition(
 
 // Discovery and Querying Commands
 
-
-
 const scanCommand = CommandDefinition(
   name: 'scan',
   description:
@@ -917,7 +877,6 @@ const scanCommand = CommandDefinition(
     'issuekit :scan --project tom_d4rt',
   ],
 );
-
 
 // Test Management Commands
 const promoteCommand = CommandDefinition(
@@ -944,7 +903,6 @@ const validateCommand = CommandDefinition(
   supportsProjectTraversal: true,
   examples: ['issuekit :validate', 'issuekit :validate --project tom_d4rt'],
 );
-
 
 // Workflow Integration Commands
 const syncCommand = CommandDefinition(
@@ -976,48 +934,41 @@ const aggregateCommand = CommandDefinition(
 
 const exportCommand = CommandDefinition(
   name: 'export',
-  description: 'Export issues as CSV, JSON, or Markdown',
+  description: "Export the quests' issue items as CSV, JSON, Markdown or text",
   options: exportOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
     'issuekit :export --output=csv:issues.csv',
-    'issuekit :export --state testing --output=json:testing.json',
-  ],
-);
-
-const importCommand = CommandDefinition(
-  name: 'import',
-  description: 'Import issues from a file',
-  options: importOptions,
-  requiresTraversal: false,
-  supportsProjectTraversal: false,
-  examples: [
-    'issuekit :import issues.json',
-    'issuekit :import backup.csv --dry-run',
+    'issuekit :export --quest tom_d4rt --state testing --output=json:testing.json',
+    'issuekit :export --archived --output=md',
   ],
 );
 
 const initCommand = CommandDefinition(
   name: 'init',
-  description: 'Initialize repos for issue tracking (set up labels, templates)',
+  description:
+      "Create the intake's and the mirror's labels in the quests' incoming "
+      'repositories',
   options: initOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
   examples: [
     'issuekit :init',
-    'issuekit :init --repo issues',
+    'issuekit :init --quest tom_uam',
     'issuekit :init --force',
   ],
 );
 
 const snapshotCommand = CommandDefinition(
   name: 'snapshot',
-  description: 'Export issues to timestamped JSON files for backup',
+  description:
+      "Write every quest's issue items, archived ones included, to a JSON "
+      'snapshot',
   options: snapshotOptions,
   requiresTraversal: false,
   supportsProjectTraversal: false,
-  examples: ['issuekit :snapshot', 'issuekit :snapshot --issues-only'],
+  examples: ['issuekit :snapshot', 'issuekit :snapshot --output backups/'],
 );
 
 const runTestsCommand = CommandDefinition(
@@ -1097,7 +1048,6 @@ final issuekitTool = ToolDefinition(
     syncCommand,
     aggregateCommand,
     exportCommand,
-    importCommand,
     initCommand,
     snapshotCommand,
     runTestsCommand,

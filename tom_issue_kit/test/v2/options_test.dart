@@ -2,8 +2,7 @@
 /// The options that were declared but read by no command, and `--project`
 /// as a project's id, name or folder name: each through issuekit's real
 /// parser and ToolRunner — the issues kept in the quests of the temporary
-/// workspace's `_ai`, `:scan`'s tracker on tom_github_api's FakeGitHubServer,
-/// the project resolver on the same workspace.
+/// workspace's `_ai`, the project resolver on the same workspace.
 ///
 /// Test IDs: IK-OPTS-1..7.
 @TestOn('vm')
@@ -17,32 +16,21 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
-import 'package:tom_github_api/testing.dart';
-import 'package:tom_github_api/tom_github_api.dart';
 import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
-import 'package:tom_issue_kit/src/services/issue_service.dart';
 import 'package:tom_issue_kit/src/services/project_ids.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
 
-const _issues = 'o/issues';
-const _tests = 'o/tests';
+import '../helpers/fixtures.dart';
 
 void main() {
   late Directory ws;
-  late FakeGitHubServer server;
-  late IssueService service;
   late QuestIssueService quests;
   late DateTime now;
 
   void write(String rel, String text) => File(p.join(ws.path, rel))
     ..parent.createSync(recursive: true)
     ..writeAsStringSync(text);
-
-  void issue(int number, String title, Set<String> labels) {
-    server.repo(_issues).nextIssueNumber = number;
-    server.seedIssue(_issues, title: title, labels: labels);
-  }
 
   setUp(() {
     ws = Directory(
@@ -62,29 +50,6 @@ void main() {
     write('beta_pkg/pubspec.yaml', 'name: tom_beta\n');
     write('beta_pkg/buildkit.yaml', 'project_id: BETA\n');
     write('gamma/pubspec.yaml', 'name: gamma\n');
-    server = FakeGitHubServer();
-    issue(42, 'Array parser crashes', {
-      'testing',
-      'severity:high',
-      'project:ALPHA',
-    });
-    issue(56, 'Build fails', {'resolved', 'severity:normal', 'project:ALPHA'});
-    issue(78, 'Docs typo', {'new', 'severity:low'});
-    server.repo(_tests).nextIssueNumber = 1;
-    server.seedIssue(
-      _tests,
-      title: '[ALPHA-42] Array parser crashes',
-      body:
-          '## Test Entry\n\n- **Issue**: #42\n- **Project**: ALPHA\n'
-          '- **Status**: Stub (no test yet)\n\nCreate a test with ID '
-          '`ALPHA-42-XXX-N` to link it.\n',
-      labels: {'stub', 'project:ALPHA'},
-    );
-    service = IssueService(
-      client: GitHubApiClient(token: 'x', httpClient: server.client),
-      issuesRepo: _issues,
-      testsRepo: _tests,
-    );
     write('_ai/quests/alpha/quest.yaml', 'type: folder\nkey: ALP\n');
     now = DateTime.utc(2026, 12, 9, 14, 37, 20);
     quests = QuestIssueService(
@@ -128,7 +93,7 @@ void main() {
       () => ToolRunner(
         tool: issuekitTool,
         executors: createIssuekitExecutors(
-          service: service,
+          service: MockTestWorkflowService(),
           projects: ProjectIdResolver(ws.path),
           issues: (_) => quests,
         ),

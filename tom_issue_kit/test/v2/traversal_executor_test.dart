@@ -60,12 +60,12 @@ TestIdMatch createTestIdMatch({
 
 void main() {
   late MockTestScanner mockScanner;
-  late MockIssueService mockService;
+  late MockTestWorkflowService mockService;
   late CommandContext context;
 
   setUp(() {
     mockScanner = MockTestScanner();
-    mockService = MockIssueService();
+    mockService = MockTestWorkflowService();
     context = createTestContext(path: '/projects/d4rt');
   });
 
@@ -422,8 +422,6 @@ void main() {
 
       when(() => mockScanner.scanProject(any())).thenReturn(matches);
       // Check 3: issue #42 exists
-      when(() => mockService.getIssue(42))
-          .thenAnswer((_) async => createTestIssue(number: 42));
 
       final result = await executor.execute(
         context,
@@ -472,8 +470,6 @@ void main() {
 
       when(() => mockScanner.scanProject(any())).thenReturn(matches);
       // Check 3: issue #42 exists (but conflict takes precedence)
-      when(() => mockService.getIssue(42))
-          .thenAnswer((_) async => createTestIssue(number: 42));
 
       final result = await executor.execute(
         context,
@@ -517,8 +513,6 @@ void main() {
       ];
 
       when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockService.getIssue(999))
-          .thenThrow(Exception('Issue not found'));
 
       final result = await executor.execute(
         context,
@@ -595,10 +589,6 @@ void main() {
       ];
 
       when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockService.getIssue(42))
-          .thenAnswer((_) async => createTestIssue(number: 42));
-      when(() => mockService.getIssue(99))
-          .thenAnswer((_) async => createTestIssue(number: 99));
 
       final result = await executor.execute(
         context,
@@ -628,8 +618,6 @@ void main() {
       ];
 
       when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockService.getIssue(42))
-          .thenAnswer((_) async => createTestIssue(number: 42));
 
       final result = await executor.execute(
         context,
@@ -668,8 +656,6 @@ void main() {
 
       when(() => mockScanner.scanProject(any()))
           .thenReturn([regularMatch, promotedMatch]);
-      when(() => mockService.getIssue(42))
-          .thenAnswer((_) async => createTestIssue(number: 42));
 
       final result = await executor.execute(
         tempContext,
@@ -702,8 +688,6 @@ void main() {
       ];
 
       when(() => mockScanner.scanProject(any())).thenReturn(matches);
-      when(() => mockService.getIssue(42))
-          .thenAnswer((_) async => createTestIssue(number: 42));
 
       final result = await executor.execute(
         context,

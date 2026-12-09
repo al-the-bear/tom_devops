@@ -70,7 +70,7 @@ void main() {
       () => ToolRunner(
         tool: issuekitTool,
         executors: createIssuekitExecutors(
-          service: MockIssueService(),
+          service: MockTestWorkflowService(),
           issues: (_) => issues,
           projects: projects,
           projectFolders: (_) async => {'D4SRC': p.join(fx.root.path, 'd4src')},

@@ -297,16 +297,16 @@ issuekit :validate --project tom_d4rt
 | --- | --- |
 | `:sync` | Move the issue items by their tests' results — testing, verifying, regressions reopened, an archived issue included (`--auto` makes the moves, `--project`, `--dry-run`). |
 | `:aggregate` | Aggregate `testkit` baselines into the `tom_tests` consolidated view, the issue id in its `Issue` column (`--output`). |
-| `:export` | Export issues as CSV/JSON/Markdown (`--output` required; `--state`, `--severity`, `--project`, `--tags`, `--all`, `--repo`). |
-| `:import <file>` | Import issues from a file (`--dry-run`, `--repo`). |
-| `:init` | Initialise repos for tracking — labels and templates (`--repo issues\|tests\|both`, `--force`). |
-| `:snapshot` | Export issues to timestamped JSON for backup (`--issues-only`, `--tests-only`, `--output`). |
+| `:export` | The quests' issue items as CSV/JSON/Markdown/text, one record per issue with its test entries (`--output` required; `--quest`, `--product`, `--state`, `--severity`, `--project`, `--tags`, `--all`, `--archived`). |
+| `:snapshot` | Every quest's issue items, archived ones included, into one JSON file per run (`issues_<yyyymmdd>_<hhmm>.json` in the tests clone's `snapshots/`, or `--output`). |
+| `:init` | The labels the intake and the mirror write (`tom-rejected`, `tom-status:<status>`) in the quests' incoming repositories (`--quest`, `--force`; needs a token). |
 | `:run-tests` | Run the tests: `testkit :test` over the workspace, or with `--github` the test workflow on the tests repository (refused when GitHub Actions is off there; `--workflow`, `--ref`, `--wait`). |
 
 ```bash
 issuekit :sync --auto
 issuekit :export --state testing --output=json:testing.json
-issuekit :init --repo both
+issuekit :snapshot
+issuekit :init --quest tom_uam
 ```
 
 ### Project traversal
@@ -323,8 +323,8 @@ not traverse.
 ### Library use
 
 The same operations are available programmatically — `bin/issuekit.dart` is a
-thin wrapper over `QuestIssueService` (the issue items) and `IssueService` (the
-GitHub repositories):
+thin wrapper over `QuestIssueService` (the issue items), `ReportDesk` (the
+reports on GitHub) and `TestWorkflowService` (the tests repository's workflow):
 
 ```dart
 import 'package:tom_issue_kit/tom_issue_kit.dart';
@@ -353,8 +353,8 @@ for (final i in issues.issues(quest: 'tom_core')) {
               │ calls
               ├──────────────────────────────┐
               ▼                              ▼
-        QuestIssueService                IssueService
-        issue items in _ai/quests/       GitHub repositories
+        QuestIssueService                ReportDesk, TestWorkflowService
+        issue items in _ai/quests/       reports, labels, the test workflow
               │ tom_todo_model                │ tom_github_api
               ▼                              ▼
         issues[.<product>].<quest>.todo.yaml   GitHub REST API v3
@@ -363,7 +363,7 @@ for (final i in issues.issues(quest: 'tom_core')) {
 The CLI shell, argument parsing, help and traversal come from
 `tom_build_base`'s v2 framework; the item format and the todo files from
 `tom_todo_model`; the GitHub transport from `tom_github_api`; everything
-issue-specific lives in `QuestIssueService`, `IssueService` and the per-command
+issue-specific lives in `QuestIssueService`, `ReportDesk` and the per-command
 executors.
 
 ### Key types
@@ -371,14 +371,15 @@ executors.
 | Type | Role |
 | --- | --- |
 | `issuekitTool` | The `ToolDefinition` — declares all 35 `:commands`, their options and help topics. |
-| `createIssuekitExecutors` | Builds the `CommandExecutor` map (one per command) bound to an `IssueService` and the workspace's `QuestIssueService`. |
+| `createIssuekitExecutors` | Builds the `CommandExecutor` map (one per command) bound to a `TestWorkflowService` and the workspace's `QuestIssueService`. |
 | `QuestIssueService` | The issue items of the quests: create, move by the issue flow, assign, edit, link, archive, move between products, rename, resolve ids (live, archived, retired quests) and validate. |
 | `FlowFacet`, `coreStatusFor` | The issue flow (`_ai/processes/issue/issue.flow.yaml`, bundled as `bundledIssueFlowYaml`): transitions and who makes them, and the core status an item's processes give. |
 | `allocateIssueId`, `issueDateCode`, `parseIssueId` | Issue ids: the quest key and the date code, a clash letter on a clash ignoring case. |
 | `QuestRecords` | The quests' keys, products and `issue_intake` (`quest.yaml`) and the keys retired quests reserve (`_ai/quest_repos/`). |
 | `IssueIntake` | The quests' incoming repositories (from `repos.yaml`, the products' projects and `issue_intake`) and the claims on them. |
-| `ReportDesk`, `GitHubReportMirror` | The reports: `:incoming`, `:accept`, `:reject`, unowned repositories; the mirror every flow move calls. |
-| `IssueService` | The GitHub repositories — labels, the tests repository's files, the scanners' issue lookups. |
+| `ReportDesk`, `GitHubReportMirror` | The reports: `:incoming`, `:accept`, `:reject`, unowned repositories, the labels `:init` creates; the mirror every flow move calls. |
+| `IssueMigration` | The one-time migration of the old layout's GitHub issues into the quests (`:migrate-issues`). |
+| `TestWorkflowService` | The tests repository's workflow, dispatched and followed by `:run-tests --github`. |
 | `IssueKitConfig` | Workspace configuration loaded from the `issuekit:` section of `buildkit_master.yaml` (`workspaceRootFor` finds the workspace); exposes `token`, `issueTracking`, `isValid`. |
 | `IssueTrackingConfig` | The `issues_repo` / `tests_repo` slugs. |
 | `ProjectConfig` | Per-project `project_id` from the project's `buildkit.yaml`. |
@@ -397,8 +398,8 @@ executors.
             (v2 CLI fw)       (GitHub REST v3)
                                    │
                                    ▼
-                              GitHub Issues
-                          tom_issues · tom_tests
+                         GitHub: the incoming repositories'
+                         reports, the tests repository
 
         sibling kits:  testkit (results)   buildkit (build)
 ```

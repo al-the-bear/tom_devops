@@ -1,7 +1,7 @@
 /// Issuekit v2 command executors.
 ///
 /// These executors implement the issuekit commands using the v2 ToolRunner
-/// framework. The commands on the trackers are wired to [IssueService]; the
+/// framework. The commands on the trackers are wired to [TestWorkflowService]; the
 /// traversal commands read each project's test sources and baselines through
 /// [TestScanner], and those that sum up over the projects (`:verify`,
 /// `:show`, `:sync`, `:aggregate`) report in `afterTraversal`.
@@ -14,8 +14,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:yaml/yaml.dart';
-import 'package:tom_github_api/tom_github_api.dart'
-    show GitHubException, GitHubIssue;
+import 'package:tom_github_api/tom_github_api.dart' show GitHubException;
 
 import '../config/issuekit_config.dart'
     show IssueKitConfig, writeMigratedMarker;
@@ -26,7 +25,7 @@ import '../quests/issue_ids.dart' show parseIssueId;
 import '../quests/quest_issue_service.dart';
 import '../quests/quest_records.dart';
 import '../quests/report_desk.dart';
-import '../services/issue_service.dart';
+import '../services/test_workflow_service.dart';
 import '../services/project_ids.dart';
 import '../services/test_scanner.dart';
 import '../util/output_formatter.dart' show OutputFormatter;
@@ -152,30 +151,6 @@ List<String> _splitTags(String? value) {
       .map((s) => s.trim())
       .where((s) => s.isNotEmpty)
       .toList();
-}
-
-/// Parse an import file (JSON format) into a list of entry maps.
-///
-/// Expected format: JSON array of objects with 'title', 'body', 'labels'
-/// fields, or a `:snapshot` file (an object whose `issues` holds them).
-/// Falls back to treating each non-empty line as a title if JSON parsing fails.
-List<Map<String, dynamic>> _parseImportFile(String content) {
-  try {
-    final decoded = jsonDecode(content);
-    final entries = decoded is Map ? decoded['issues'] : decoded;
-    if (entries is List) {
-      return entries.cast<Map<String, dynamic>>();
-    }
-    return [];
-  } on FormatException {
-    // Fall back to line-based parsing (each line = a title)
-    return content
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .map((l) => <String, dynamic>{'title': l})
-        .toList();
-  }
 }
 
 // =============================================================================
@@ -1310,408 +1285,6 @@ class _AggregateRow {
   final Map<String, String> results;
 }
 
-/// Executor for :export command.
-///
-/// Exports issues from tom_issues or tom_tests to formatted output.
-/// Options: --output (required), --state, --severity, --project, --tags,
-/// --all, --repo.
-class ExportExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// Resolves `--project` to a project id; null takes the value as given.
-  final ProjectIdResolver? projects;
-
-  ExportExecutor(this.service, {this.projects});
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':export is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final Map<String, dynamic> opts;
-    try {
-      opts = await _resolveProject(
-        _optionsWithProject(args, 'export'),
-        projects,
-      );
-    } on ProjectIdException catch (e) {
-      return ToolResult.failure(e.message);
-    }
-    final output = opts['output'] as String?;
-    if (output == null || output.trim().isEmpty) {
-      return const ToolResult.failure(
-        'Missing required option: --output=<format> or '
-        '--output=<format>:<file> (csv, json, md, plain)',
-      );
-    }
-    final spec = OutputSpec.tryParse(output.trim());
-    if (spec == null) {
-      return ToolResult.failure(
-        'Unknown --output format "$output": csv, json, md or plain, '
-        'optionally followed by :<file>',
-      );
-    }
-
-    final List<GitHubIssue> issues;
-    try {
-      issues = await service.exportIssues(
-        repo: opts['repo'] as String? ?? 'issues',
-        state: opts['state'] as String?,
-        severity: opts['severity'] as String?,
-        project: opts['project'] as String?,
-        tags: opts.containsKey('tags')
-            ? _splitTags(opts['tags'] as String?)
-            : null,
-        includeAll: opts['all'] == true,
-      );
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to export: $e');
-    }
-
-    final format = spec.format.name;
-    final file = spec.filePath;
-    final where = file ?? 'stdout';
-    if (args.dryRun) {
-      return _exported(
-        '[DRY RUN] Would export ${issues.length} issue(s) as $format to $where',
-        issues.length,
-      );
-    }
-
-    final text = _formatExport(issues, spec.format);
-    if (file == null) {
-      // The export itself is the output: no message beside it.
-      print(text.trimRight());
-      return ToolResult(success: true, processedCount: issues.length);
-    }
-    File(file).writeAsStringSync(text);
-    return _exported(
-      'Exported ${issues.length} issue(s) as $format to $file',
-      issues.length,
-    );
-  }
-
-  ToolResult _exported(String message, int count) => ToolResult(
-    success: true,
-    processedCount: count,
-    itemResults: [
-      ItemResult.success(path: 'export', name: 'export', message: message),
-    ],
-  );
-
-  static const _columns = [
-    'number',
-    'title',
-    'state',
-    'labels',
-    'assignee',
-    'created',
-    'updated',
-    'url',
-  ];
-
-  /// [issues] in [format]: one record per issue with [_columns]; labels are
-  /// a list in JSON and `;`-joined in the table formats.
-  static String _formatExport(List<GitHubIssue> issues, OutputFormat format) =>
-      _renderRecords(
-        [
-          for (final i in issues)
-            {
-              'number': i.number,
-              'title': i.title,
-              'state': i.state,
-              'labels': [for (final l in i.labels) l.name],
-              'assignee': i.assignee?.login,
-              'created': i.createdAt.toUtc().toIso8601String(),
-              'updated': i.updatedAt.toUtc().toIso8601String(),
-              'url': i.htmlUrl,
-            },
-        ],
-        _columns,
-        format,
-      );
-}
-
-/// Executor for :import command.
-///
-/// Imports issues from a parsed data structure.
-/// File path is the first positional arg. Options: --dry-run, --repo.
-class ImportExecutor extends CommandExecutor {
-  final IssueService service;
-
-  ImportExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':import is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    if (args.positionalArgs.isEmpty) {
-      return const ToolResult.failure('Missing required argument: file path');
-    }
-    final filePath = args.positionalArgs.first;
-    final opts = args.optionsFor('import');
-    final dryRun = args.dryRun || opts['dry-run'] == true;
-
-    try {
-      final repo = opts['repo'] as String? ?? 'issues';
-
-      if (dryRun) {
-        return ToolResult(
-          success: true,
-          processedCount: 0,
-          itemResults: [
-            ItemResult.success(
-              path: 'import',
-              name: filePath,
-              message: 'Dry-run: would import from $filePath',
-            ),
-          ],
-        );
-      }
-
-      // Read and parse the file
-      final file = File(filePath);
-      if (!file.existsSync()) {
-        return ToolResult.failure('File not found: $filePath');
-      }
-
-      final content = file.readAsStringSync();
-      final entries = _parseImportFile(content);
-
-      final created = await service.importIssues(entries: entries, repo: repo);
-
-      final items = created.map((issue) {
-        return ItemResult.success(
-          path: 'import',
-          name: '#${issue.number}',
-          message: 'Imported: #${issue.number} ${issue.title}',
-        );
-      }).toList();
-
-      return ToolResult(
-        success: true,
-        processedCount: created.length,
-        itemResults: items.isEmpty
-            ? [
-                ItemResult.success(
-                  path: 'import',
-                  name: filePath,
-                  message: 'Imported ${created.length} entries from $filePath',
-                ),
-              ]
-            : items,
-      );
-    } on IssueServiceException catch (e) {
-      return ToolResult.failure(e.message);
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to import: $e');
-    }
-  }
-}
-
-/// Executor for :init command.
-///
-/// Initializes GitHub repositories with standard labels.
-/// Options: --repo (issues|tests|both), --force.
-class InitExecutor extends CommandExecutor {
-  final IssueService service;
-
-  InitExecutor(this.service);
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':init is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final opts = args.optionsFor('init');
-    final repo = opts['repo'] as String? ?? 'both';
-    final force = opts['force'] == true;
-
-    if (args.dryRun) {
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'init',
-            name: 'labels',
-            message:
-                '[DRY RUN] Would initialize labels '
-                'for repo: $repo${force ? ' (force)' : ''}',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final result = await service.initLabels(repo: repo, force: force);
-
-      return ToolResult(
-        success: true,
-        processedCount: result.totalCreated,
-        itemResults: [
-          ItemResult.success(
-            path: 'init',
-            name: 'labels',
-            message:
-                'Created ${result.issuesLabelsCreated} issue labels '
-                'and ${result.testsLabelsCreated} test labels',
-          ),
-        ],
-      );
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to initialize: $e');
-    }
-  }
-}
-
-/// Executor for :snapshot command.
-///
-/// Creates a snapshot of all issues and/or tests.
-/// Options: --issues-only, --tests-only, --output.
-class SnapshotExecutor extends CommandExecutor {
-  final IssueService service;
-
-  /// The local clone of the tests repository; the snapshots go to its
-  /// `snapshots/` unless `--output` names a folder.
-  final String? testsClone;
-
-  /// The time the files are named and stamped with.
-  final DateTime Function() now;
-
-  SnapshotExecutor(this.service, {this.testsClone, DateTime Function()? now})
-    : now = now ?? DateTime.now;
-
-  @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
-    return ItemResult.failure(
-      path: context.path,
-      name: context.name,
-      error: ':snapshot is a non-traversal command',
-    );
-  }
-
-  @override
-  Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
-    final opts = args.optionsFor('snapshot');
-    final issuesOnly = opts['issues-only'] == true;
-    final testsOnly = opts['tests-only'] == true;
-    final output = opts['output'] as String?;
-    final folder = output != null && output.isNotEmpty
-        ? output
-        : testsClone == null
-        ? null
-        : p.join(testsClone!, 'snapshots');
-
-    if (args.dryRun) {
-      final scope = issuesOnly
-          ? 'issues only'
-          : testsOnly
-          ? 'tests only'
-          : 'issues and tests';
-      return ToolResult(
-        success: true,
-        processedCount: 0,
-        itemResults: [
-          ItemResult.success(
-            path: 'snapshot',
-            name: 'snapshot',
-            message:
-                '[DRY RUN] Would create snapshot of $scope'
-                '${folder == null ? ' (nothing to write it to)' : ' in $folder'}',
-          ),
-        ],
-      );
-    }
-
-    try {
-      final snapshot = await service.createSnapshot(
-        issuesOnly: issuesOnly,
-        testsOnly: testsOnly,
-      );
-
-      final issueCount = snapshot.issues?.length ?? 0;
-      final testCount = snapshot.tests?.length ?? 0;
-      final message = StringBuffer(
-        'Snapshot created: $issueCount issues, $testCount tests',
-      );
-
-      if (folder == null) {
-        message.write(
-          '\nNo tests clone configured (issuekit: tests_clone: in '
-          'buildkit_master.yaml) and no --output: nothing written.',
-        );
-      } else {
-        final at = now().toUtc();
-        final day =
-            '${at.year}${at.month.toString().padLeft(2, '0')}'
-            '${at.day.toString().padLeft(2, '0')}';
-        for (final (kind, source, items) in [
-          ('issues', service.issuesRepo, snapshot.issues),
-          ('tests', service.testsRepo, snapshot.tests),
-        ]) {
-          if (items == null) continue;
-          final file = File(p.join(folder, kind, 'snapshot_$day.json'))
-            ..parent.createSync(recursive: true)
-            ..writeAsStringSync(
-              '${const JsonEncoder.withIndent('  ').convert({
-                'exported_at': at.toIso8601String(),
-                'source': source,
-                'issues': [for (final i in items) _snapshotRecord(i)],
-              })}\n',
-            );
-          message.write('\nWrote ${file.path}');
-        }
-      }
-
-      return ToolResult(
-        success: true,
-        processedCount: issueCount + testCount,
-        itemResults: [
-          ItemResult.success(
-            path: 'snapshot',
-            name: 'snapshot',
-            message: message.toString(),
-          ),
-        ],
-      );
-    } on Exception catch (e) {
-      return ToolResult.failure('Failed to create snapshot: $e');
-    }
-  }
-
-  /// An issue as a snapshot keeps it: what `:import` recreates it from
-  /// (title, body, labels), with its number, state and dates.
-  static Map<String, Object?> _snapshotRecord(GitHubIssue i) => {
-    'number': i.number,
-    'title': i.title,
-    'state': i.state,
-    'labels': [for (final l in i.labels) l.name],
-    'body': i.body,
-    'created_at': i.createdAt.toUtc().toIso8601String(),
-    'updated_at': i.updatedAt.toUtc().toIso8601String(),
-  };
-}
-
 /// Starts `testkit` with [args] in [workingDirectory] and returns its exit
 /// code; its output goes to the terminal.
 typedef TestkitRunner =
@@ -1738,7 +1311,7 @@ Future<int> _runTestkit(List<String> args, String workingDirectory) async {
 /// via GitHub Actions, refused with a clear message when Actions is off
 /// there; `--wait` waits for the run and reports its conclusion.
 class RunTestsExecutor extends CommandExecutor {
-  final IssueService service;
+  final TestWorkflowService service;
   final TestkitRunner _runTestkitWith;
   final String? _workspaceRoot;
 
@@ -1863,14 +1436,14 @@ class RunTestsExecutor extends CommandExecutor {
 /// Create all issuekit command executors, each in a
 /// [ResultPrintingExecutor].
 ///
-/// Requires an [IssueService] for commands that interact with the GitHub API.
+/// Requires an [TestWorkflowService] for commands that interact with the GitHub API.
 ///
 /// [testsClone] is the local clone of the tests repository `:aggregate`
 /// writes the consolidated baseline into (`issuekit: tests_clone:`);
 /// [projects] resolves the `--project` of `:new`, `:edit`, `:analyze`,
 /// `:assign`, `:list` and `:export` to a project id.
 Map<String, CommandExecutor> createIssuekitExecutors({
-  required IssueService service,
+  required TestWorkflowService service,
   TestScanner? scanner,
   String? testsClone,
   ProjectIdResolver? projects,
@@ -1984,7 +1557,7 @@ class ResultPrintingExecutor extends CommandExecutor {
 }
 
 Map<String, CommandExecutor> _executors(
-  IssueService service,
+  TestWorkflowService service,
   TestScanner testScanner,
   String? testsClone,
   ProjectIdResolver? projects,
@@ -2051,10 +1624,9 @@ Map<String, CommandExecutor> _executors(
     // Workflow Integration
     'sync': SyncExecutor(testScanner, issues),
     'aggregate': AggregateExecutor(testScanner, testsClone: testsClone),
-    'export': ExportExecutor(service, projects: projects),
-    'import': ImportExecutor(service),
-    'init': InitExecutor(service),
-    'snapshot': SnapshotExecutor(service, testsClone: testsClone),
+    'export': ExportExecutor(issues, projects: projects),
+    'init': InitExecutor(issues, reports),
+    'snapshot': SnapshotExecutor(issues, testsClone: testsClone),
     'run-tests': RunTestsExecutor(service),
   };
 }

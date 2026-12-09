@@ -9,7 +9,7 @@
 /// - [IssueTrackingConfig] — Issue tracking repository configuration
 /// - [ProjectConfig] — Project-level configuration from buildkit.yaml
 /// - [GitHubAuthConfig] — GitHub authentication resolution
-/// - [IssueService] — High-level issue operations
+/// - [TestWorkflowService] — High-level issue operations
 ///
 /// ## CLI Usage
 ///
@@ -28,7 +28,7 @@ library;
 export 'src/config/issuekit_config.dart';
 
 // Services
-export 'src/services/issue_service.dart';
+export 'src/services/test_workflow_service.dart';
 
 // Issues kept in the quests (issue items, ids, the issue flow)
 export 'src/quests/issue_files.dart';

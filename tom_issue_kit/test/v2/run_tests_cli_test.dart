@@ -103,8 +103,8 @@ void main() {
   test('IK-RTCLI-4: a command that reaches a tracker still needs the token, '
       'also beside a workspace-only one [2026-12-03]', () async {
     for (final args in [
-      [':export', '--output=json'],
-      [':scan', ':snapshot'],
+      [':init'],
+      [':scan', ':mirror'],
     ]) {
       final r = await issuekit(args);
       final out = '${r.stdout}${r.stderr}';

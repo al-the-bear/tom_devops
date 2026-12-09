@@ -7,12 +7,12 @@ library;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart';
-import 'package:tom_issue_kit/src/services/issue_service.dart';
+import 'package:tom_issue_kit/src/services/test_workflow_service.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_tool.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 
-/// Mock IssueService for executor registration tests.
-class _MockIssueService extends Mock implements IssueService {}
+/// Mock TestWorkflowService for executor registration tests.
+class _MockIssueService extends Mock implements TestWorkflowService {}
 
 void main() {
   group('IK-CLI-G1: Tool Definition [2026-02-13]', () {
@@ -52,7 +52,8 @@ void main() {
       expect(commandNames, contains('sync'));
       expect(commandNames, contains('aggregate'));
       expect(commandNames, contains('export'));
-      expect(commandNames, contains('import'));
+      expect(commandNames, isNot(contains('import')));
+      expect(commandNames, contains('migrate-issues'));
       expect(commandNames, contains('init'));
       expect(commandNames, contains('snapshot'));
       expect(commandNames, contains('run-tests'));
@@ -107,7 +108,6 @@ void main() {
         'summary',
         'link',
         'export',
-        'import',
         'init',
         'snapshot',
         'run-tests',

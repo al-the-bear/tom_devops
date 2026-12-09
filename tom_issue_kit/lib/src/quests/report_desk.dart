@@ -23,6 +23,47 @@ const String tomStatusLabelPrefix = 'tom-status:';
 String tomIssueBodyLine(String id, String quest) =>
     'Tom issue: $id (quest $quest)';
 
+/// What [ReportDesk.initLabels] did in one repository.
+typedef LabelSetup = ({
+  String repo,
+  List<String> created,
+  List<String> updated,
+  List<String> kept,
+});
+
+/// The colours of the `tom-status:` labels, by flow status; a status not
+/// named here is grey.
+const _statusColors = {
+  'new': 'ededed',
+  'analyzed': 'c5def5',
+  'assigned': 'bfd4f2',
+  'testing': 'fbca04',
+  'verifying': 'd4c5f9',
+  'resolved': '0e8a16',
+  'blocked': 'e99695',
+  'closed': '5319e7',
+  'duplicate': 'cfd3d7',
+  'wontfix': 'ffffff',
+};
+
+/// The labels the intake and the mirror write in an incoming repository:
+/// [tomRejectedLabel], and `tom-status:<status>` for every status of the
+/// issue flow [flow]; each with its colour and description. (`tom-issue:<id>`
+/// names one issue and is created when a report is accepted.)
+Map<String, ({String color, String description})> intakeLabels(
+  FlowFacet flow,
+) => {
+  tomRejectedLabel: (
+    color: 'b60205',
+    description: 'A report rejected: not taken into a quest',
+  ),
+  for (final s in flow.statuses)
+    '$tomStatusLabelPrefix${s.id}': (
+      color: _statusColors[s.id] ?? 'cccccc',
+      description: 'Tom issue status: ${s.label}',
+    ),
+};
+
 /// The label names of [report].
 Set<String> _labels(GitHubIssue report) => {
   for (final l in report.labels) l.name,
@@ -350,6 +391,71 @@ class ReportDesk {
       if (claims.containsKey(repo)) continue;
       final open = await _open(repo);
       if (open != null && open.isNotEmpty) out[repo] = open.length;
+    }
+    return out;
+  }
+
+  /// Creates the labels the intake and the mirror write — [tomRejectedLabel]
+  /// and one `tom-status:<status>` per status of the issue flow
+  /// ([intakeLabels]) — in the incoming repositories of [quest] (every
+  /// quest's when null). A label that is there is kept, with [force] its
+  /// colour and description are set; under [dryRun] nothing is written. A
+  /// repository that cannot be read is skipped and named in [unreadable].
+  Future<List<LabelSetup>> initLabels({
+    String? quest,
+    bool force = false,
+    bool dryRun = false,
+  }) async {
+    final repos = quest == null
+        ? {for (final r in intake.byQuest.values) ...r}
+        : (intake.byQuest[quest] ?? const <String>{});
+    final wanted = intakeLabels(issues.facets.issue);
+    final out = <LabelSetup>[];
+    for (final repo in repos.toList()..sort()) {
+      final Map<String, GitHubLabel> existing;
+      try {
+        existing = {
+          for (final l in await client.listLabels(repoSlug: repo)) l.name: l,
+        };
+      } on GitHubNotFoundException {
+        unreadable.add(repo);
+        continue;
+      } on GitHubAuthException {
+        unreadable.add(repo);
+        continue;
+      }
+      final created = <String>[];
+      final updated = <String>[];
+      final kept = <String>[];
+      for (final MapEntry(key: name, value: look) in wanted.entries) {
+        final there = existing[name];
+        if (there == null) {
+          if (!dryRun) {
+            await client.createLabel(
+              repoSlug: repo,
+              name: name,
+              color: look.color,
+              description: look.description,
+            );
+          }
+          created.add(name);
+        } else if (force &&
+            (there.color != look.color ||
+                there.description != look.description)) {
+          if (!dryRun) {
+            await client.updateLabel(
+              repoSlug: repo,
+              name: name,
+              color: look.color,
+              description: look.description,
+            );
+          }
+          updated.add(name);
+        } else {
+          kept.add(name);
+        }
+      }
+      out.add((repo: repo, created: created, updated: updated, kept: kept));
     }
     return out;
   }

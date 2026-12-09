@@ -29,7 +29,6 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [`:duplicate`](#duplicate)
    - [`:edit`](#edit)
    - [`:export`](#export)
-   - [`:import`](#import)
    - [`:incoming`](#incoming)
    - [`:init`](#init)
    - [`:link`](#link)
@@ -661,110 +660,40 @@ issuekit :edit TC-alfkqd --labels regression
 #### :export options
 
 ```text
-issuekit :export [filters] --output=<spec>
+issuekit :export --output <format>[:<file>] [options]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--output=<spec>` | Output format: `csv`, `json`, `md` or `plain`, written to stdout; `<format>:<file>` writes the file (required) |
-| `--state=<state>` | Filter by state |
-| `--severity=<level>` | Filter by severity |
-| `--project=<name>` | Filter by project, a project's `project_id`, its name or its folder name (`tom_d4rt`); stored as the `project_id` |
-| `--tags=<t1,t2>` | Filter by tags |
-| `--all` | Include closed issues |
-| `--repo=<issues\|tests>` | Which tracker to export from (default: `issues`) |
+| `--output <spec>` | `csv`, `json`, `md` or `plain`, to stdout or with `<format>:<file>` to the file (required) |
+| `--quest <quest>` | Only this quest's issues |
+| `--product <product>` | Only this product's issues |
+| `--state <status>` | Only the issues at this flow status |
+| `--severity <level>` | Only the issues of this severity |
+| `--tags <t1,t2>` | Only the issues with all these tags |
+| `--project <name>` | Only the issues with a test entry for this project (its `project_id`, name or folder name) |
+| `--all` | Include the ended issues (`closed`, `duplicate`, `wontfix`) |
+| `--archived` | Include the archived issues (and the ended ones) |
 
 #### :export summary
 
-Exports entries from `tom_issues` (@issues) or `tom_tests` (@tests) to a file for offline processing, reporting, or migration. Supports CSV, JSON, and Markdown formats. Same filtering options as `:list`. Each entry is one record with the fields `number`, `title`, `state`, `labels`, `assignee`, `created`, `updated` and `url` (labels a list in JSON, `;`-joined in CSV and Markdown). Without a file the export is the command's only output, so it can be piped; with a file the command says how many entries it wrote. With `-n` it fetches the entries and names what it would write, and writes nothing. A missing or unknown `--output` is refused before anything is fetched.
+Writes the quests' issue items as a table or JSON, one record per issue: `id`, `status` (the flow status), `severity`, `quest`, `product`, `title`, `archived`, `tags`, `labels`, `reporter` (the GitHub login or the name), `report` (the report's URL), `tests` and the `created` / `updated` dates. In JSON `tests` is a list of `{project, module, ids}`; in the table formats each entry is `<project>(<module>): <ids>`, entries `;`-joined like the other lists. Without a file the export is the command's only output, so it can be piped; with a file the command says how many issues it wrote, and with `-n` that it would. Needs no GitHub token. `:list --output` writes the same issues with the list's columns; `:snapshot` keeps the items whole.
 
-#### :export use case
-
-There are scenarios where you need data outside of GitHub:
-
-- **Reporting**: Generate a CSV of all open issues @issues for a stakeholder review
-- **Migration**: Export all issues @issues before moving to a different system
-- **Backup**: Export test entries @tests for snapshot/backup purposes
-- **Offline analysis**: Pull down data for batch processing or metrics
-
-```mermaid
-graph LR
-    GH1["tom_issues<br/>(@issues)"] -->|":export --output csv:issues.csv"| CSV1["issues.csv"]
-    GH1 -->|":export --output json:issues.json"| JSON1["issues.json"]
-    GH2["tom_tests<br/>(@tests)"] -->|":export --repo tests --output json:tests.json"| JSON2["tests.json"]
+```text
+$ issuekit :export --quest tom_d4rt --output=csv
+id,status,severity,quest,product,title,archived,tags,labels,reporter,report,tests,created,updated
+D4R-alixqd,testing,high,tom_d4rt,,Array parser crashes on empty arrays,false,parser,,alexis,,D4(parser): D4R-alixqd-PAR-7,2026-12-06,2026-12-07
 ```
 
 #### :export examples
 
 ```bash
-# Export all open issues @issues as CSV
-issuekit :export --output=csv:open_issues.csv
-
-# Export critical issues @issues as Markdown
-issuekit :export --severity critical --output=md:critical_issues.md
-
-# Export all issues @issues (including closed) as JSON
-issuekit :export --all --output=json:all_issues.json
-
-# Export tom_d4rt issues @issues
-issuekit :export --project tom_d4rt --output=csv:d4rt_issues.csv
-
-# Export all test entries @tests from tom_tests
-issuekit :export --repo tests --output=json:all_tests.json
+issuekit :export --output=csv:issues.csv
+issuekit :export --quest tom_d4rt --state testing --output=json:testing.json
+issuekit :export --archived --output=md
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#export-summary) | [Use Case](#export-use-case) | [Examples](#export-examples) — [`:edit`](#edit) | [`:import`](#import)
-
----
-
-### :import
-
-#### :import options
-
-```text
-issuekit :import <file>
-```
-
-| Option | Description |
-| --- | --- |
-| `<file>` | The entries to import (required): a JSON array of objects with `title`, `body` and `labels`, a `:snapshot` file, or text with one title per line |
-| `--dry-run` | Show what would be created without actually creating |
-| `--repo=<issues\|tests>` | Which tracker to import into (default: `issues`) |
-
-#### :import summary
-
-Imports entries from a file into `tom_issues` (@issues) or `tom_tests` (@tests). Useful for migration from another system, recovery from backup, or bulk-creating entries from a structured file. Each record becomes a new GitHub Issue in the respective tracker.
-
-#### :import use case
-
-When migrating from another issue tracker, recovering from a snapshot, or when a batch of entries has been collected offline (e.g., from a test audit), `:import` creates them all at once.
-
-```mermaid
-graph LR
-    F1["issues.json<br/>(structured file)"] -->|":import issues.json"| GH1["tom_issues<br/>(@issues)"]
-    GH1 --> I1["Issue @issues #201"]
-    GH1 --> I2["Issue @issues #202"]
-    F2["tests.json<br/>(structured file)"] -->|":import tests.json --repo tests"| GH2["tom_tests<br/>(@tests)"]
-    GH2 --> T1["Test @tests CR-103"]
-    GH2 --> T2["Test @tests D4-42"]
-```
-
-The import file follows the same schema as `:export` output — so a roundtrip is possible: export from one system, edit, re-import.
-
-#### :import examples
-
-```bash
-# Import issues @issues from a JSON file
-issuekit :import collected_issues.json
-
-# Dry-run to preview what would be created
-issuekit :import audit_findings.csv --dry-run
-
-# Import test entries @tests from a backup
-issuekit :import tests_backup.json --repo tests
-```
-
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#import-summary) | [Use Case](#import-use-case) | [Examples](#import-examples) — [`:export`](#export) | [`:incoming`](#incoming)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#export-summary) | [Examples](#export-examples) — [`:edit`](#edit) | [`:incoming`](#incoming)
 
 ---
 
@@ -792,7 +721,7 @@ issuekit :incoming
 issuekit :incoming --quest tom_uam --output=csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :incoming: [Summary](#incoming-summary) | [Examples](#incoming-examples) — [`:import`](#import) | [`:init`](#init)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :incoming: [Summary](#incoming-summary) | [Examples](#incoming-examples) — [`:export`](#export) | [`:init`](#init)
 
 ---
 
@@ -801,110 +730,33 @@ issuekit :incoming --quest tom_uam --output=csv
 #### :init options
 
 ```text
-issuekit :init [options]
+issuekit :init [--quest <quest>] [--force]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--repo=<issues\|tests\|both>` | Which tracker(s) to initialize (default: `both`) |
-| `--force` | Overwrite existing labels and templates |
+| `--quest <quest>` | Only this quest's incoming repositories |
+| `--force` | Also set the colour and description of the labels that are there |
 
 #### :init summary
 
-Initializes GitHub repositories for issue tracking integration. Sets up labels matching issuekit states and severities in tom_issues (@issues), creates project/module labels in tom_tests (@tests), and optionally adds issue templates and gating Actions.
+Creates the labels the intake and the mirror write in the quests' incoming repositories ([Labels in the incoming repositories](issue_tracking.md#labels-in-the-incoming-repositories)): `tom-rejected` and one `tom-status:<status>` per status of the issue flow, each with its colour and description. A label that is there is kept; `--force` sets its colour and description. `-n` says what it would create and writes nothing. A repository the token cannot read is skipped and named. Needs a GitHub token.
 
-#### :init use case
-
-Before issuekit can manage entries in a repository, the repository needs the correct labels. `:init` creates them in one step for both trackers:
-
-```mermaid
-graph TB
-    INIT[":init"]
-
-    subgraph "tom_issues Labels (@issues)"
-        L1["new (blue)"]
-        L2["analyzed (purple)"]
-        L3["assigned (yellow)"]
-        L4["testing (orange)"]
-        L5["verifying (cyan)"]
-        L6["resolved (green)"]
-        L7["blocked (red)"]
-        L8["severity:critical (red)"]
-        L9["severity:high (orange)"]
-        L10["severity:normal (blue)"]
-        L11["severity:low (gray)"]
-        L12["reporter:copilot (purple)"]
-    end
-
-    subgraph "tom_tests Labels (@tests)"
-        T1["project:D4 (varies)"]
-        T2["project:BK (varies)"]
-        T3["project:CR (varies)"]
-        T4["module:parser (gray)"]
-        T5["module:cipher (gray)"]
-        T6["stub (yellow)"]
-        T7["has-tests (green)"]
-        T8["all-pass (green)"]
-        T9["some-fail (red)"]
-    end
-
-    subgraph "Templates Created"
-        TP1[".github/ISSUE_TEMPLATE/<br/>bug_report.md"]
-        TP2[".github/ISSUE_TEMPLATE/<br/>config.yml"]
-    end
-
-    INIT --> L1 & L2 & L3 & L4 & L5 & L6 & L7 & L8 & L9 & L10 & L11 & L12
-    INIT --> T1 & T2 & T3 & T4 & T5 & T6 & T7 & T8 & T9
-    INIT --> TP1 & TP2
+```text
+$ issuekit :init
+o/tom_uam: Created 11 label(s), 0 there already
+al-the-bear/tom_issues: Created 10 label(s), 1 there already
 ```
-
-**tom_issues label mapping (@issues):**
-
-| Label | Color | Purpose |
-| --- | --- | --- |
-| `new` | blue | Issue just filed |
-| `analyzed` | purple | Root cause identified |
-| `assigned` | yellow | Assigned to a project |
-| `testing` | orange | Test @code exists |
-| `verifying` | cyan | Tests pass, awaiting confirmation |
-| `resolved` | green | Fix confirmed |
-| `blocked` | red | Waiting on external factor |
-| `duplicate` | gray | Duplicate of another issue |
-| `wontfix` | gray | Out of scope |
-| `severity:critical` | red | Critical severity |
-| `severity:high` | orange | High severity |
-| `severity:normal` | blue | Normal severity |
-| `severity:low` | gray | Low severity |
-| `reporter:copilot` | purple | Filed by Copilot |
-
-**tom_tests label mapping (@tests):**
-
-| Label | Color | Purpose |
-| --- | --- | --- |
-| `project:<ID>` | varies | Project ownership (e.g., `project:D4`) |
-| `module:<ID>` | gray | Module within project (e.g., `module:parser`) |
-| `stub` | yellow | Test entry exists but no test @code yet |
-| `has-tests` | green | At least one test @code exists |
-| `all-pass` | green | All linked tests pass |
-| `some-fail` | red | At least one linked test fails |
 
 #### :init examples
 
 ```bash
-# Initialize both tom_issues and tom_tests with standard labels
 issuekit :init
-
-# Initialize only tom_issues
-issuekit :init --repo issues
-
-# Initialize only tom_tests
-issuekit :init --repo tests
-
-# Force-recreate labels (fix colors, add missing ones)
-issuekit :init --force
+issuekit :init --quest tom_uam
+issuekit :init --force -n
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#init-summary) | [Use Case](#init-use-case) | [Examples](#init-examples) — [`:incoming`](#incoming) | [`:link`](#link)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#init-summary) | [Examples](#init-examples) — [`:incoming`](#incoming) | [`:link`](#link)
 
 ---
 
@@ -1551,136 +1403,26 @@ issuekit :show TC-alfkqd
 #### :snapshot options
 
 ```text
-issuekit :snapshot [options]
+issuekit :snapshot [--output <folder>]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--issues-only` | Only snapshot issues @issues from tom_issues |
-| `--tests-only` | Only snapshot test entries @tests from tom_tests |
-| `--output=<dir>` | Output folder (default: `snapshots/` of the tests clone, `issuekit: tests_clone:`) |
-| `-n`, `--dry-run` | Fetch nothing, write nothing; say where it would write |
+| `--output <folder>` | The folder the snapshot goes to (default: `snapshots/` of the tests clone, `issuekit: tests_clone:`) |
 
 #### :snapshot summary
 
-Exports all issues @issues from tom_issues and all test entries @tests from tom_tests, open and closed, to dated JSON files: `<folder>/issues/snapshot_<YYYYMMDD>.json` and `<folder>/tests/snapshot_<YYYYMMDD>.json`, the folder being `--output` or the tests clone's `snapshots/` (a second snapshot on the same day replaces the first). Without either it prints the counts and writes nothing. It commits nothing: the person or workflow that runs it commits the files to tom_tests for git-based versioning.
-
-#### :snapshot use case
-
-The snapshots ensure that all issue tracking data is preserved and versioned. `:snapshot` exports the complete state of both GitHub Issue trackers:
-
-```mermaid
-graph TB
-    SN[":snapshot"]
-
-    subgraph "tom_issues (@issues)"
-        I1["Issue #42"]
-        I2["Issue #56"]
-        I3["Issue #103"]
-    end
-
-    subgraph "tom_tests (@tests)"
-        T1["Test entry D4-42"]
-        T2["Test entry BK-56"]
-        T3["Test entry CR-103"]
-    end
-
-    subgraph "Snapshot Files"
-        F1["tom_tests/snapshots/issues/<br/>snapshot_20260211.json"]
-        F2["tom_tests/snapshots/tests/<br/>snapshot_20260211.json"]
-    end
-
-    I1 & I2 & I3 --> SN --> F1
-    T1 & T2 & T3 --> SN --> F2
-```
-
-A person runs `:snapshot` and commits the files; on a repository that has GitHub Actions on, a workflow can do the same:
-
-```mermaid
-sequenceDiagram
-    participant GA as issuekit :snapshot<br/>(by hand or a workflow)
-    participant GH1 as tom_issues<br/>(@issues)
-    participant GH2 as tom_tests<br/>(@tests)
-    participant FS as tom_tests<br/>(file system)
-    participant GIT as Git
-
-    GA->>GH1: Fetch all issues via API
-    GA->>GH2: Fetch all test entries via API
-    GA->>FS: Write snapshots/issues/snapshot_YYYYMMDD.json
-    GA->>FS: Write snapshots/tests/snapshot_YYYYMMDD.json
-    Note over GA,GIT: then, by hand or in the workflow
-    GA->>GIT: git add snapshots/ && git commit
-    Note over GIT: Versioning via git history
-```
-
-**Recovery scenarios:**
-
-| Scenario | Recovery Command |
-| --- | --- |
-| Accidental issue deletion | `issuekit :import snapshots/issues/snapshot_20260210.json` |
-| Test entry corruption | `issuekit :import snapshots/tests/snapshot_20260210.json --repo tests` |
-| Full disaster recovery | Import both snapshots from previous date |
-| Audit/history | `git log --oneline snapshots/` to see daily changes |
-
-Output (workspace `/work/ws`, `tests_clone: ../tom_tests`):
-
-```text
-$ issuekit :snapshot
-Snapshot created: 5 issues, 1 tests
-Wrote /work/tom_tests/snapshots/issues/snapshot_20261203.json
-Wrote /work/tom_tests/snapshots/tests/snapshot_20261203.json
-
-Done. No errors.
-```
-
-**Snapshot file format:**
-
-```json
-{
-  "exported_at": "2026-12-03T10:18:31.045429Z",
-  "source": "al-the-bear/tom_issues",
-  "issues": [
-    {
-      "number": 42,
-      "title": "Array parser crashes on empty arrays",
-      "state": "open",
-      "labels": [
-        "testing",
-        "severity:high",
-        "project:D4"
-      ],
-      "body": "Parsing `[]` throws a RangeError instead of returning an empty list.",
-      "created_at": "2026-07-27T12:00:01.000Z",
-      "updated_at": "2026-07-27T12:00:01.000Z"
-    }
-  ]
-}
-```
-
-`:import` reads a snapshot file: it creates an issue from each entry's title, body and labels (new numbers; comments are not in a snapshot). Each day's snapshot is a complete point-in-time export, enabling recovery to any date.
+Writes every quest's issue items, live and archived, as they are stored into one JSON file per run, `issues_<yyyymmdd>_<hhmm>.json`: the export time, the quests (id, key, products) and per issue its quest, product, archive state, file and the item itself ([Snapshots](issue_tracking.md#snapshots)). Without a tests clone and `--output` it says so and writes nothing; `-n` names the file it would write. Needs no GitHub token. The issue items are versioned with `_ai` anyway: a snapshot is a copy outside it, in the tests repository.
 
 #### :snapshot examples
 
 ```bash
-# Full snapshot (both issues and tests)
 issuekit :snapshot
-
-# Only snapshot issues @issues
-issuekit :snapshot --issues-only
-
-# Only snapshot test entries @tests
-issuekit :snapshot --tests-only
-
-# Custom output directory
-issuekit :snapshot --output=backups/2026-02/
-
-# Snapshot and commit, in the tests clone
-issuekit :snapshot && \
-  git -C ../tom_tests add snapshots/ && \
-  git -C ../tom_tests commit -m "Snapshot $(date +%Y-%m-%d)"
+issuekit :snapshot --output backups/
+issuekit :snapshot -n
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#snapshot-summary) | [Use Case](#snapshot-use-case) | [Examples](#snapshot-examples) — [`:show`](#show) | [`:status`](#status)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :snapshot: [Summary](#snapshot-summary) | [Examples](#snapshot-examples) — [`:show`](#show) | [`:status`](#status)
 
 ---
 

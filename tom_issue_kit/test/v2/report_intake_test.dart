@@ -100,7 +100,7 @@ products:
       () => ToolRunner(
         tool: issuekitTool,
         executors: createIssuekitExecutors(
-          service: MockIssueService(),
+          service: MockTestWorkflowService(),
           issues: (_) => service,
           intake: (_, s) => intake(s),
           reports: token

@@ -1115,9 +1115,9 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 | --- | --- |
 | `:sync` | Move the issues by their tests' results: testing, verifying, regressions reopened |
 | `:aggregate` | Aggregate testkit baselines into `tom_tests` consolidated view (the issue id in its `Issue` column) |
-| `:export` | Export issues as CSV, JSON, or Markdown |
-| `:import` | Import issues from a file |
-| `:init` | Initialize a project repo for issue tracking (set up templates, labels) |
+| `:export` | Export the quests' issue items as CSV, JSON, Markdown or text |
+| `:snapshot` | Write every quest's issue items, archived ones included, to a JSON snapshot |
+| `:init` | Create the intake's and the mirror's labels in the quests' incoming repositories |
 
 ---
 
@@ -1275,99 +1275,52 @@ issuekit :run-tests --github --wait    # the workflow on the tests repository
 
 ## Backup and Versioning
 
-### Why Backup?
+### The issue items are versioned with the quests
 
-GitHub Issues are durable, but having a local, versioned copy provides:
+The issues are issue items in the quests' files under `_ai/quests/`, which git versions with the rest of `_ai`: every change to an issue is a commit, an earlier state is `git log` / `git show` away, and a lost issue is restored from git. There is no separate restore command.
 
-- **Disaster recovery**: If GitHub loses data or an account is compromised
-- **Audit trail**: Git history shows how issues and tests evolved over time
-- **Offline access**: Query the JSON files without API calls
-- **Migration**: Data is portable to another issue tracker if needed
+### Snapshots
 
-### The Snapshot Mechanism
-
-The `:snapshot` command exports all issues (@issues) and test entries (@tests) to JSON files in the clone of `tom_tests` named by `issuekit: tests_clone:` (or the folder `--output` names); whoever runs it commits them:
+`:snapshot` writes every quest's issue items, live and archived, as they are stored, into one JSON file per run: `issues_<yyyymmdd>_<hhmm>.json` in the `snapshots/` folder of the `tom_tests` clone (`issuekit: tests_clone:`), or in the folder `--output` names. Whoever runs it commits the file. It needs no GitHub token.
 
 ```mermaid
 graph LR
-    GH1["tom_issues<br/>(@issues)"] -->|"GitHub API<br/>list all issues"| SNAP[":snapshot"]
-    GH2["tom_tests<br/>(@tests)"] -->|"GitHub API<br/>list all issues"| SNAP
-    SNAP --> F1["snapshots/issues/<br/>snapshot_20260211.json"]
-    SNAP --> F2["snapshots/tests/<br/>snapshot_20260211.json"]
-    F1 --> GIT["git commit"]
-    F2 --> GIT
+    Q["_ai/quests/&lt;quest&gt;/issues*.todo.yaml<br/>(@issues, live and archived)"] --> SNAP[":snapshot"]
+    SNAP --> F["tom_tests/snapshots/<br/>issues_20261209_1430.json"]
+    F --> GIT["git commit"]
 ```
 
-Each snapshot captures:
-
-- All issues/test entries (open and closed)
-- Number, title, state, labels and body
-- Creation and update timestamps
-
-Comments are not exported.
-
-### Storage Format
-
-```text
-tom_tests/snapshots/
-├── issues/
-│   ├── snapshot_20260211.json    # All @issues on Feb 11
-│   ├── snapshot_20260212.json    # All @issues on Feb 12
-│   └── ...
-└── tests/
-    ├── snapshot_20260211.json    # All @tests on Feb 11
-    ├── snapshot_20260212.json    # All @tests on Feb 12
-    └── ...
-```
-
-Each JSON file holds the export time, the repository and the issues:
+A snapshot holds the export time, the quests (id, key, products) and every issue item with its quest, product, archive state and file:
 
 ```json
 {
-  "exported_at": "2026-12-03T10:18:31.045429Z",
-  "source": "al-the-bear/tom_issues",
+  "format": "tom-issue-snapshot",
+  "format_version": 1,
+  "exported_at": "2026-12-09T13:30:02.000Z",
+  "quests": [{"id": "tom_d4rt", "key": "D4R", "products": []}],
   "issues": [
     {
-      "number": 42,
-      "title": "Array parser crashes on empty arrays",
-      "state": "open",
-      "labels": [
-        "testing",
-        "severity:high",
-        "project:D4"
-      ],
-      "body": "Parsing `[]` throws a RangeError instead of returning an empty list.",
-      "created_at": "2026-07-27T12:00:01.000Z",
-      "updated_at": "2026-07-27T12:00:01.000Z"
+      "quest": "tom_d4rt",
+      "product": null,
+      "archived": false,
+      "file": "quests/tom_d4rt/issues.tom_d4rt.todo.yaml",
+      "item": {"id": "D4R-alixqd", "item_types": ["issue"], "title": "Array parser crashes on empty arrays", "...": "..."}
     }
   ]
 }
 ```
 
-### Recovery from Snapshot
-
-If issues are lost, `:import` can recreate them:
-
-```bash
-issuekit :import tom_tests/snapshots/issues/snapshot_20260211.json
-issuekit :import tom_tests/snapshots/tests/snapshot_20260211.json --repo tests
-```
-
-### GitHub API Considerations
-
-- **Rate limits**: 5000 requests/hour with PAT. A snapshot takes one request per 100 issues of each repository — well within limits for a daily run.
-- **Pagination**: The API returns 100 issues per page. `:snapshot` handles pagination automatically.
-- **Recovery**: `:import` creates new issues (new numbers) from a snapshot's titles, bodies and labels.
-
 ### On-Demand Snapshots
 
-`:snapshot` is run by hand (or by a workflow on a repository with GitHub Actions on):
+`:snapshot` is run by hand:
 
 ```bash
-issuekit :snapshot                    # Export both @issues and @tests
-issuekit :snapshot --issues-only      # Export only tom_issues
-issuekit :snapshot --tests-only       # Export only tom_tests test entries
+issuekit :snapshot                     # into <tests clone>/snapshots/
+issuekit :snapshot --output backups/   # into backups/
+issuekit :snapshot -n                  # name the file, write nothing
 ```
+
+For a table of the issues instead, `:export --output csv|json|md|plain[:<file>]` writes one record per issue item, filtered like `:list`.
 
 ---
 
@@ -1449,7 +1402,7 @@ issuekit:
   tests_clone: ../tom_tests       # optional: where :aggregate writes
 ```
 
-`issues_repo` and `tests_repo` are the repositories of the old layout. The migration reads them once and writes `migrated:` ([The migration of the old issues](#the-migration-of-the-old-issues)); after it, issuekit reads them only for the commands that still work there (`:export`, `:import`, `:init`, `:snapshot`, `:run-tests --github`).
+`issues_repo` and `tests_repo` are the repositories of the old layout. The migration reads them once and writes `migrated:` ([The migration of the old issues](#the-migration-of-the-old-issues)); after it, issuekit reads only the tests repository, for `:run-tests --github`.
 
 `tests_clone` is a local clone of the tests repository, absolute or relative to the workspace root: `:aggregate` writes the consolidated baseline (`baselines/consolidated_<MMDD_HHMM>.csv`) and the regression report (`reports/regression_report.md`) into it and commits nothing. Without it `:aggregate` only prints.
 
@@ -1473,43 +1426,17 @@ issuekit:
 
 The commands on issue items, `:scan`, `:promote`, `:validate`, `:sync`, `:aggregate` and a local `:run-tests` need no token; `:incoming`, `:accept`, `:reject`, `:mirror`, `:migrate-issues` and the automatic migration need it.
 
-### Label Mapping
+### Labels in the incoming repositories
 
-Labels are split between the two issue trackers to maintain the one-source-of-truth principle.
+The intake and the mirror write labels on the reports in the quests' incoming repositories ([Reports from outside](#reports-from-outside-the-intake-and-the-mirror)). `issuekit :init` creates them there, in every incoming repository (`--quest` for one quest's), with their colour and description; a label that is there is kept, `--force` sets its colour and description. It needs a GitHub token.
 
-**tom_issues labels (@issues)** — created by `:init --repo tom_issues`:
-
-| Label | Color | Purpose |
+| Label | Written by | Means |
 | --- | --- | --- |
-| `new` | blue | Issue just filed |
-| `analyzed` | purple | Root cause identified |
-| `assigned` | yellow | Assigned to a project |
-| `testing` | orange | Reproduction test exists |
-| `verifying` | cyan | Tests pass, awaiting confirmation |
-| `resolved` | green | Fix confirmed |
-| `blocked` | red | Waiting on external factor |
-| `duplicate` | gray | Duplicate of another issue |
-| `wontfix` | gray | Out of scope |
-| `severity:critical` | red | Critical severity |
-| `severity:high` | orange | High severity |
-| `severity:normal` | blue | Normal severity |
-| `severity:low` | gray | Low severity |
-| `reporter:copilot` | purple | Filed by Copilot |
+| `tom-issue:<id>` | `:accept`, the migration | The report was taken in as issue `<id>` (one per accepted report; not created by `:init`) |
+| `tom-rejected` | `:reject` | The report was rejected |
+| `tom-status:<status>` | the mirror | The flow status of the report's issue item, one per status of the issue flow (`new` … `wontfix`) |
 
-**Note:** `tom_issues` does NOT have `project:` or `module:` labels. Project and module are stored in the issue item's test entries (@tests).
-
-**tom_tests labels (@tests)** — created by `:init --repo tom_tests`:
-
-| Label | Color | Purpose |
-| --- | --- | --- |
-| `project:<ID>` | varies | Project assignment (e.g., `project:D4`) |
-| `module:<name>` | varies | Module assignment (e.g., `module:parser`) |
-| `stub` | yellow | Test entry created, no test yet |
-| `has-tests` | green | At least one test exists |
-| `all-pass` | green | All linked tests pass |
-| `some-fail` | red | At least one test fails |
-
-To find which projects an issue concerns, read its test entries: `issuekit :show <id>`.
+Labels the mirror did not write (`needs-info`, the extension's `awaiting-confirmation`) stay as they are. Projects and modules are no labels: they are the issue item's test entries (`issuekit :show <id>`).
 
 ---
 
@@ -1527,7 +1454,7 @@ issuekit uses the same navigation system as testkit and buildkit for workspace s
 | `-o, --exclude=<pattern>` | Exclude matching projects |
 | `-l, --list` | List projects that would be processed |
 
-These options apply to the eight traversal commands: `:scan`, `:testing`, `:verify`, `:show`, `:promote`, `:validate`, `:sync` and `:aggregate`. They visit the projects testkit runs tests in — Dart and Flutter, Go, Rust, Python, Java and Kotlin (Maven or Gradle), Scala, JavaScript, TypeScript, C and C++ — and no other folder.
+These options apply to the five traversal commands: `:scan`, `:promote`, `:validate`, `:sync` and `:aggregate`. They visit the projects testkit runs tests in — Dart and Flutter, Go, Rust, Python, Java and Kotlin (Maven or Gradle), Scala, JavaScript, TypeScript, C and C++ — and no other folder.
 
 Issue management commands (`:new`, `:edit`, `:list`, etc.) operate via the GitHub API and don't need project traversal.
 

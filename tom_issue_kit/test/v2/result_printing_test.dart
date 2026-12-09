@@ -81,7 +81,7 @@ void main() {
       title: 'Parser drops the last token',
     );
     final list = createIssuekitExecutors(
-      service: MockIssueService(),
+      service: MockTestWorkflowService(),
       issues: (_) => issues,
     )['list']!;
     final lines = await _printed(() => list.executeWithoutTraversal(CliArgs(root: fx.root.path)));
@@ -93,7 +93,7 @@ void main() {
 
   test('IK-OUT-3: every executor of the factory prints its results and '
       'still is the command\'s executor [2026-11-16]', () {
-    final executors = createIssuekitExecutors(service: MockIssueService());
+    final executors = createIssuekitExecutors(service: MockTestWorkflowService());
     for (final MapEntry(key: name, value: e) in executors.entries) {
       expect(e, isA<ResultPrintingExecutor>(), reason: name);
     }
@@ -107,7 +107,7 @@ void main() {
     final fx = QuestFixture();
     addTearDown(fx.dispose);
     final list = createIssuekitExecutors(
-      service: MockIssueService(),
+      service: MockTestWorkflowService(),
       issues: (_) => fx.service(),
     )['list']!;
     final lines = await _printed(() => list.executeWithoutTraversal(CliArgs(root: fx.root.path)));

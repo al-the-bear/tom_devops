@@ -6,7 +6,6 @@
 @TestOn('vm')
 library;
 
-import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
@@ -14,7 +13,6 @@ import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/services/test_scanner.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 
-import '../helpers/fixtures.dart';
 import '../helpers/quest_fixture.dart';
 import '../helpers/test_filesystem.dart';
 
@@ -38,12 +36,6 @@ CommandContext contextForWorkspace(TestWorkspace workspace, TestProject project)
     natures: [],
     executionRoot: workspace.path,
   );
-}
-
-/// Sets up mock service to return a test issue for any issue number.
-void stubMockService(MockIssueService mockService) {
-  when(() => mockService.getIssue(any())).thenAnswer((invocation) async =>
-      createTestIssue(number: invocation.positionalArguments[0] as int));
 }
 
 void main() {
@@ -178,14 +170,11 @@ void main() {
   group('IK-INT-VAL: ValidateExecutor Integration [2026-02-14]', () {
     late TestProject project;
     late TestScanner scanner;
-    late MockIssueService mockService;
     late ValidateExecutor executor;
 
     setUp(() {
       project = TestProject.create(name: 'validate_app', projectId: 'VA');
       scanner = TestScanner();
-      mockService = MockIssueService();
-      stubMockService(mockService);
       executor = ValidateExecutor(scanner, _noIssues);
     });
 
@@ -438,15 +427,12 @@ void main() {
   group('IK-INT-WS: Multi-Project Workspace [2026-02-14]', () {
     late TestWorkspace workspace;
     late TestScanner scanner;
-    late MockIssueService mockService;
     late ScanExecutor scanExecutor;
     late ValidateExecutor validateExecutor;
 
     setUp(() {
       workspace = TestWorkspace.create('multiproj_workspace');
       scanner = TestScanner();
-      mockService = MockIssueService();
-      stubMockService(mockService);
       scanExecutor = ScanExecutor(scanner, _noIssues);
       validateExecutor = ValidateExecutor(scanner, _noIssues);
     });
@@ -552,7 +538,6 @@ void main() {
   group('IK-INT-E2E: End-to-End Workflows [2026-02-14]', () {
     late TestProject project;
     late TestScanner scanner;
-    late MockIssueService mockService;
 
     late QuestFixture fx;
     late String issueId;
@@ -560,8 +545,6 @@ void main() {
     setUp(() async {
       project = TestProject.create(name: 'e2e_app', projectId: 'E2E');
       scanner = TestScanner();
-      mockService = MockIssueService();
-      stubMockService(mockService);
       fx = QuestFixture();
       issueId = (await fx.service().create(quest: 'alpha', title: 'Bug')).id;
     });

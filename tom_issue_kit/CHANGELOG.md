@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Changed — no command reads the old GitHub issue repositories
+
+- **`:export`** writes the quests' issue items (`--quest`, `--product`,
+  `--state`, `--severity`, `--tags`, `--project` by test entry, `--all`,
+  `--archived`; `--output` csv, json, md, plain), one record per issue with
+  its flow status, reporter, report and test entries; no token.
+- **`:snapshot`** writes every quest's issue items, archived ones included, as
+  stored into one JSON file per run (`issues_<yyyymmdd>_<hhmm>.json`, format
+  `tom-issue-snapshot` 1) in the tests clone's `snapshots/` or `--output`; no
+  token. `--issues-only` and `--tests-only` are gone.
+- **`:init`** creates the labels the intake and the mirror write
+  (`tom-rejected`, `tom-status:<status>` per flow status) in the quests'
+  incoming repositories (`--quest`, `--force`, which is read as the global
+  option too); `--repo` is gone.
+- **`:import` is retired**: issues are created with `:new` and `:accept`, the
+  issue items are restored from `_ai`'s git history, the old issues are moved
+  by `:migrate-issues`.
+- `IssueService` is `TestWorkflowService`: only the tests repository's
+  workflow (`:run-tests --github`) is left of it. Only `:run-tests --github`
+  needs `issue_tracking:`.
+
 ## 2.0.0
 
 ### Changed — issues are kept in the quests

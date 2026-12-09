@@ -470,7 +470,7 @@ void main() {
   setUpAll(() => registerFallbackValue(<String>[]));
 
   late Directory ws;
-  late MockIssueService service;
+  late MockTestWorkflowService service;
 
   setUp(() async {
     ws = Directory(
@@ -512,7 +512,7 @@ void main() {
         ].join('\n'),
       );
     }
-    service = MockIssueService();
+    service = MockTestWorkflowService();
     File(
       p.join(ws.path, '_ai', 'quests', 'qk', 'quest.yaml'),
     ).createSync(recursive: true);

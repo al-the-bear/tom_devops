@@ -185,7 +185,7 @@ func TestStub(t *testing.T) {}
       () => ToolRunner(
         tool: issuekitTool,
         executors: createIssuekitExecutors(
-          service: MockIssueService(),
+          service: MockTestWorkflowService(),
           issues: (_) => service,
           migration: token ? migration() : null,
         ),

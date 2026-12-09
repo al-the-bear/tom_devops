@@ -11,7 +11,7 @@ coverage and stable regression checks. It mirrors the coverage documents for
 > test files whose bodies contain their own `test('<ID>: …')` declarations
 > (e.g. `TA-alfkAq-PAR-1`, `VA-FTR-1`, `ALP-aliolU-PAR-7`). Those are scanner
 > input data, **not** registered issuekit tests, so the per-test-ID tables below
-> list only the real `IK-*` tests (354 total, matching `dart test`). The
+> list only the real `IK-*` tests (291 total, matching `dart test`). The
 > language fixtures (`IK-LANG-*`) embed their own `QK-alfkAH-<P>-LNK-1`-style
 > tests as scanner input in the same way. Each such test file carries the
 > comment `// issuekit: fixture-ids`, so issuekit's scanners skip it.
@@ -29,7 +29,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**354 passing**) is the count reported by
+The authoritative total below (**291 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `IK-<AREA>-<n>` convention (e.g. `IK-QI-1`), which is the stable
 handle for regression tracking.
@@ -42,10 +42,10 @@ handle for regression tracking.
 | --- | --- | --- | --- | --- | --- |
 | 1 | [Configuration](#1-configuration) | 24 | 24✅ | `config/issuekit_config_test.dart` | `IK-CFG` |
 | 2 | [Executor integration](#2-executor-integration) | 18 | 18✅ | `integration/executor_integration_test.dart` | `IK-INT` |
-| 3 | [Issue service](#3-issue-service) | 44 | 44✅ | `services/issue_service_test.dart` | `IK-ANZ`/`IK-ASN`/… |
+| 3 | [Test workflow service](#3-test-workflow-service) | 3 | 3✅ | `services/test_workflow_service_test.dart` | `IK-RUNTESTS` |
 | 4 | [Test scanner service](#4-test-scanner-service) | 28 | 28✅ | `services/test_scanner_test.dart` | `IK-SCN` |
 | 5 | [Output formatter](#5-output-formatter) | 23 | 23✅ | `util/output_formatter_test.dart` | `IK-FMT` |
-| 6 | [v2 command executors](#6-v2-command-executors) | 37 | 37✅ | `v2/executor_test.dart` | `IK-EXE-*` |
+| 6 | [v2 command executors](#6-v2-command-executors) | 10 | 10✅ | `v2/executor_test.dart` | `IK-EXE-*` |
 | 7 | [v2 CLI tool wiring](#7-v2-cli-tool-wiring) | 12 | 12✅ | `v2/issuekit_tool_test.dart` | `IK-CLI` |
 | 8 | [v2 traversal executors](#8-v2-traversal-executors) | 28 | 28✅ | `v2/traversal_executor_test.dart` | `IK-EXE-*` |
 | 9 | [:run-tests CLI](#9-run-tests-cli) | 6 | 6✅ | `v2/run_tests_cli_test.dart` | `IK-RTCLI` |
@@ -53,13 +53,14 @@ handle for regression tracking.
 | 11 | [Option position](#11-option-position) | 5 | 5✅ | `v2/option_position_test.dart` | `F-SCF13` |
 | 12 | [Result printing](#12-result-printing) | 5 | 5✅ | `v2/result_printing_test.dart` | `IK-OUT` |
 | 13 | [Language fixtures](#13-language-fixtures) | 48 | 48✅ | `integration/language_fixtures_test.dart` | `IK-LANG` |
-| 14 | [:sync, :aggregate, :snapshot](#14-sync-aggregate-snapshot) | 14 | 14✅ | `v2/sync_aggregate_test.dart` | `IK-SYN`, `IK-AGG`, `IK-SNP` |
+| 14 | [:sync and :aggregate](#14-sync-and-aggregate) | 11 | 11✅ | `v2/sync_aggregate_test.dart` | `IK-SYN`, `IK-AGG` |
 | 15 | [Options and --project](#15-options-and---project) | 7 | 7✅ | `v2/options_test.dart` | `IK-OPTS` |
 | 16 | [Issues kept in the quests](#16-issues-kept-in-the-quests) | 17 | 17✅ | `quests/quest_issue_service_test.dart` | `IK-QI` |
 | 17 | [Commands on issue items](#17-commands-on-issue-items) | 14 | 14✅ | `v2/quest_issue_commands_test.dart` | `IK-QCMD` |
 | 18 | [Intake and the mirror](#18-intake-and-the-mirror) | 12 | 12✅ | `v2/report_intake_test.dart` | `IK-RPT` |
 | 19 | [The migration of the old issues](#19-the-migration-of-the-old-issues) | 8 | 8✅ | `v2/migration_test.dart` | `IK-MIG` |
-| — | **Total** | **354** | **354✅** | — | — |
+| 20 | [Export, snapshot and init](#20-export-snapshot-and-init) | 8 | 8✅ | `v2/export_snapshot_init_test.dart` | `IK-XSI` |
+| — | **Total** | **291** | **291✅** | — | — |
 
 ---
 
@@ -106,7 +107,7 @@ sourcing, defaults, and validation of required fields.
 End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 `IK-INT-SCN`), parameter resolution (`IK-INT-PRM`) and validation
 (`IK-INT-VAL`) using stubbed services. `:aggregate` is tested in
-[section 14](#14-sync-aggregate-snapshot).
+[section 14](#14-sync-and-aggregate).
 
 **How to test:** `dart test test/integration/executor_integration_test.dart`.
 
@@ -131,62 +132,21 @@ End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 | IK-INT-E2E-1 | scan → validate → promote workflow | ✅ | `dart test --name 'IK-INT-E2E-1'` |
 | IK-INT-E2E-2 | detect conflict → fix workflow | ✅ | `dart test --name 'IK-INT-E2E-2'` |
 
-## 3. Issue service
+## 3. Test workflow service
 
-**Test file:** `test/services/issue_service_test.dart` — **ID prefixes `IK-INIT`,
-`IK-ANZ`, `IK-ASN`, `IK-CLS`, `IK-EDT`, `IK-EXP`, `IK-IMP`, `IK-LINK`**
+**Test file:** `test/services/test_workflow_service_test.dart` — **ID prefix `IK-RUNTESTS`**
 
-Covers the full issue lifecycle service: init, analyze, assign, close, edit,
-export, import, and test-link operations against the GitHub issue tracker.
+The tests repository's workflow (`:run-tests --github`) on a mocked
+GitHubApiClient: dispatched when Actions is on, refused when it is off,
+followed until its run completes.
 
-**How to test:** `dart test test/services/issue_service_test.dart`.
+**How to test:** `dart test test/services/test_workflow_service_test.dart`.
 
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
-| IK-NEW-1 | creates issue with title only | ✅ | `dart test --name 'IK-NEW-1'` |
-| IK-NEW-2 | creates issue with severity | ✅ | `dart test --name 'IK-NEW-2'` |
-| IK-NEW-3 | creates issue with context and expected | ✅ | `dart test --name 'IK-NEW-3'` |
-| IK-NEW-4 | creates issue with tags | ✅ | `dart test --name 'IK-NEW-4'` |
-| IK-NEW-5 | creates issue with reporter | ✅ | `dart test --name 'IK-NEW-5'` |
-| IK-NEW-6 | creates issue with --project skips to ASSIGNED | ✅ | `dart test --name 'IK-NEW-6'` |
-| IK-SHW-1 | gets issue by number | ✅ | `dart test --name 'IK-SHW-1'` |
-| IK-LST-1 | lists all open issues | ✅ | `dart test --name 'IK-LST-1'` |
-| IK-LST-2 | lists issues by state | ✅ | `dart test --name 'IK-LST-2'` |
-| IK-LST-3 | lists issues by severity | ✅ | `dart test --name 'IK-LST-3'` |
-| IK-LST-4 | lists issues including closed | ✅ | `dart test --name 'IK-LST-4'` |
-| IK-SRC-1 | searches issues by query | ✅ | `dart test --name 'IK-SRC-1'` |
-| IK-SRC-2 | searches in tests repo | ✅ | `dart test --name 'IK-SRC-2'` |
-| IK-CLS-1 | closes resolved issue | ✅ | `dart test --name 'IK-CLS-1'` |
-| IK-CLS-2 | throws when issue is not resolved | ✅ | `dart test --name 'IK-CLS-2'` |
-| IK-ROP-1 | reopens closed issue | ✅ | `dart test --name 'IK-ROP-1'` |
-| IK-ROP-2 | reopens with note adds comment | ✅ | `dart test --name 'IK-ROP-2'` |
-| IK-EDT-1 | updates issue title | ✅ | `dart test --name 'IK-EDT-1'` |
-| IK-EDT-2 | updates issue severity | ✅ | `dart test --name 'IK-EDT-2'` |
-| IK-ANZ-1 | analyze without project transitions to ANALYZED | ✅ | `dart test --name 'IK-ANZ-1'` |
-| IK-ANZ-2 | analyze with project transitions to ASSIGNED and creates test entry | ✅ | `dart test --name 'IK-ANZ-2'` |
-| IK-ANZ-3 | analysis comment contains root cause and note | ✅ | `dart test --name 'IK-ANZ-3'` |
-| IK-ASN-1 | assigns issue to project and creates test entry | ✅ | `dart test --name 'IK-ASN-1'` |
-| IK-ASN-2 | assign with module and assignee | ✅ | `dart test --name 'IK-ASN-2'` |
-| IK-ASN-3 | test entry includes module label when specified | ✅ | `dart test --name 'IK-ASN-3'` |
-| IK-RSV-1 | resolves verifying issue to RESOLVED | ✅ | `dart test --name 'IK-RSV-1'` |
-| IK-RSV-2 | throws if issue is not in VERIFYING state | ✅ | `dart test --name 'IK-RSV-2'` |
-| IK-RSV-3 | resolution comment contains fix and note | ✅ | `dart test --name 'IK-RSV-3'` |
-| IK-SUM-1 | aggregates issues by state, severity, project | ✅ | `dart test --name 'IK-SUM-1'` |
-| IK-SUM-2 | returns empty summary for no issues | ✅ | `dart test --name 'IK-SUM-2'` |
-| IK-INIT-1 | creates labels in both repos | ✅ | `dart test --name 'IK-INIT-1'` |
-| IK-INIT-2 | creates labels only in issues repo | ✅ | `dart test --name 'IK-INIT-2'` |
-| IK-INIT-3 | skips existing labels without force | ✅ | `dart test --name 'IK-INIT-3'` |
-| IK-LINK-1 | posts link comment with test ID | ✅ | `dart test --name 'IK-LINK-1'` |
-| IK-EXP-1 | exports issues from issues repo | ✅ | `dart test --name 'IK-EXP-1'` |
-| IK-EXP-2 | exports from tests repo with filters | ✅ | `dart test --name 'IK-EXP-2'` |
-| IK-SNAP-1 | creates full snapshot of both repos | ✅ | `dart test --name 'IK-SNAP-1'` |
-| IK-SNAP-2 | issues-only snapshot skips tests | ✅ | `dart test --name 'IK-SNAP-2'` |
-| IK-RUNTESTS-1 | dispatches the workflow when Actions is on | ✅ | `dart test --name 'IK-RUNTESTS-1'` |
-| IK-RUNTESTS-2 | Actions off: refused, nothing dispatched | ✅ | `dart test --name 'IK-RUNTESTS-2'` |
-| IK-RUNTESTS-3 | wait finds the dispatched run and polls it to completion | ✅ | `dart test --name 'IK-RUNTESTS-3'` |
-| IK-IMP-1 | creates issues from entries | ✅ | `dart test --name 'IK-IMP-1'` |
-| IK-IMP-2 | dry-run returns empty without creating | ✅ | `dart test --name 'IK-IMP-2'` |
-| IK-UPD-STATE-1 | updateIssue(state:) replaces the state label and keeps severity, project and free tags | ✅ | `dart test --name 'IK-UPD-STATE-1'` |
+| IK-RUNTESTS-1 | dispatches the workflow on the tests repository when Actions is on | ✅ | `dart test --name 'IK-RUNTESTS-1'` |
+| IK-RUNTESTS-2 | Actions off on the tests repository: refused, nothing dispatched | ✅ | `dart test --name 'IK-RUNTESTS-2'` |
+| IK-RUNTESTS-3 | wait finds the run the dispatch started and polls it until it completed | ✅ | `dart test --name 'IK-RUNTESTS-3'` |
 
 ## 4. Test scanner service
 
@@ -272,29 +232,17 @@ per-format rendering. See the cross-tool
 
 **Test file:** `test/v2/executor_test.dart` — **ID prefix `IK-EXE-*`**
 
-The executors of the commands on the GitHub repositories (export `IK-EXE-EXP`,
-import `IK-EXE-IMP`, init `IK-EXE-INIT`, snapshot `IK-EXE-SNP`, run-tests
-`IK-EXE-RT`) plus the `createIssuekitExecutors` factory (`IK-EXE-FAC`).
+The `:run-tests` executor (`IK-EXE-RT`) plus the `createIssuekitExecutors`
+factory (`IK-EXE-FAC`).
 Verifies command→executor wiring, argument handling, and `ItemResult`
 outcomes. The commands on issue items are tested in
-[section 17](#17-commands-on-issue-items).
+[section 17](#17-commands-on-issue-items), `:export`, `:snapshot` and `:init`
+in [section 20](#20-export-snapshot-and-init).
 
 **How to test:** `dart test test/v2/executor_test.dart`.
 
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
-| IK-EXE-EXP-1 | exports the issues (JSON to stdout) | ✅ | `dart test --name 'IK-EXE-EXP-1'` |
-| IK-EXE-EXP-2 | passes filters to service | ✅ | `dart test --name 'IK-EXE-EXP-2'` |
-| IK-EXE-EXP-3 | fails on service exception | ✅ | `dart test --name 'IK-EXE-EXP-3'` |
-| IK-EXE-IMP-1 | fails when file not found | ✅ | `dart test --name 'IK-EXE-IMP-1'` |
-| IK-EXE-IMP-2 | fails without file path | ✅ | `dart test --name 'IK-EXE-IMP-2'` |
-| IK-EXE-IMP-3 | reports dry-run in message | ✅ | `dart test --name 'IK-EXE-IMP-3'` |
-| IK-EXE-INIT-1 | initializes labels on success | ✅ | `dart test --name 'IK-EXE-INIT-1'` |
-| IK-EXE-INIT-2 | passes repo and force options | ✅ | `dart test --name 'IK-EXE-INIT-2'` |
-| IK-EXE-INIT-3 | fails on service exception | ✅ | `dart test --name 'IK-EXE-INIT-3'` |
-| IK-EXE-SNP-1 | creates snapshot on success | ✅ | `dart test --name 'IK-EXE-SNP-1'` |
-| IK-EXE-SNP-2 | passes filter options | ✅ | `dart test --name 'IK-EXE-SNP-2'` |
-| IK-EXE-SNP-3 | fails on service exception | ✅ | `dart test --name 'IK-EXE-SNP-3'` |
 | IK-EXE-RT-1 | runs testkit :test over the workspace by default | ✅ | `dart test --name 'IK-EXE-RT-1'` |
 | IK-EXE-RT-2 | a failing local run fails; a missing testkit is named | ✅ | `dart test --name 'IK-EXE-RT-2'` |
 | IK-EXE-RT-3 | --wait/--workflow/--ref need --github | ✅ | `dart test --name 'IK-EXE-RT-3'` |
@@ -302,21 +250,6 @@ outcomes. The commands on issue items are tested in
 | IK-EXE-RT-5 | --github refused when Actions is off | ✅ | `dart test --name 'IK-EXE-RT-5'` |
 | IK-EXE-RT-6 | --github --wait reports the conclusion | ✅ | `dart test --name 'IK-EXE-RT-6'` |
 | IK-EXE-RT-7 | dry run names what it would do | ✅ | `dart test --name 'IK-EXE-RT-7'` |
-| IK-EXE-EXP-4 | --state filter passed to service | ✅ | `dart test --name 'IK-EXE-EXP-4'` |
-| IK-EXE-EXP-5 | --tags with comma-separated parsing | ✅ | `dart test --name 'IK-EXE-EXP-5'` |
-| IK-EXE-EXP-6 | empty export result | ✅ | `dart test --name 'IK-EXE-EXP-6'` |
-| IK-EXE-EXP-7 | default options verified | ✅ | `dart test --name 'IK-EXE-EXP-7'` |
-| IK-EXE-EXP-8 | --output required; unknown format refused; nothing fetched | ✅ | `dart test --name 'IK-EXE-EXP-8'` |
-| IK-EXE-EXP-9 | `json:<file>` writes the file and says so | ✅ | `dart test --name 'IK-EXE-EXP-9'` |
-| IK-EXE-EXP-10 | csv and md to stdout with a header row | ✅ | `dart test --name 'IK-EXE-EXP-10'` |
-| IK-EXE-EXP-11 | dry run names what it would write | ✅ | `dart test --name 'IK-EXE-EXP-11'` |
-| IK-EXE-IMP-4 | successful import from JSON file | ✅ | `dart test --name 'IK-EXE-IMP-4'` |
-| IK-EXE-IMP-6 | --repo option passed to service | ✅ | `dart test --name 'IK-EXE-IMP-6'` |
-| IK-EXE-IMP-7 | IssueServiceException during import | ✅ | `dart test --name 'IK-EXE-IMP-7'` |
-| IK-EXE-IMP-9 | empty JSON file imports zero entries | ✅ | `dart test --name 'IK-EXE-IMP-9'` |
-| IK-EXE-INIT-4 | default options verified | ✅ | `dart test --name 'IK-EXE-INIT-4'` |
-| IK-EXE-SNP-4 | tests-only filter | ✅ | `dart test --name 'IK-EXE-SNP-4'` |
-| IK-EXE-SNP-5 | default options verified | ✅ | `dart test --name 'IK-EXE-SNP-5'` |
 | IK-EXE-FAC-1 | creates all executors matching commands | ✅ | `dart test --name 'IK-EXE-FAC-1'` |
 | IK-EXE-FAC-2 | wired executors have correct types | ✅ | `dart test --name 'IK-EXE-FAC-2'` |
 | IK-EXE-FAC-3 | traversal executors have correct types | ✅ | `dart test --name 'IK-EXE-FAC-3'` |
@@ -353,7 +286,7 @@ cases (`IK-CLI-NEG`).
 
 Traversal-mode executors that operate across scanned projects: promotion
 (`IK-EXE-PRM`), scan (`IK-EXE-SCN`) and validation (`IK-EXE-VAL`). `:sync` and `:aggregate` are tested in
-[section 14](#14-sync-aggregate-snapshot).
+[section 14](#14-sync-and-aggregate).
 
 **How to test:** `dart test test/v2/traversal_executor_test.dart`.
 
@@ -492,14 +425,13 @@ command visits.
 | IK-LANG-CPP-3 | C++: `:promote` rewrites the ID in the source, not the longer ID it is a prefix of | ✅ | `dart test --name 'IK-LANG-CPP-3'` |
 | IK-LANG-CPP-4 | C++: `:validate` resolves every issue-linked id, the archived issue's too | ✅ | `dart test --name 'IK-LANG-CPP-4'` |
 
-## 14. :sync, :aggregate, :snapshot
+## 14. :sync and :aggregate
 
-**Test file:** `test/v2/sync_aggregate_test.dart` — **ID prefixes `IK-SYN`, `IK-AGG`, `IK-SNP`**
+**Test file:** `test/v2/sync_aggregate_test.dart` — **ID prefixes `IK-SYN`, `IK-AGG`**
 
 The real scanner on a temporary workspace (a Dart and a Go project, testkit
 baselines in `testlog/`, the issue items of the quest `alpha`), each command run
-through issuekit's ToolRunner traversal; `:snapshot` on IssueService over
-tom_github_api's `FakeGitHubServer`.
+through issuekit's ToolRunner traversal.
 
 **How to test:** `dart test test/v2/sync_aggregate_test.dart`.
 
@@ -516,23 +448,20 @@ tom_github_api's `FakeGitHubServer`.
 | IK-AGG-3 | -n writes nothing and says what it would write | ✅ | `dart test --name 'IK-AGG-3'` |
 | IK-AGG-4 | --output writes the table in a format, to a file when named | ✅ | `dart test --name 'IK-AGG-4'` |
 | IK-AGG-5 | an unknown --output is refused | ✅ | `dart test --name 'IK-AGG-5'` |
-| IK-SNP-1 | writes the issues and the test entries into the tests clone, in the documented form | ✅ | `dart test --name 'IK-SNP-1'` |
-| IK-SNP-2 | --output names the folder; --issues-only writes the issues only; without a folder or under -n nothing is written | ✅ | `dart test --name 'IK-SNP-2'` |
-| IK-SNP-3 | :import recreates the issues of a snapshot file | ✅ | `dart test --name 'IK-SNP-3'` |
 
 ## 15. Options and --project
 
 **Test file:** `test/v2/options_test.dart` — **ID prefix `IK-OPTS`**
 
-Each option through issuekit's real parser and ToolRunner, IssueService on
-tom_github_api's `FakeGitHubServer`, the `--project` resolver on a temporary
+Each option through issuekit's real parser and ToolRunner, the issues kept in
+the quests of a temporary workspace, the `--project` resolver on the same
 workspace.
 
 **How to test:** `dart test test/v2/options_test.dart`.
 
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
-| IK-OPTS-1 | `:list --output` writes the issues in a format, to a file when named; `--repo tests` lists the test entries | ✅ | `dart test --name 'IK-OPTS-1'` |
+| IK-OPTS-1 | `:list --output` writes the issues in a format, to a file when named | ✅ | `dart test --name 'IK-OPTS-1'` |
 | IK-OPTS-2 | `:search --output` writes the matches in a format | ✅ | `dart test --name 'IK-OPTS-2'` |
 | IK-OPTS-3 | `:summary --output` gives the counts as JSON or rows, and the dashboard as plain | ✅ | `dart test --name 'IK-OPTS-3'` |
 | IK-OPTS-4 | `:scan --output` writes every project's tests as one table after the traversal | ✅ | `dart test --name 'IK-OPTS-4'` |
@@ -620,3 +549,18 @@ workspace.
 | IK-MIG-6 | `:show` finds a migrated issue by its old test entry id and by `<repo>#<number>` | ✅ | `dart test --name 'IK-MIG-6'` |
 | IK-MIG-7 | a workspace without `issue_tracking:` has nothing to migrate | ✅ | `dart test --name 'IK-MIG-7'` |
 | IK-MIG-8 | `writeMigratedMarker` keeps the comments and replaces an earlier marker | ✅ | `dart test --name 'IK-MIG-8'` |
+
+## 20. Export, snapshot and init
+
+**Test file:** `test/v2/export_snapshot_init_test.dart` (`:export` and `:snapshot` on the issue items of the quest fixture, live and archived issues in two quests, without a token; `:init` on tom_github_api's `FakeGitHubServer` behind a client serving the repository labels)
+
+| ID | Description | Status | Run |
+| --- | --- | --- | --- |
+| IK-XSI-1 | `:export` writes the open issue items in every format, without a token | ✅ | `dart test --name 'IK-XSI-1'` |
+| IK-XSI-2 | `:export` filters by quest, product, status, severity, tags and test entry project; `--archived` adds the archive | ✅ | `dart test --name 'IK-XSI-2'` |
+| IK-XSI-3 | `:export` needs `--output` and refuses an unknown format; `-n` names the file | ✅ | `dart test --name 'IK-XSI-3'` |
+| IK-XSI-4 | `:snapshot` writes every quest's issue items, archived ones included, as stored, into one file per run | ✅ | `dart test --name 'IK-XSI-4'` |
+| IK-XSI-5 | `:snapshot --output` names the folder; without a folder or under `-n` nothing is written | ✅ | `dart test --name 'IK-XSI-5'` |
+| IK-XSI-6 | `:init` creates the intake's and the mirror's labels in the incoming repositories, keeps those there, skips one it cannot read | ✅ | `dart test --name 'IK-XSI-6'` |
+| IK-XSI-7 | `:init --force` updates the labels there; `-n` writes nothing; `--quest`; refused without a token | ✅ | `dart test --name 'IK-XSI-7'` |
+| IK-XSI-8 | `:import` is no command any more | ✅ | `dart test --name 'IK-XSI-8'` |

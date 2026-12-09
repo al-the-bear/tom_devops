@@ -1263,3 +1263,269 @@ class MigrateIssuesExecutor extends _QuestIssueExecutor {
     );
   }
 }
+
+// =============================================================================
+// Export, snapshot and the incoming repositories' labels
+// =============================================================================
+
+/// The columns of `:export` in the table formats.
+const _exportColumns = [
+  'id',
+  'status',
+  'severity',
+  'quest',
+  'product',
+  'title',
+  'archived',
+  'tags',
+  'labels',
+  'reporter',
+  'report',
+  'tests',
+  'created',
+  'updated',
+];
+
+/// [i] as `:export` writes it: the test entries a list of
+/// `{project, module, ids}` for JSON ([structured]), else one
+/// `<project>(<module>): <ids>` per entry.
+Map<String, Object?> _exportRecord(QuestIssue i, {required bool structured}) {
+  final x = i.issue;
+  final report = x.report;
+  return {
+    'id': i.id,
+    'status': i.status,
+    'severity': x.effectiveSeverity.name,
+    'quest': i.quest,
+    'product': i.product,
+    'title': i.item.headline,
+    'archived': i.archived,
+    'tags': i.item.tags,
+    'labels': x.labels,
+    'reporter': x.reporter?['login'] ?? x.reporter?['name'],
+    'report': report == null
+        ? null
+        : report['url'] ?? '${report['repo']}#${report['number']}',
+    'tests': structured
+        ? [
+            for (final t in x.tests)
+              {
+                'project': t['project'],
+                'module': ?t['module'],
+                'ids': t['ids'] ?? const [],
+              },
+          ]
+        : [
+            for (final t in x.tests)
+              '${t['project']}${t['module'] == null ? '' : '(${t['module']})'}: '
+                  '${((t['ids'] as List?) ?? const []).join(',')}',
+          ],
+    'created': i.item.created == null ? null : _day(i.item.created!),
+    'updated': i.item.updated == null ? null : _day(i.item.updated!),
+  };
+}
+
+/// `issuekit :export --output <format>[:<file>]`: the quests' issue items as
+/// CSV, JSON, Markdown or plain text, one record per issue (its id, flow
+/// status, severity, quest, product, title, archive state, tags, labels,
+/// reporter, report, test entries and dates); filtered like `:list`
+/// (`--quest`, `--product`, `--state`, `--severity`, `--tags`, `--all`,
+/// `--archived`) and by a test entry's project (`--project`).
+class ExportExecutor extends _QuestIssueExecutor {
+  ExportExecutor(QuestIssuesFor issuesFor, {this.projects})
+    : super(issuesFor, 'export');
+
+  /// Resolves `--project` to a project id; null takes the value as given.
+  final ProjectIdResolver? projects;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final o = await _resolveProject(
+      _optionsWithProject(args, command),
+      projects,
+    );
+    final output = o['output'] as String?;
+    if (output == null || output.trim().isEmpty) {
+      throw QuestIssueException(
+        'Missing required option: --output=<format> or '
+        '--output=<format>:<file> (csv, json, md, plain)',
+      );
+    }
+    final (:spec, :error) = _outputSpec(output);
+    if (error != null) throw QuestIssueException(error);
+    final state = o['state'] as String?;
+    final severity = o['severity'] as String?;
+    final product = o['product'] as String?;
+    final project = o['project'] as String?;
+    final tags = _splitTags(o['tags'] as String?);
+    final all = o['all'] == true || o['archived'] == true;
+    final facet = issues.facets.issue;
+    final list = [
+      for (final i in _issuesFor(issues, o))
+        if ((state == null || i.status == state) &&
+            (state != null || all || !facet.isEnd(i.status)) &&
+            (severity == null || i.issue.effectiveSeverity.name == severity) &&
+            (product == null || i.product == product) &&
+            (project == null ||
+                i.issue.tests.any((t) => t['project'] == project)) &&
+            tags.every(i.item.tags.contains))
+          i,
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    final structured = spec!.format == OutputFormat.json;
+    final records = [
+      for (final i in list) _exportRecord(i, structured: structured),
+    ];
+    return _emitOutput(
+      spec,
+      _renderRecords(records, _exportColumns, spec.format),
+      count: records.length,
+      what: 'issue(s)',
+      dryRun: args.dryRun,
+    );
+  }
+}
+
+/// `issuekit :snapshot [--output <folder>]`: every quest's issue items, live
+/// and archived, as they are stored (each with its quest, product, file and
+/// archive state), into one JSON file per run,
+/// `<folder>/issues_<yyyymmdd>_<hhmm>.json`; the folder is `--output`, else
+/// `snapshots/` of the tests clone (`issuekit: tests_clone:`).
+class SnapshotExecutor extends _QuestIssueExecutor {
+  SnapshotExecutor(
+    QuestIssuesFor issuesFor, {
+    this.testsClone,
+    DateTime Function()? now,
+  }) : now = now ?? DateTime.now,
+       super(issuesFor, 'snapshot');
+
+  /// The local clone of the tests repository, or null.
+  final String? testsClone;
+
+  /// The time the file is named and stamped with.
+  final DateTime Function() now;
+
+  /// The format name a snapshot file carries.
+  static const format = 'tom-issue-snapshot';
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final output = opts['output'] as String?;
+    final folder = output != null && output.isNotEmpty
+        ? output
+        : testsClone == null
+        ? null
+        : p.join(testsClone!, 'snapshots');
+    final list = issues.issues(includeArchived: true)
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final at = now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final name =
+        'issues_${at.year}${two(at.month)}${two(at.day)}_'
+        '${two(at.hour)}${two(at.minute)}.json';
+    if (folder == null) {
+      return preview(
+        'Snapshot of ${list.length} issue(s): no tests clone configured '
+        '(issuekit: tests_clone: in buildkit_master.yaml) and no --output, '
+        'nothing written.',
+      );
+    }
+    final path = p.join(folder, name);
+    if (args.dryRun) {
+      return preview(
+        '[DRY RUN] Would write a snapshot of ${list.length} issue(s) to $path',
+      );
+    }
+    final records = issues.records;
+    final doc = {
+      'format': format,
+      'format_version': 1,
+      'exported_at': at.toUtc().toIso8601String(),
+      'quests': [
+        for (final q
+            in records.quests.values.toList()
+              ..sort((a, b) => a.id.compareTo(b.id)))
+          {'id': q.id, 'key': q.key, 'products': q.products},
+      ],
+      'issues': [
+        for (final i in list)
+          {
+            'quest': i.quest,
+            'product': i.product,
+            'archived': i.archived,
+            'file': p.relative(i.file.path, from: issues.aiRoot),
+            'item': i.item.toMap(),
+          },
+      ],
+    };
+    File(path)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        '${JsonEncoder.withIndent('  ', (o) => o.toString()).convert(doc)}\n',
+      );
+    return ToolResult(
+      success: true,
+      processedCount: list.length,
+      itemResults: [
+        ItemResult.success(
+          path: path,
+          name: ':snapshot',
+          message: 'Wrote a snapshot of ${list.length} issue(s) to $path',
+        ),
+      ],
+    );
+  }
+}
+
+/// `issuekit :init [--quest <q>] [--force]`: the labels the intake and the
+/// mirror write (`tom-rejected`, `tom-status:<status>` per flow status) in
+/// the quests' incoming repositories; `--force` sets the colour and
+/// description of the labels that are there. Needs a GitHub token.
+class InitExecutor extends _QuestIssueExecutor {
+  InitExecutor(QuestIssuesFor issuesFor, this.reports)
+    : super(issuesFor, 'init');
+
+  final ReportDeskFor? reports;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final r =
+        reports ??
+        (throw QuestIssueException(
+          ':init reaches GitHub: it needs a GitHub token',
+        ));
+    final desk = await r(args, issues);
+    final quest = opts['quest'] as String?;
+    if (quest != null) issues.records.quest(quest);
+    final setups = await desk.initLabels(
+      quest: quest,
+      // `--force` is also a global option: tom_build_base's parser takes it
+      // there wherever it stands.
+      force: args.force || opts['force'] == true,
+      dryRun: args.dryRun,
+    );
+    final verb = args.dryRun ? 'Would create' : 'Created';
+    final lines = [
+      if (setups.isEmpty)
+        quest == null
+            ? 'No quest has an incoming repository'
+            : 'Quest $quest has no incoming repository',
+      for (final s in setups)
+        '${s.repo}: $verb ${s.created.length} label(s)'
+            '${s.updated.isEmpty ? '' : ', ${args.dryRun ? 'would update' : 'updated'} ${s.updated.length}'}'
+            ', ${s.kept.length} there already',
+      if (desk.unreadable.isNotEmpty)
+        'Not readable (skipped): ${desk.unreadable.join(', ')}',
+    ];
+    return ToolResult(
+      success: true,
+      processedCount: setups.length,
+      itemResults: [
+        ItemResult.success(
+          path: 'init',
+          name: ':init',
+          message: lines.join('\n'),
+        ),
+      ],
+    );
+  }
+}
