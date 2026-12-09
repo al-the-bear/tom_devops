@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:tom_github_api/tom_github_api.dart';
 import 'package:tom_issue_kit/src/config/issuekit_config.dart';
+import 'package:tom_issue_kit/src/quests/issue_migration.dart';
 import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
 import 'package:tom_issue_kit/src/quests/report_desk.dart';
 import 'package:tom_issue_kit/src/services/issue_service.dart';
@@ -150,6 +151,7 @@ Future<void> _runCli(List<String> normalizedArgs) async {
     // flow move and the commands on reports have their desk; without one the
     // commands on issue items still run and name :mirror for the reports.
     final hasToken = token.isNotEmpty;
+    final tracking = config.issueTracking;
     QuestIssueService issuesFor(CliArgs args) {
       final plain = workspaceQuestIssues(args);
       return hasToken
@@ -172,6 +174,19 @@ Future<void> _runCli(List<String> normalizedArgs) async {
                 client: client,
                 issues: issues,
                 intake: await workspaceIntake(args, issues),
+              )
+            : null,
+        // The old layout's issues move into the quests once
+        // (issues_in_quests.md § 8): :migrate-issues, or the first command
+        // that works on issues.
+        migration: hasToken && tracking != null
+            ? (args, issues) => IssueMigration(
+                client: client,
+                issuesRepo: tracking.issuesRepo,
+                testsRepo: tracking.testsRepo,
+                issues: issues,
+                workspaceRoot: args.root ?? workspaceRoot,
+                projectFolders: () => workspaceProjectFolders(args),
               )
             : null,
       ),

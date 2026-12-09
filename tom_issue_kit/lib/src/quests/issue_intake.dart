@@ -82,35 +82,15 @@ class IssueIntake {
     required String workspaceRoot,
     ProjectFolders? projectFolders,
   }) async {
-    final manifest = _manifest(workspaceRoot);
-    final known = <String>{};
-    final repoFolders = <String, String>{};
-    if (manifest != null) {
-      for (final e in manifest.entries) {
-        final slug = githubSlug(e.url);
-        if (slug == null) continue;
-        known.add(slug);
-        repoFolders[p.normalize(p.join(manifest.root, e.path))] = slug;
-      }
-    }
+    final repos = ReposMap.load(workspaceRoot);
+    final known = {...?repos?.slugs};
     final needProjects = records.quests.values.any(
       (q) => q.productProjects.values.any((ids) => ids.isNotEmpty),
     );
     final folders = needProjects && projectFolders != null
         ? await projectFolders()
         : const <String, String>{};
-
-    /// The repository of the deepest `repos.yaml` entry holding [folder].
-    String? repoOf(String folder) {
-      String? bestDir;
-      for (final dir in repoFolders.keys) {
-        if ((p.equals(folder, dir) || p.isWithin(dir, folder)) &&
-            (bestDir == null || dir.length > bestDir.length)) {
-          bestDir = dir;
-        }
-      }
-      return bestDir == null ? null : repoFolders[bestDir];
-    }
+    String? repoOf(String folder) => repos?.entryOf(folder)?.slug;
 
     final byQuest = <String, Set<String>>{};
     final products = <String, Map<String, Set<String>>>{};
@@ -133,23 +113,47 @@ class IssueIntake {
     }
     return IssueIntake._(byQuest, products, known);
   }
+}
 
-  static ({String root, List<({String path, String url})> entries})? _manifest(
-    String workspaceRoot,
-  ) {
+/// One entry of `repos.yaml`: its path (`.` for the root), its absolute
+/// folder and, for a GitHub origin, its `<owner>/<repo>`.
+typedef ReposEntry = ({String path, String folder, String? slug});
+
+/// The repositories of the root's `repos.yaml` (found at or above a
+/// workspace root), and which one holds a folder.
+class ReposMap {
+  ReposMap._(this.root, this.entries);
+
+  /// The folder holding `repos.yaml`.
+  final String root;
+
+  /// Every entry, the root's first.
+  final List<ReposEntry> entries;
+
+  /// Every GitHub repository of the entries.
+  Iterable<String> get slugs => [
+    for (final e in entries)
+      if (e.slug != null) e.slug!,
+  ];
+
+  /// The `repos.yaml` at or above [workspaceRoot], or null when there is
+  /// none or it does not read.
+  static ReposMap? load(String workspaceRoot) {
     var dir = p.normalize(p.absolute(workspaceRoot));
     while (true) {
       final file = File(p.join(dir, 'repos.yaml'));
       if (file.existsSync()) {
         try {
           final m = ReposManifest.parse(file.readAsStringSync());
-          return (
-            root: dir,
-            entries: [
-              (path: '.', url: m.rootUrl),
-              for (final e in m.entries) (path: e.path, url: e.url),
-            ],
+          ReposEntry entry(String path, String url) => (
+            path: path,
+            folder: p.normalize(p.join(dir, path)),
+            slug: githubSlug(url),
           );
+          return ReposMap._(dir, [
+            entry('.', m.rootUrl),
+            for (final e in m.entries) entry(e.path, e.url),
+          ]);
         } on ReposManifestException {
           return null;
         }
@@ -158,5 +162,18 @@ class IssueIntake {
       if (parent == dir) return null;
       dir = parent;
     }
+  }
+
+  /// The deepest entry whose folder holds [folder], or null.
+  ReposEntry? entryOf(String folder) {
+    final f = p.normalize(p.absolute(folder));
+    ReposEntry? best;
+    for (final e in entries) {
+      if ((p.equals(f, e.folder) || p.isWithin(e.folder, f)) &&
+          (best == null || e.folder.length > best.folder.length)) {
+        best = e;
+      }
+    }
+    return best;
   }
 }

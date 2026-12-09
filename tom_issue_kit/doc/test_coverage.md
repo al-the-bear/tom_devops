@@ -11,7 +11,7 @@ coverage and stable regression checks. It mirrors the coverage documents for
 > test files whose bodies contain their own `test('<ID>: …')` declarations
 > (e.g. `TA-alfkAq-PAR-1`, `VA-FTR-1`, `ALP-aliolU-PAR-7`). Those are scanner
 > input data, **not** registered issuekit tests, so the per-test-ID tables below
-> list only the real `IK-*` tests (346 total, matching `dart test`). The
+> list only the real `IK-*` tests (354 total, matching `dart test`). The
 > language fixtures (`IK-LANG-*`) embed their own `QK-alfkAH-<P>-LNK-1`-style
 > tests as scanner input in the same way. Each such test file carries the
 > comment `// issuekit: fixture-ids`, so issuekit's scanners skip it.
@@ -29,7 +29,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**346 passing**) is the count reported by
+The authoritative total below (**354 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `IK-<AREA>-<n>` convention (e.g. `IK-QI-1`), which is the stable
 handle for regression tracking.
@@ -58,7 +58,8 @@ handle for regression tracking.
 | 16 | [Issues kept in the quests](#16-issues-kept-in-the-quests) | 17 | 17✅ | `quests/quest_issue_service_test.dart` | `IK-QI` |
 | 17 | [Commands on issue items](#17-commands-on-issue-items) | 14 | 14✅ | `v2/quest_issue_commands_test.dart` | `IK-QCMD` |
 | 18 | [Intake and the mirror](#18-intake-and-the-mirror) | 12 | 12✅ | `v2/report_intake_test.dart` | `IK-RPT` |
-| — | **Total** | **346** | **346✅** | — | — |
+| 19 | [The migration of the old issues](#19-the-migration-of-the-old-issues) | 8 | 8✅ | `v2/migration_test.dart` | `IK-MIG` |
+| — | **Total** | **354** | **354✅** | — | — |
 
 ---
 
@@ -604,3 +605,18 @@ workspace.
 | IK-RPT-10 | without a token a move leaves the report and says so; `:mirror` catches up; the report commands need the token | ✅ | `dart test --name 'IK-RPT-10'` |
 | IK-RPT-11 | `:rename-issue` moves the report's label and body line | ✅ | `dart test --name 'IK-RPT-11'` |
 | IK-RPT-12 | a repository two quests take in: `:validate` finding and `:accept` without `--quest` refused; unowned repositories with open reports listed | ✅ | `dart test --name 'IK-RPT-12'` |
+
+## 19. The migration of the old issues
+
+**Test file:** `test/v2/migration_test.dart` (`:migrate-issues`, the automatic first run, the `migrated:` marker and `:show` by the old name, through issuekit's parser and `ToolRunner` on tom_github_api's `FakeGitHubServer`: the old repositories `o/issues` and `o/tests`, a quest whose product holds a Dart and a Go project, two quests working on one repository)
+
+| ID | Description | Status | Run |
+| --- | --- | --- | --- |
+| IK-MIG-1 | `--dry-run` says what a run would do and writes nothing | ✅ | `dart test --name 'IK-MIG-1'` |
+| IK-MIG-2 | a run migrates an open and a closed issue, rewrites their test ids in Dart and Go (a shared part), leaves the unassigned and the ambiguous issue, marks GitHub, writes the report and `migrated:` | ✅ | `dart test --name 'IK-MIG-2'` |
+| IK-MIG-3 | `--issue --quest` places an ambiguous issue; a later run leaves the migrated issues alone; a second report of the day is appended | ✅ | `dart test --name 'IK-MIG-3'` |
+| IK-MIG-4 | the first issue command migrates once; the marker keeps a later command from running it again | ✅ | `dart test --name 'IK-MIG-4'` |
+| IK-MIG-5 | without GitHub access the migration is pending: an issue command says so and goes on, `:migrate-issues` is refused | ✅ | `dart test --name 'IK-MIG-5'` |
+| IK-MIG-6 | `:show` finds a migrated issue by its old test entry id and by `<repo>#<number>` | ✅ | `dart test --name 'IK-MIG-6'` |
+| IK-MIG-7 | a workspace without `issue_tracking:` has nothing to migrate | ✅ | `dart test --name 'IK-MIG-7'` |
+| IK-MIG-8 | `writeMigratedMarker` keeps the comments and replaces an earlier marker | ✅ | `dart test --name 'IK-MIG-8'` |

@@ -21,6 +21,7 @@ class IssueTrackingConfig {
     required this.testsRepo,
     this.defaultSeverity = 'normal',
     this.defaultReporter,
+    this.migrated,
   });
 
   /// The GitHub repository for issues (e.g., 'al-the-bear/tom_issues').
@@ -34,6 +35,10 @@ class IssueTrackingConfig {
 
   /// Default reporter name.
   final String? defaultReporter;
+
+  /// When the issues of these repositories were migrated into the quests
+  /// (`migrated:`, build_tom `issues_in_quests.md` § 8); null until then.
+  final String? migrated;
 
   /// Parse from a map (from YAML).
   static IssueTrackingConfig? tryParse(Map<String, dynamic>? map) {
@@ -51,6 +56,7 @@ class IssueTrackingConfig {
       testsRepo: testsRepo,
       defaultSeverity: (map['default_severity'] as String?) ?? 'normal',
       defaultReporter: map['default_reporter'] as String?,
+      migrated: map['migrated']?.toString(),
     );
   }
 
@@ -300,4 +306,52 @@ class IssueKitConfig {
       if (yaml['name'] != null) 'name': '${yaml['name']}',
     });
   }
+}
+
+/// Writes `migrated: <date>` under `issuekit: issue_tracking:` of
+/// [buildkitMaster] (replacing an earlier `migrated:`), editing the text so
+/// every comment and the layout stay. Throws [StateError] when the file has
+/// no `issue_tracking:` under `issuekit:`.
+void writeMigratedMarker(File buildkitMaster, String date) {
+  final lines = buildkitMaster.readAsLinesSync();
+  int indentOf(String l) => l.length - l.trimLeft().length;
+  bool isContent(String l) =>
+      l.trim().isNotEmpty && !l.trimLeft().startsWith('#');
+  var inIssuekit = false;
+  var at = -1;
+  for (var i = 0; i < lines.length; i++) {
+    final l = lines[i];
+    if (!isContent(l)) continue;
+    if (indentOf(l) == 0) {
+      inIssuekit = RegExp(r'^issuekit:\s*(#.*)?$').hasMatch(l);
+      continue;
+    }
+    if (inIssuekit && RegExp(r'^\s+issue_tracking:\s*(#.*)?$').hasMatch(l)) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) {
+    throw StateError(
+      '${buildkitMaster.path} has no issue_tracking: under issuekit:',
+    );
+  }
+  final base = indentOf(lines[at]);
+  var childIndent = base + 2;
+  var last = at;
+  for (var i = at + 1; i < lines.length; i++) {
+    final l = lines[i];
+    if (!isContent(l)) continue;
+    if (indentOf(l) <= base) break;
+    if (last == at) childIndent = indentOf(l);
+    final m = RegExp(r'^\s+migrated:').firstMatch(l);
+    if (m != null && indentOf(l) == childIndent) {
+      lines[i] = '${' ' * childIndent}migrated: $date';
+      buildkitMaster.writeAsStringSync('${lines.join('\n')}\n');
+      return;
+    }
+    last = i;
+  }
+  lines.insert(last + 1, '${' ' * childIndent}migrated: $date');
+  buildkitMaster.writeAsStringSync('${lines.join('\n')}\n');
 }

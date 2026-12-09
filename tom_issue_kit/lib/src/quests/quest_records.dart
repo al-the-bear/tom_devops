@@ -18,6 +18,7 @@ class QuestRecord {
     this.productProjects = const {},
     this.intakeAdd = const [],
     this.intakeExclude = const [],
+    this.repositories = const [],
     this.folder,
     this.retired,
   });
@@ -40,6 +41,10 @@ class QuestRecord {
 
   /// `issue_intake.exclude`: repositories it does not take in.
   final List<String> intakeExclude;
+
+  /// The repositories it works on (`repositories:`), as `repos.yaml` names
+  /// them (an entry's `path`, `.` for the root).
+  final List<String> repositories;
 
   /// Its folder `_ai/quests/<quest>`; null for a retired quest.
   final String? folder;
@@ -103,6 +108,9 @@ class QuestRecords {
           },
           intakeAdd: slugs('add'),
           intakeExclude: slugs('exclude'),
+          repositories: [
+            for (final r in (doc['repositories'] as List? ?? const [])) '$r',
+          ],
           folder: dir.path,
         );
       }

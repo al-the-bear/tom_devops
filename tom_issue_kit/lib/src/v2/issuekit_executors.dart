@@ -17,9 +17,12 @@ import 'package:yaml/yaml.dart';
 import 'package:tom_github_api/tom_github_api.dart'
     show GitHubException, GitHubIssue;
 
-import '../config/issuekit_config.dart' show IssueKitConfig;
+import '../config/issuekit_config.dart'
+    show IssueKitConfig, writeMigratedMarker;
 import '../quests/issue_flow.dart';
 import '../quests/issue_intake.dart';
+import '../quests/issue_migration.dart';
+import '../quests/issue_ids.dart' show parseIssueId;
 import '../quests/quest_issue_service.dart';
 import '../quests/quest_records.dart';
 import '../quests/report_desk.dart';
@@ -479,20 +482,6 @@ String? _projectIdIn(String folder) {
 // =============================================================================
 // Test Management Executors
 // =============================================================================
-
-/// [content] with the test ID [from] replaced by [to] on [lines] (1-based),
-/// where it stands as a whole ID: `D4-PAR-1` is not part of `D4-PAR-15`.
-String rewriteTestId(String content, List<int> lines, String from, String to) {
-  final whole = RegExp(
-    '(?<![A-Za-z0-9_-])${RegExp.escape(from)}(?![A-Za-z0-9_-])',
-  );
-  final split = content.split('\n');
-  for (final line in lines) {
-    if (line < 1 || line > split.length) continue;
-    split[line - 1] = split[line - 1].replaceAll(whole, to);
-  }
-  return split.join('\n');
-}
 
 /// Executor for :promote command (build_tom `issues_in_quests.md` § 6.1).
 ///
@@ -1889,21 +1878,26 @@ Map<String, CommandExecutor> createIssuekitExecutors({
   ReportDeskFor? reports,
   IntakeFor? intake,
   ProjectFoldersFor? projectFolders,
+  MigrationFor? migration,
 }) {
   final testScanner = scanner ?? TestScanner();
+  final questIssues = issues ?? workspaceQuestIssues;
+  final gate = MigrationGate(questIssues, migration);
   return {
     for (final MapEntry(:key, :value) in _executors(
       service,
       testScanner,
       testsClone,
       projects,
-      issues ?? workspaceQuestIssues,
+      questIssues,
       reports,
       intake ?? workspaceIntake,
       projectFolders ?? workspaceProjectFolders,
+      migration,
     ).entries)
       key: ResultPrintingExecutor(
         value,
+        before: issueCommands.contains(key) ? gate.ensure : null,
         whenEmpty: const {
           'list': 'No issues match.',
           'search': 'No issues match.',
@@ -1922,10 +1916,14 @@ Map<String, CommandExecutor> createIssuekitExecutors({
 /// the message of a failure that has no items; the result itself is returned
 /// unchanged.
 class ResultPrintingExecutor extends CommandExecutor {
-  ResultPrintingExecutor(this.inner, {this.whenEmpty});
+  ResultPrintingExecutor(this.inner, {this.whenEmpty, this.before});
 
   /// The command's executor.
   final CommandExecutor inner;
+
+  /// Run once before the command's first project or its run without
+  /// traversal: the migration of the old issues ([MigrationGate]).
+  final Future<void> Function(CliArgs args)? before;
 
   /// Printed when the command succeeds without a result (an empty `:list`),
   /// so the run does not end in silence.
@@ -1935,8 +1933,10 @@ class ResultPrintingExecutor extends CommandExecutor {
   bool get handlesListMode => inner.handlesListMode;
 
   @override
-  Future<ItemResult> execute(CommandContext context, CliArgs args) =>
-      inner.execute(context, args);
+  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
+    await before?.call(args);
+    return inner.execute(context, args);
+  }
 
   /// The run summary lists failures only, so a successful closing result
   /// (`:verify`'s move to VERIFYING) is printed here.
@@ -1959,6 +1959,7 @@ class ResultPrintingExecutor extends CommandExecutor {
 
   @override
   Future<ToolResult> executeWithoutTraversal(CliArgs args) async {
+    await before?.call(args);
     final result = await inner.executeWithoutTraversal(args);
     if (result.success && result.itemResults.isEmpty && whenEmpty != null) {
       print(whenEmpty);
@@ -1991,6 +1992,7 @@ Map<String, CommandExecutor> _executors(
   ReportDeskFor? reports,
   IntakeFor intake,
   ProjectFoldersFor projectFolders,
+  MigrationFor? migration,
 ) {
   return {
     // Issues kept in the quests (QuestIssueService)
@@ -2027,6 +2029,7 @@ Map<String, CommandExecutor> _executors(
       projectFolders: projectFolders,
     ),
     'link': LinkExecutor(issues),
+    'migrate-issues': MigrateIssuesExecutor(issues, migration),
     'incoming': IncomingExecutor(issues, reports),
     'accept': AcceptExecutor(issues, reports),
     'reject': RejectExecutor(issues, reports),

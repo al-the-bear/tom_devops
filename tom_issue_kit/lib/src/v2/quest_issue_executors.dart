@@ -601,7 +601,12 @@ class ShowExecutor extends _QuestIssueExecutor {
 
   @override
   Future<ToolResult> run(issues, args, opts) async {
-    final id = positional(args, 0, 'issue id');
+    final ref = positional(args, 0, 'issue id');
+    // An old reference (`D4-42`, `tom_issues#42`) names a migrated issue.
+    final migrated = parseIssueId(ref) == null
+        ? issues.migratedFrom(ref)
+        : null;
+    final id = migrated?.id ?? ref;
     final r = issues.resolve(id);
     if (r.retiredQuest != null) {
       return preview('$id belongs to the retired quest ${r.retiredQuest}');
@@ -642,9 +647,11 @@ class ShowExecutor extends _QuestIssueExecutor {
     line('Candidate', x.candidate);
     line('Change items', x.changeItems);
     if (x.migratedFrom != null) {
+      final ids = (x.migratedFrom!['ids'] as List?)?.join(', ');
       line(
         'Migrated from',
-        '${x.migratedFrom!['repo']}#${x.migratedFrom!['number']}',
+        '${x.migratedFrom!['repo']}#${x.migratedFrom!['number']}'
+            '${ids == null || ids.isEmpty ? '' : ' (test entries $ids)'}',
       );
     }
     if (x.tests.isNotEmpty) {
@@ -1062,5 +1069,189 @@ class MirrorExecutor extends _ReportExecutor {
     ];
     final result = preview(lines.join('\n'));
     return r.failed.isEmpty ? result : ToolResult.failure(lines.join('\n'));
+  }
+}
+
+// =============================================================================
+// The migration of the old layout's issues (issues_in_quests.md § 8)
+// =============================================================================
+
+/// Gives the migration of the workspace [args] runs in; null when it cannot
+/// reach GitHub (no token).
+typedef MigrationFor =
+    IssueMigration Function(CliArgs args, QuestIssueService issues);
+
+/// The commands that work on issues: the first of them in a workspace whose
+/// `issue_tracking:` has no `migrated:` runs the migration before its own
+/// work.
+const issueCommands = {
+  'new',
+  'edit',
+  'analyze',
+  'assign',
+  'testing',
+  'verify',
+  'resolve',
+  'close',
+  'reopen',
+  'block',
+  'duplicate',
+  'wontfix',
+  'status',
+  'archive',
+  'move-issue',
+  'rename-issue',
+  'link',
+  'list',
+  'show',
+  'search',
+  'summary',
+  'incoming',
+  'accept',
+  'reject',
+  'mirror',
+  'scan',
+  'promote',
+  'validate',
+  'sync',
+  'aggregate',
+};
+
+/// The `buildkit_master.yaml` of the workspace [args] runs in, when its
+/// `issue_tracking:` names the old repositories and has no `migrated:`.
+Future<File?> _unmigrated(CliArgs args) async {
+  final root = _workspaceRoot(args);
+  final master = File(p.join(root, 'buildkit_master.yaml'));
+  if (!master.existsSync()) return null;
+  final tracking = (await IssueKitConfig.load(root)).issueTracking;
+  if (tracking == null || tracking.migrated != null) return null;
+  return master;
+}
+
+/// Writes [report] to `_ai/issues_migration.<yyyymmdd>.md` of [issues]'s
+/// `_ai` (a later run of the same day is appended); answers the path.
+String _writeMigrationReport(QuestIssueService issues, MigrationReport report) {
+  final t = report.at.toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final file = File(
+    p.join(
+      issues.aiRoot,
+      'issues_migration.${t.year}${two(t.month)}${two(t.day)}.md',
+    ),
+  );
+  final text = report.markdown();
+  file.writeAsStringSync(
+    file.existsSync()
+        ? '${file.readAsStringSync().trimRight()}\n\n---\n\n$text'
+        : text,
+  );
+  return file.path;
+}
+
+String _today() {
+  final t = DateTime.now();
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${t.year}-${two(t.month)}-${two(t.day)}';
+}
+
+/// Runs the migration once per process before the first command that works
+/// on issues (build_tom `issues_in_quests.md` § 8): when the workspace's
+/// `issue_tracking:` has no `migrated:` it migrates, writes the report and
+/// `migrated: <date>`, and prints what it did. Without GitHub access it
+/// says the migration is pending; a failure is printed and leaves the
+/// marker unwritten, the command goes on either way. Under `-n` it prints
+/// what a run would do.
+class MigrationGate {
+  MigrationGate(this.issuesFor, this.migration);
+
+  final QuestIssuesFor issuesFor;
+  final MigrationFor? migration;
+  Future<void>? _done;
+
+  Future<void> ensure(CliArgs args) => _done ??= _run(args);
+
+  Future<void> _run(CliArgs args) async {
+    final master = await _unmigrated(args);
+    if (master == null) return;
+    final make = migration;
+    if (make == null) {
+      print(
+        'The issues of the old issue repository are not migrated into the '
+        'quests yet: that needs a GitHub token (issuekit :migrate-issues).',
+      );
+      return;
+    }
+    try {
+      final issues = issuesFor(args);
+      final report = await make(args, issues).run(dryRun: args.dryRun);
+      if (args.dryRun) {
+        print(report.summary());
+        return;
+      }
+      final path = _writeMigrationReport(issues, report);
+      writeMigratedMarker(master, _today());
+      print('${report.summary()}\nReport: $path');
+    } on Exception catch (e) {
+      print(
+        'The issues migration did not run ($e): run issuekit :migrate-issues',
+      );
+    }
+  }
+}
+
+/// `issuekit :migrate-issues [-n] [--issue <n> --quest <q>]`: the issues of
+/// the old issue repository with a test entry move into their quests, their
+/// tests' ids in code with them; the report goes to
+/// `_ai/issues_migration.<yyyymmdd>.md`, and a full run writes
+/// `migrated: <date>` under `issue_tracking:`.
+class MigrateIssuesExecutor extends _QuestIssueExecutor {
+  MigrateIssuesExecutor(QuestIssuesFor issuesFor, this.migration)
+    : super(issuesFor, 'migrate-issues');
+
+  final MigrationFor? migration;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final make =
+        migration ??
+        (throw QuestIssueException(
+          ':migrate-issues reaches GitHub: it needs a GitHub token',
+        ));
+    final root = _workspaceRoot(args);
+    final master = File(p.join(root, 'buildkit_master.yaml'));
+    if ((await IssueKitConfig.load(root)).issueTracking == null) {
+      throw QuestIssueException(
+        'No issuekit: issue_tracking: in buildkit_master.yaml: there are no '
+        'old repositories to migrate',
+      );
+    }
+    final issueOption = opts['issue'];
+    final only = issueOption == null ? null : int.tryParse('$issueOption');
+    if (issueOption != null && only == null) {
+      throw QuestIssueException('--issue takes the old issue\'s number');
+    }
+    final quest = opts['quest'] as String?;
+    if (quest != null && only == null) {
+      throw QuestIssueException('--quest places one issue: give --issue');
+    }
+    final dryRun = args.dryRun || opts['dry-run'] == true;
+    final report = await make(
+      args,
+      issues,
+    ).run(dryRun: dryRun, only: only, quest: quest);
+    if (dryRun) return preview('[DRY RUN] ${report.summary()}');
+    final path = _writeMigrationReport(issues, report);
+    if (only == null) writeMigratedMarker(master, _today());
+    return ToolResult(
+      success: true,
+      processedCount: report.migrated.length,
+      itemResults: [
+        ItemResult.success(
+          path: path,
+          name: ':migrate-issues',
+          message: '${report.summary()}\nReport: $path',
+        ),
+      ],
+    );
   }
 }

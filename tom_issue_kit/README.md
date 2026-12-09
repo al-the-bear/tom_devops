@@ -121,10 +121,21 @@ clone of the tests repository: `:aggregate` writes the consolidated baseline
 and the regression report into it. Help and version run without a token, and
 so do the commands that touch only the workspace: the commands on issue items
 (`:new` … `:link`, `:list`, `:show`, `:search`, `:summary`), `:scan`,
-`:promote`, `:validate`, `:aggregate` and `:run-tests` without `--github`.
-With a token the commands on issue items also mirror every move to the
-item's GitHub report. `:incoming`, `:accept`, `:reject` and `:mirror`, and
-every other command, require one and a valid `issue_tracking` block.
+`:promote`, `:validate`, `:sync`, `:aggregate` and `:run-tests` without
+`--github`. With a token the commands on issue items also mirror every move to
+the item's GitHub report. `:incoming`, `:accept`, `:reject`, `:mirror` and
+`:migrate-issues`, and every other command, require one and a valid
+`issue_tracking` block.
+
+The issues of the old layout (GitHub issues in `issues_repo`, test entries in
+`tests_repo`) move into the quests once: the first command that works on
+issues runs the migration while `issue_tracking:` has no `migrated:`, and
+`:migrate-issues` runs it on demand (`--dry-run`; `--issue <n> --quest <q>`
+places an issue whose quest is not unique). It rewrites the migrated issues'
+test ids in code, writes `_ai/issues_migration.<yyyymmdd>.md` and
+`migrated: <date>`; `:show D4-42` and `:show tom_issues#42` find a migrated
+issue by its old name ([The migration of the old
+issues](doc/issue_tracking.md#the-migration-of-the-old-issues)).
 
 ---
 
@@ -243,6 +254,7 @@ repository belongs to one quest at most. These commands need a GitHub token.
 | `:accept <owner>/<repo>#<n>` | The issue item in the owning quest and product (`--quest`, `--product`, `--severity`, `--by`); the report labelled `tom-issue:<id>`, its body line and an *Accepted as* comment. Accepting it again changes nothing. |
 | `:reject <owner>/<repo>#<n> --reason <text>` | The reason commented, `tom-rejected`, the report closed. |
 | `:mirror` | Every accepted report level with its item: `tom-status:<status>`, closed at `closed`, `duplicate`, `wontfix` or when archived, reopened on a reopen (`--quest`). |
+| `:migrate-issues` | The old issue repository's issues with a test entry into their quests, their tests' ids rewritten (`--dry-run`, `--issue <n> --quest <q>`); also run by the first issue command until `migrated:` is written. |
 
 ```bash
 issuekit :incoming --quest tom_uam

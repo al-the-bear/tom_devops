@@ -282,6 +282,111 @@ class QuestIssueService {
     });
   }
 
+  /// Writes a migrated issue (build_tom `issues_in_quests.md` § 8) into
+  /// [quest] ([product]'s file, else the quest's own; the `-archived` sibling
+  /// when [archived]): its id allocated from [createdAt], its flow started at
+  /// `new` then, and moved to [status] now by the tool; [tests] and
+  /// [migratedFrom] written as given.
+  Future<QuestIssue> importMigrated({
+    required String quest,
+    String? product,
+    required String title,
+    String? description,
+    String? severity,
+    List<String> labels = const [],
+    String? reporterLogin,
+    required DateTime createdAt,
+    required String status,
+    bool archived = false,
+    List<Map<String, Object?>> tests = const [],
+    required Map<String, Object?> migratedFrom,
+  }) async {
+    final q = records.quest(quest);
+    _checkProduct(q, product);
+    if (!_flow.hasStatus(status)) {
+      throw QuestIssueException('"$status" is no issue status');
+    }
+    final now = _clock();
+    return IssueLock(q.folder!).run(() async {
+      final taken = [
+        for (final f in issueFilesIn(q.folder!))
+          for (final e in _parse(f).entries) e.id,
+      ];
+      final id = allocateIssueId(q.key!, createdAt, taken);
+      final entry = TomTodoProcess(
+        process: issueProcessId,
+        status: status,
+        history: [
+          TomTodoProcessMove(
+            status: _flow.start,
+            at: flowMoment(createdAt),
+            by: FlowActor.tool.name,
+          ),
+          if (status != _flow.start)
+            TomTodoProcessMove(
+              status: status,
+              at: flowMoment(now),
+              by: FlowActor.tool.name,
+            ),
+        ],
+      );
+      final core = coreStatusFor([entry], facets.of)!;
+      final item = TomItem.fromMap({
+        'id': id,
+        'item_types': [TomTodoItemTypes.issue],
+        'title': title.trim(),
+        'description': ?description,
+        'status': core.wire,
+        if (core == TomTodoStatus.completed) 'completed_date': _date(now),
+        'product': ?product,
+        'processes': [entry.toMap()],
+        'issue': {
+          'severity': ?severity,
+          if (reporterLogin != null) 'reporter': {'login': reporterLogin},
+          if (labels.isNotEmpty) 'labels': labels,
+          if (tests.isNotEmpty) 'tests': tests,
+          'migrated_from': migratedFrom,
+        },
+        'created': _date(createdAt),
+        'updated': _date(now),
+        'author': 'issuekit',
+        if (archived) 'archived': _date(now),
+      });
+      final file = _fileFor(q.id, product, archived: archived);
+      await _store(file).write(item);
+      return QuestIssue(item, file);
+    });
+  }
+
+  /// Every id of [quest]'s issue files, live and archived.
+  List<String> idsOf(String quest) => [
+    for (final f in issueFilesIn(records.quest(quest).folder!))
+      for (final e in _parse(f).entries) e.id,
+  ];
+
+  /// The issue migrated from [ref]: an old test entry id (`D4-42`) of its
+  /// `issue.migrated_from.ids`, or `<repo>#<number>` of the old issue (the
+  /// repository by its `<owner>/<repo>` or its name alone); null when none.
+  QuestIssue? migratedFrom(String ref) {
+    final hash = ref.lastIndexOf('#');
+    final repo = hash > 0 ? ref.substring(0, hash) : null;
+    final number = hash > 0 ? int.tryParse(ref.substring(hash + 1)) : null;
+    for (final i in issues(includeArchived: true)) {
+      final from = i.issue.migratedFrom;
+      if (from == null) continue;
+      if (repo != null && number != null) {
+        final r = '${from['repo']}';
+        if (from['number'] == number &&
+            (r == repo || r.split('/').last == repo)) {
+          return i;
+        }
+      } else if ((from['ids'] as List? ?? const []).contains(ref)) {
+        return i;
+      }
+    }
+    return null;
+  }
+
   // ─── the flow ───────────────────────────────────────────────────────────
 
   /// Moves issue [id]'s flow to [to] by [by], with an optional [note] (a

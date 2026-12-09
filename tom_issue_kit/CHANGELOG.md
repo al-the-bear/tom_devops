@@ -81,6 +81,18 @@
   regular ids for a conflict with a promoted test.
 - **`:rename-issue`** rewrites the issue's tests' ids in the sources of its
   entries' projects and in the entries.
+- **The migration of the old issues** (`:migrate-issues`, `IssueMigration`):
+  the issues of `issue_tracking: issues_repo` with a test entry in
+  `tests_repo` become issue items of the quest owning their projects (by
+  product, else by `repositories`), with `issue.migrated_from`; their tests'
+  ids in code take the new ids (a part two projects share keeps the project's
+  name); the old issues are marked `tom-issue:<id>` and their test entries
+  closed. The first command that works on issues runs it once while
+  `issue_tracking:` has no `migrated:` (needs a token), then writes
+  `migrated: <date>`; the report goes to `_ai/issues_migration.<yyyymmdd>.md`.
+  `:show` finds a migrated issue by its old name (`D4-42`, `tom_issues#42`).
+  `QuestRecord.repositories`; `ReposMap` reads `repos.yaml` for the intake and
+  the migration; `rewriteTestId` lives in `test_scanner.dart`.
 - `:show` no longer visits projects; `:list --repo`,
   `:edit --project/--module/--assignee` and `:link --test-id` are gone.
 

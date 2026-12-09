@@ -806,3 +806,17 @@ bool _rowNames(
       (names.contains(base) &&
           qualifier.split(RegExp(r'[\s>./:]+')).contains(suite));
 }
+
+/// [content] with the test ID [from] replaced by [to] on [lines] (1-based),
+/// where it stands as a whole ID: `D4-PAR-1` is not part of `D4-PAR-15`.
+String rewriteTestId(String content, List<int> lines, String from, String to) {
+  final whole = RegExp(
+    '(?<![A-Za-z0-9_-])${RegExp.escape(from)}(?![A-Za-z0-9_-])',
+  );
+  final split = content.split('\n');
+  for (final line in lines) {
+    if (line < 1 || line > split.length) continue;
+    split[line - 1] = split[line - 1].replaceAll(whole, to);
+  }
+  return split.join('\n');
+}

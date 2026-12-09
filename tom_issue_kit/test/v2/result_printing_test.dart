@@ -84,7 +84,7 @@ void main() {
       service: MockIssueService(),
       issues: (_) => issues,
     )['list']!;
-    final lines = await _printed(() => list.executeWithoutTraversal(CliArgs()));
+    final lines = await _printed(() => list.executeWithoutTraversal(CliArgs(root: fx.root.path)));
     final rows = lines.join('\n').split('\n').where((l) => l.contains(issue.id));
     expect(rows, hasLength(1));
     expect(rows.single, contains('Parser drops the last token'));
@@ -110,7 +110,7 @@ void main() {
       service: MockIssueService(),
       issues: (_) => fx.service(),
     )['list']!;
-    final lines = await _printed(() => list.executeWithoutTraversal(CliArgs()));
+    final lines = await _printed(() => list.executeWithoutTraversal(CliArgs(root: fx.root.path)));
     expect(lines, ['No issues match.']);
   });
 

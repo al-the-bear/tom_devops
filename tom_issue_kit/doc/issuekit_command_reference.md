@@ -34,6 +34,7 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [`:init`](#init)
    - [`:link`](#link)
    - [`:list`](#list)
+   - [`:migrate-issues`](#migrate-issues)
    - [`:mirror`](#mirror)
    - [`:move-issue`](#move-issue)
    - [`:new`](#new)
@@ -966,7 +967,49 @@ issuekit :list --quest tom_core --state new
 issuekit :list --all --archived --output=csv:issues.csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Examples](#list-examples) — [`:link`](#link) | [`:mirror`](#mirror)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Examples](#list-examples) — [`:link`](#link) | [`:migrate-issues`](#migrate-issues)
+
+---
+
+### :migrate-issues
+
+#### :migrate-issues options
+
+```text
+issuekit :migrate-issues [--dry-run] [--issue <number> --quest <quest>]
+```
+
+| Option | Description |
+| --- | --- |
+| `--dry-run`, `-n` | Print what a run would do, write nothing |
+| `--issue <number>` | Only this issue of the old issue repository |
+| `--quest <quest>` | With `--issue`: the quest it goes to (for an issue whose quest is not unique) |
+
+#### :migrate-issues summary
+
+Moves the issues of the old layout — the issues of `issue_tracking: issues_repo` that have a test entry in `tests_repo` — into the quests that own their projects, as issue items with `issue.migrated_from`; rewrites their tests' ids in code (`<PROJECT_ID>-<n>[-<part>]` → `<new id>[-<part>]`, a part two projects share `<new id>-<PROJECT_ID>-<part>` in all but the first); marks the old issues `tom-issue:<id>` with the body line and a comment and closes their test entries with a comment. An issue without a test entry stays an open report; an issue whose quest is not unique is listed and left. The report is printed and written to `_ai/issues_migration.<yyyymmdd>.md`; a full run (without `--issue`) writes `migrated: <date>` under `issue_tracking:` in `buildkit_master.yaml`. An issue already marked `tom-issue:` is not migrated again.
+
+The first command that works on issues runs the same migration by itself while `issue_tracking:` has no `migrated:`, so `:migrate-issues` is for a preview (`-n`), a run on demand, and placing a left issue. It needs a GitHub token. The details: [The migration of the old issues](issue_tracking.md#the-migration-of-the-old-issues).
+
+```text
+$ issuekit :migrate-issues
+Issues migration: 2 migrated, 2 left, 3 test id(s) rewritten
+  #1 → ALP-agßmAB (quest alpha, testing)
+  #2 → ALP-agßmAC (quest alpha, closed, archived)
+  #3 left: no test entry: stays an open report in o/issues, an incoming repository no quest takes in until one adds it
+  #4 left: quest not unique (beta, gamma): place it with `:migrate-issues --issue 4 --quest <quest>`
+Report: /ws/_ai/issues_migration.20261209.md
+```
+
+#### :migrate-issues examples
+
+```bash
+issuekit :migrate-issues --dry-run
+issuekit :migrate-issues
+issuekit :migrate-issues --issue 4 --quest beta
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :migrate-issues: [Summary](#migrate-issues-summary) | [Examples](#migrate-issues-examples) — [`:list`](#list) | [`:mirror`](#mirror)
 
 ---
 
@@ -993,7 +1036,7 @@ issuekit :mirror
 issuekit :mirror --quest tom_uam
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :mirror: [Summary](#mirror-summary) | [Examples](#mirror-examples) — [`:list`](#list) | [`:move-issue`](#move-issue)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :mirror: [Summary](#mirror-summary) | [Examples](#mirror-examples) — [`:migrate-issues`](#migrate-issues) | [`:move-issue`](#move-issue)
 
 ---
 
@@ -1485,11 +1528,13 @@ issuekit :search parser --quest tom_d4rt --archived --output=md
 
 ```text
 issuekit :show <issue-id>
+issuekit :show <old test entry id>      # D4-42: a migrated issue
+issuekit :show <repo>#<number>          # tom_issues#42: a migrated issue
 ```
 
 #### :show summary
 
-Prints everything the issue item holds: quest, product and archive state, flow status and core status, severity, reporter, report, dates, tags, labels, context, expected, root cause, resolution, duplicate, candidate, change items, test entries (per project its module, the test ids of the last `:scan --update` with when it ran, and the specification sections its tests are derived from), the flow's history, its text and notes. An id of a retired quest names that quest; an id that resolves nowhere is refused.
+Prints everything the issue item holds: quest, product and archive state, flow status and core status, severity, reporter, report, dates, tags, labels, context, expected, root cause, resolution, duplicate, candidate, change items, test entries (per project its module, the test ids of the last `:scan --update` with when it ran, and the specification sections its tests are derived from), the flow's history, its text and notes. An id of a retired quest names that quest; an id that resolves nowhere is refused. A migrated issue is found by its old name too: an old test entry id (`D4-42`) or the old issue as `<repo>#<number>` (`tom_issues#42`, `al-the-bear/tom_issues#42`), by its `migrated_from`.
 
 #### :show examples
 

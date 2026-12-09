@@ -190,9 +190,20 @@ The mirror needs a GitHub token. Without one the commands on issue items still r
 
 **Internal issues.** An issue found inside the workspace is created in the quest directly (`:new`); it has `reporter.name` and no report, and never reaches GitHub.
 
+### The migration of the old issues
+
+A workspace of the old layout kept its issues as GitHub issues: the issues in the repository `issues_repo` and one test entry per project in `tests_repo` (`issuekit: issue_tracking:` in `buildkit_master.yaml`), titled `[<PROJECT_ID>-<number>] <title>` with the labels `project:<id>` and `module:<m>`. issuekit moves them into the quests by itself, once:
+
+- **When:** the first command that works on issues (`:new`, `:list`, `:show`, `:scan`, `:sync`, …) in a workspace whose `issue_tracking:` has no `migrated:` entry runs the migration before its own work and prints what it did; `issuekit :migrate-issues` runs it on demand. It ends by writing `migrated: <date>` under `issue_tracking:` (the file's comments and layout kept), so it never runs again by itself. It needs a GitHub token: without one an issue command says the migration is pending and goes on.
+- **Which issues:** every issue of `issues_repo` with a test entry in `tests_repo`. Its quest is the one whose product lists an entry's project (`products[].projects`), else the one whose `repositories` hold the repository of the project's folder (by `repos.yaml`); exactly one must match. An issue without a test entry stays an open report in its repository, which then is an incoming repository like any other (owned by no quest until one adds it, [Reports from outside](#reports-from-outside-the-intake-and-the-mirror)). An issue whose quest is not unique is listed and left: `issuekit :migrate-issues --issue <n> --quest <q>` places it.
+- **What it writes:** the issue item in its quest — in the product's file when its projects are one product's — with its id allocated from the old issue's creation time, the flow status from its state label (`closed` for a closed issue, which goes to the archive), the title, the text, `severity:` and the other labels, `reporter.login`, a test entry per old entry (`project`, `module`) and `issue.migrated_from` (`repo`, `number`, the old ids `ids: [D4-42, BK-42]`). The flow's history starts at `new` at the creation time and moves to the status by the tool. The old issue gets the label `tom-issue:<id>`, the line `Tom issue: <id> (quest <quest>)` at the end of its body and a comment; its test entries are closed with a comment naming the new id. An issue already labelled `tom-issue:` is not migrated again.
+- **Test ids in code:** only the ids of the migrated issues, in every language issuekit scans, in the projects of their test entries: `<PROJECT_ID>-<n>` becomes `<new id>` and `<PROJECT_ID>-<n>-<part>` becomes `<new id>-<part>`. When two projects carry the same part for one issue, the first project by name keeps it and the others take `<new id>-<PROJECT_ID>-<part>`, so a module part stays unique within the issue. The rewritten ids are recorded in the test entries. Regular ids of the same shape (`YFK-1`, `D4-7-Z-1` of an issue that was not migrated) are never touched.
+- **The report:** printed and written to `_ai/issues_migration.<yyyymmdd>.md` (a second run of the day is appended): what was migrated, what was left and why, and every rewritten id with its file and line. `--dry-run` (or `-n`) prints what a run would do and writes nothing.
+- **Finding a migrated issue by its old name:** `issuekit :show D4-42` and `:show tom_issues#42` (or `al-the-bear/tom_issues#42`) show the issue whose `migrated_from` names it.
+
 ### Commands on issue items
 
-`:new`, `:edit`, `:analyze`, `:assign`, `:testing`, `:verify`, `:resolve`, `:close`, `:reopen`, `:block`, `:duplicate`, `:wontfix`, `:status`, `:archive`, `:move-issue`, `:rename-issue`, `:link`, `:list`, `:show`, `:search` and `:summary` work on the issue items and need no GitHub token (with one, they mirror every move); `:incoming`, `:accept`, `:reject` and `:mirror` work on the reports and need it; `:validate` checks the issue files and the incoming repositories after its traversal. Each is described in the [command reference](issuekit_command_reference.md).
+`:new`, `:edit`, `:analyze`, `:assign`, `:testing`, `:verify`, `:resolve`, `:close`, `:reopen`, `:block`, `:duplicate`, `:wontfix`, `:status`, `:archive`, `:move-issue`, `:rename-issue`, `:link`, `:list`, `:show`, `:search` and `:summary` work on the issue items and need no GitHub token (with one, they mirror every move); `:incoming`, `:accept`, `:reject`, `:mirror` and `:migrate-issues` work on GitHub and need it; `:validate` checks the issue files and the incoming repositories after its traversal. Each is described in the [command reference](issuekit_command_reference.md).
 
 ---
 
@@ -1434,8 +1445,11 @@ issuekit:
     tests_repo: al-the-bear/tom_tests
     default_severity: normal
     default_reporter: alexis
+    migrated: 2026-12-09          # written by the migration of the old issues
   tests_clone: ../tom_tests       # optional: where :aggregate writes
 ```
+
+`issues_repo` and `tests_repo` are the repositories of the old layout. The migration reads them once and writes `migrated:` ([The migration of the old issues](#the-migration-of-the-old-issues)); after it, issuekit reads them only for the commands that still work there (`:export`, `:import`, `:init`, `:snapshot`, `:run-tests --github`).
 
 `tests_clone` is a local clone of the tests repository, absolute or relative to the workspace root: `:aggregate` writes the consolidated baseline (`baselines/consolidated_<MMDD_HHMM>.csv`) and the regression report (`reports/regression_report.md`) into it and commits nothing. Without it `:aggregate` only prints.
 
@@ -1457,7 +1471,7 @@ issuekit:
     token_file: ~/.tom/github_token
 ```
 
-`:scan`, `:promote`, `:aggregate` and a local `:run-tests` need no token.
+The commands on issue items, `:scan`, `:promote`, `:validate`, `:sync`, `:aggregate` and a local `:run-tests` need no token; `:incoming`, `:accept`, `:reject`, `:mirror`, `:migrate-issues` and the automatic migration need it.
 
 ### Label Mapping
 

@@ -275,6 +275,26 @@ const rejectOptions = <OptionDefinition>[
 /// Options for :mirror command.
 const mirrorOptions = <OptionDefinition>[_questOption];
 
+/// Options for :migrate-issues command.
+const migrateIssuesOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'issue',
+    description:
+        'Only this issue of the old issue repository (its number); with '
+        '--quest, an issue whose quest is not unique',
+    valueName: 'number',
+  ),
+  OptionDefinition.option(
+    name: 'quest',
+    description: 'With --issue: the quest the issue goes to',
+    valueName: 'quest',
+  ),
+  OptionDefinition.flag(
+    name: 'dry-run',
+    description: 'Show what a run would do, write nothing',
+  ),
+];
+
 // =============================================================================
 // Discovery and Query Command Options
 // =============================================================================
@@ -863,6 +883,21 @@ const mirrorCommand = CommandDefinition(
   examples: ['issuekit :mirror', 'issuekit :mirror --quest tom_uam'],
 );
 
+const migrateIssuesCommand = CommandDefinition(
+  name: 'migrate-issues',
+  description:
+      'Move the old issue repository\'s issues into the quests (once; the '
+      'first issue command runs it)',
+  options: migrateIssuesOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :migrate-issues --dry-run',
+    'issuekit :migrate-issues',
+    'issuekit :migrate-issues --issue 42 --quest tom_d4rt',
+  ],
+);
+
 // Discovery and Querying Commands
 
 
@@ -1048,6 +1083,7 @@ final issuekitTool = ToolDefinition(
     acceptCommand,
     rejectCommand,
     mirrorCommand,
+    migrateIssuesCommand,
     // Discovery and Querying
     listCommand,
     showCommand,
