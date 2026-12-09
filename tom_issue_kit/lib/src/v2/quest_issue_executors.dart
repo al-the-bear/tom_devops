@@ -1128,17 +1128,25 @@ Future<File?> _unmigrated(CliArgs args) async {
   return master;
 }
 
-/// Writes [report] to `_ai/issues_migration.<yyyymmdd>.md` of [issues]'s
-/// `_ai` (a later run of the same day is appended); answers the path.
-String _writeMigrationReport(QuestIssueService issues, MigrationReport report) {
+/// Writes [report] to `_ai/workspaces/<workspace>.issues_migration.<yyyymmdd>.md`
+/// of [issues]'s `_ai` (`<workspace>` the name of the workspace root's
+/// folder, as `_ai/workspaces/<workspace>.yaml` is named); a later run of the
+/// same day is appended. Answers the path.
+String _writeMigrationReport(
+  QuestIssueService issues,
+  MigrationReport report,
+  String workspaceRoot,
+) {
   final t = report.at.toLocal();
   String two(int v) => v.toString().padLeft(2, '0');
   final file = File(
     p.join(
       issues.aiRoot,
-      'issues_migration.${t.year}${two(t.month)}${two(t.day)}.md',
+      'workspaces',
+      '${p.basename(p.normalize(p.absolute(workspaceRoot)))}'
+          '.issues_migration.${t.year}${two(t.month)}${two(t.day)}.md',
     ),
-  );
+  )..parent.createSync(recursive: true);
   final text = report.markdown();
   file.writeAsStringSync(
     file.existsSync()
@@ -1188,7 +1196,7 @@ class MigrationGate {
         print(report.summary());
         return;
       }
-      final path = _writeMigrationReport(issues, report);
+      final path = _writeMigrationReport(issues, report, _workspaceRoot(args));
       writeMigratedMarker(master, _today());
       print('${report.summary()}\nReport: $path');
     } on Exception catch (e) {
@@ -1202,7 +1210,7 @@ class MigrationGate {
 /// `issuekit :migrate-issues [-n] [--issue <n> --quest <q>]`: the issues of
 /// the old issue repository with a test entry move into their quests, their
 /// tests' ids in code with them; the report goes to
-/// `_ai/issues_migration.<yyyymmdd>.md`, and a full run writes
+/// `_ai/workspaces/<workspace>.issues_migration.<yyyymmdd>.md`, and a full run writes
 /// `migrated: <date>` under `issue_tracking:`.
 class MigrateIssuesExecutor extends _QuestIssueExecutor {
   MigrateIssuesExecutor(QuestIssuesFor issuesFor, this.migration)
@@ -1240,7 +1248,7 @@ class MigrateIssuesExecutor extends _QuestIssueExecutor {
       issues,
     ).run(dryRun: dryRun, only: only, quest: quest);
     if (dryRun) return preview('[DRY RUN] ${report.summary()}');
-    final path = _writeMigrationReport(issues, report);
+    final path = _writeMigrationReport(issues, report, _workspaceRoot(args));
     if (only == null) writeMigratedMarker(master, _today());
     return ToolResult(
       success: true,

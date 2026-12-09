@@ -132,7 +132,7 @@ The issues of the old layout (GitHub issues in `issues_repo`, test entries in
 issues runs the migration while `issue_tracking:` has no `migrated:`, and
 `:migrate-issues` runs it on demand (`--dry-run`; `--issue <n> --quest <q>`
 places an issue whose quest is not unique). It rewrites the migrated issues'
-test ids in code, writes `_ai/issues_migration.<yyyymmdd>.md` and
+test ids in code, writes `_ai/workspaces/<workspace>.issues_migration.<yyyymmdd>.md` and
 `migrated: <date>`; `:show D4-42` and `:show tom_issues#42` find a migrated
 issue by its old name ([The migration of the old
 issues](doc/issue_tracking.md#the-migration-of-the-old-issues)).

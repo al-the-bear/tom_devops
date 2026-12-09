@@ -89,7 +89,7 @@ class MigrationReport {
 
   bool get isEmpty => migrated.isEmpty && left.isEmpty;
 
-  /// The report as Markdown (`_ai/issues_migration.<yyyymmdd>.md`).
+  /// The report as Markdown (`_ai/workspaces/<workspace>.issues_migration.<yyyymmdd>.md`).
   String markdown() {
     final b = StringBuffer()
       ..writeln('# Issues migration ${_day(at)}${dryRun ? ' (dry run)' : ''}')

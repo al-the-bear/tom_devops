@@ -987,7 +987,7 @@ issuekit :migrate-issues [--dry-run] [--issue <number> --quest <quest>]
 
 #### :migrate-issues summary
 
-Moves the issues of the old layout — the issues of `issue_tracking: issues_repo` that have a test entry in `tests_repo` — into the quests that own their projects, as issue items with `issue.migrated_from`; rewrites their tests' ids in code (`<PROJECT_ID>-<n>[-<part>]` → `<new id>[-<part>]`, a part two projects share `<new id>-<PROJECT_ID>-<part>` in all but the first); marks the old issues `tom-issue:<id>` with the body line and a comment and closes their test entries with a comment. An issue without a test entry stays an open report; an issue whose quest is not unique is listed and left. The report is printed and written to `_ai/issues_migration.<yyyymmdd>.md`; a full run (without `--issue`) writes `migrated: <date>` under `issue_tracking:` in `buildkit_master.yaml`. An issue already marked `tom-issue:` is not migrated again.
+Moves the issues of the old layout — the issues of `issue_tracking: issues_repo` that have a test entry in `tests_repo` — into the quests that own their projects, as issue items with `issue.migrated_from`; rewrites their tests' ids in code (`<PROJECT_ID>-<n>[-<part>]` → `<new id>[-<part>]`, a part two projects share `<new id>-<PROJECT_ID>-<part>` in all but the first); marks the old issues `tom-issue:<id>` with the body line and a comment and closes their test entries with a comment. An issue without a test entry stays an open report; an issue whose quest is not unique is listed and left. The report is printed and written to `_ai/workspaces/<workspace>.issues_migration.<yyyymmdd>.md`; a full run (without `--issue`) writes `migrated: <date>` under `issue_tracking:` in `buildkit_master.yaml`. An issue already marked `tom-issue:` is not migrated again.
 
 The first command that works on issues runs the same migration by itself while `issue_tracking:` has no `migrated:`, so `:migrate-issues` is for a preview (`-n`), a run on demand, and placing a left issue. It needs a GitHub token. The details: [The migration of the old issues](issue_tracking.md#the-migration-of-the-old-issues).
 
@@ -998,7 +998,7 @@ Issues migration: 2 migrated, 2 left, 3 test id(s) rewritten
   #2 → ALP-agßmAC (quest alpha, closed, archived)
   #3 left: no test entry: stays an open report in o/issues, an incoming repository no quest takes in until one adds it
   #4 left: quest not unique (beta, gamma): place it with `:migrate-issues --issue 4 --quest <quest>`
-Report: /ws/_ai/issues_migration.20261209.md
+Report: /ws/_ai/workspaces/ws.issues_migration.20261209.md
 ```
 
 #### :migrate-issues examples

@@ -293,7 +293,13 @@ func TestStub(t *testing.T) {}
 
     expect(out, contains('#3 left: no test entry'));
     expect(out, contains('#4 left: quest not unique (beta, gamma)'));
-    final report = File(p.join(fx.ai, 'issues_migration.20261209.md'));
+    final report = File(
+      p.join(
+        fx.ai,
+        'workspaces',
+        '${p.basename(fx.root.path)}.issues_migration.20261209.md',
+      ),
+    );
     final text = report.readAsStringSync();
     expect(text, contains('| #1 | `$_id1` | alpha (parser) | testing |'));
     expect(
@@ -346,7 +352,13 @@ func TestStub(t *testing.T) {}
       final (again, _) = await run([':migrate-issues', '-n']);
       expect(again, contains('0 migrated, 1 left'));
       expect(
-        File(p.join(fx.ai, 'issues_migration.20261209.md')).readAsStringSync(),
+        File(
+          p.join(
+            fx.ai,
+            'workspaces',
+            '${p.basename(fx.root.path)}.issues_migration.20261209.md',
+          ),
+        ).readAsStringSync(),
         contains('---'),
         reason: 'the second run of the day is appended',
       );

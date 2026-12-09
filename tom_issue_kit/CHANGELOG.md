@@ -89,7 +89,7 @@
   name); the old issues are marked `tom-issue:<id>` and their test entries
   closed. The first command that works on issues runs it once while
   `issue_tracking:` has no `migrated:` (needs a token), then writes
-  `migrated: <date>`; the report goes to `_ai/issues_migration.<yyyymmdd>.md`.
+  `migrated: <date>`; the report goes to `_ai/workspaces/<workspace>.issues_migration.<yyyymmdd>.md`.
   `:show` finds a migrated issue by its old name (`D4-42`, `tom_issues#42`).
   `QuestRecord.repositories`; `ReposMap` reads `repos.yaml` for the intake and
   the migration; `rewriteTestId` lives in `test_scanner.dart`.
