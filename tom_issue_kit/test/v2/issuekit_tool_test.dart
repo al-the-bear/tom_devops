@@ -15,7 +15,7 @@ import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
 class _MockIssueService extends Mock implements IssueService {}
 
 void main() {
-  group('IK-CLI-1: Tool Definition [2026-02-13]', () {
+  group('IK-CLI-G1: Tool Definition [2026-02-13]', () {
     test('IK-CLI-1: Tool has correct name and version', () {
       expect(issuekitTool.name, 'issuekit');
       expect(issuekitTool.version, isNotEmpty);
@@ -138,7 +138,7 @@ void main() {
     });
   });
 
-  group('IK-CLI-2: Command Options [2026-02-13]', () {
+  group('IK-CLI-G2: Command Options [2026-02-13]', () {
     test('IK-CLI-6: :new command has required options', () {
       final cmd = issuekitTool.commands.firstWhere((c) => c.name == 'new');
       final optionNames = cmd.options.map((o) => o.name).toSet();
@@ -192,7 +192,7 @@ void main() {
     });
   });
 
-  group('IK-CLI-3: Executor Registration [2026-02-13]', () {
+  group('IK-CLI-G3: Executor Registration [2026-02-13]', () {
     late _MockIssueService mockService;
 
     setUp(() {
@@ -218,7 +218,7 @@ void main() {
     });
   });
 
-  group('IK-CLI-4: Feature Gating [2026-01-01]', () {
+  group('IK-CLI-G4: Feature Gating [2026-01-01]', () {
     test('IK-CLI-NEG01: Tool definition does not register macro/define '
         'commands in static commands list', () {
       // :macro, :macros, :unmacro, :define, :defines, :undefine are built-in

@@ -560,7 +560,7 @@ void main() {
   // IK-EXE-EXP: ExportExecutor (additional)
   // ===========================================================================
 
-  group('IK-EXE-EXP: ExportExecutor additional [2026-02-15]', () {
+  group('IK-EXE-EXP-ADD: ExportExecutor additional [2026-02-15]', () {
     late ExportExecutor executor;
 
     setUp(() {
@@ -758,7 +758,7 @@ void main() {
   // IK-EXE-IMP: ImportExecutor (additional)
   // ===========================================================================
 
-  group('IK-EXE-IMP: ImportExecutor additional [2026-02-15]', () {
+  group('IK-EXE-IMP-ADD: ImportExecutor additional [2026-02-15]', () {
     late ImportExecutor executor;
     late Directory tempDir;
 
@@ -858,7 +858,7 @@ void main() {
   // IK-EXE-INIT: InitExecutor (defaults)
   // ===========================================================================
 
-  group('IK-EXE-INIT: InitExecutor additional [2026-02-15]', () {
+  group('IK-EXE-INIT-ADD: InitExecutor additional [2026-02-15]', () {
     late InitExecutor executor;
 
     setUp(() {
@@ -889,7 +889,7 @@ void main() {
   // IK-EXE-SNP: SnapshotExecutor (additional)
   // ===========================================================================
 
-  group('IK-EXE-SNP: SnapshotExecutor additional [2026-02-15]', () {
+  group('IK-EXE-SNP-ADD: SnapshotExecutor additional [2026-02-15]', () {
     late SnapshotExecutor executor;
 
     setUp(() {
