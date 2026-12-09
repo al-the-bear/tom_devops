@@ -325,6 +325,10 @@ void main() {
     fx.write('tom_beta/buildkit.yaml', 'project_id: TBETA\n');
     final (clean, r2) = await run([':validate']);
     expect(r2.success, isTrue, reason: clean);
-    expect(clean, contains('the issue files, ids and quest keys are in order'));
+    expect(
+      clean,
+      contains('the issue files, ids, quest keys and incoming repositories are in order'),
+    );
+    expect(clean, contains('not listed (no GitHub token)'));
   });
 }

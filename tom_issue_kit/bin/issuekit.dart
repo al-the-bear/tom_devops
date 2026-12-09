@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:tom_github_api/tom_github_api.dart';
 import 'package:tom_issue_kit/src/config/issuekit_config.dart';
+import 'package:tom_issue_kit/src/quests/quest_issue_service.dart';
+import 'package:tom_issue_kit/src/quests/report_desk.dart';
 import 'package:tom_issue_kit/src/services/issue_service.dart';
 import 'package:tom_issue_kit/src/services/project_ids.dart';
 import 'package:tom_issue_kit/src/v2/issuekit_executors.dart';
@@ -145,12 +147,34 @@ Future<void> _runCli(List<String> normalizedArgs) async {
     // (tom_build_base) so process-exit semantics stay identical across
     // buildkit/testkit/issuekit; it writes the summary to the runner's
     // markdown-aware output sink (we already run inside runWithConsoleMarkdown).
+    // With a token the issue items' GitHub reports are mirrored on every
+    // flow move and the commands on reports have their desk; without one the
+    // commands on issue items still run and name :mirror for the reports.
+    final hasToken = token.isNotEmpty;
+    QuestIssueService issuesFor(CliArgs args) {
+      final plain = workspaceQuestIssues(args);
+      return hasToken
+          ? workspaceQuestIssues(
+              args,
+              mirror: GitHubReportMirror(client, plain.facets),
+            )
+          : plain;
+    }
+
     final runner = ToolRunner(
       tool: issuekitTool,
       executors: createIssuekitExecutors(
         service: service,
         testsClone: config.testsCloneIn(workspaceRoot),
         projects: ProjectIdResolver(workspaceRoot),
+        issues: issuesFor,
+        reports: hasToken
+            ? (args, issues) async => ReportDesk(
+                client: client,
+                issues: issues,
+                intake: await workspaceIntake(args, issues),
+              )
+            : null,
       ),
     );
     await runner.runToCompletion(normalizedArgs);

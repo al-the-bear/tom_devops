@@ -14,12 +14,15 @@ import 'package:path/path.dart' as p;
 
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:yaml/yaml.dart';
-import 'package:tom_github_api/tom_github_api.dart' show GitHubIssue;
+import 'package:tom_github_api/tom_github_api.dart'
+    show GitHubException, GitHubIssue;
 
 import '../config/issuekit_config.dart' show IssueKitConfig;
 import '../quests/issue_flow.dart';
+import '../quests/issue_intake.dart';
 import '../quests/quest_issue_service.dart';
 import '../quests/quest_records.dart';
+import '../quests/report_desk.dart';
 import '../services/issue_service.dart';
 import '../services/project_ids.dart';
 import '../services/test_scanner.dart';
@@ -455,7 +458,19 @@ class ValidateExecutor extends CommandExecutor {
   /// that no quest key is a project id.
   final _projectIds = <String>{};
 
-  ValidateExecutor(this.scanner, this.issues);
+  /// The quests' incoming repositories, checked for double claims.
+  final IntakeFor intake;
+
+  /// Lists the unowned repositories with open reports; null without a
+  /// GitHub token (the listing is then left out).
+  final ReportDeskFor? reports;
+
+  ValidateExecutor(
+    this.scanner,
+    this.issues, {
+    this.intake = workspaceIntake,
+    this.reports,
+  });
 
   /// The `project_id` of the project in [folder] (its `buildkit.yaml`), or
   /// null.
@@ -478,8 +493,40 @@ class ValidateExecutor extends CommandExecutor {
     CliArgs args,
   ) async {
     final List<IssueFinding> findings;
+    final notes = <String>[];
     try {
-      findings = issues(args).validate(projectIds: _projectIds);
+      final service = issues(args);
+      findings = service.validate(projectIds: _projectIds);
+      final intakeRepos = await intake(args, service);
+      for (final MapEntry(key: repo, value: quests)
+          in intakeRepos.claims.entries) {
+        if (quests.length > 1) {
+          findings.add(
+            IssueFinding(
+              'intake-claimed-twice',
+              repo,
+              'an incoming repository of ${quests.join(' and ')}: a '
+                  'repository is taken in by one quest at most',
+            ),
+          );
+        }
+      }
+      final r = reports;
+      if (r == null) {
+        notes.add(
+          'Unowned repositories with open reports: not listed (no GitHub '
+          'token)',
+        );
+      } else {
+        final desk = await r(args, service);
+        final unowned = await desk.unowned();
+        for (final MapEntry(key: repo, value: n) in unowned.entries) {
+          notes.add('Unowned: $repo has $n open report(s) no quest takes in');
+        }
+        if (desk.unreadable.isNotEmpty) {
+          notes.add('Not readable (skipped): ${desk.unreadable.join(', ')}');
+        }
+      }
     } on QuestIssueException catch (e) {
       return ItemResult.failure(path: '_ai', name: 'issues', error: e.message);
     } on FlowFacetException catch (e) {
@@ -488,16 +535,22 @@ class ValidateExecutor extends CommandExecutor {
         name: 'issues',
         error: 'The issue flow facet: ${e.message}',
       );
+    } on GitHubException catch (e) {
+      return ItemResult.failure(path: '_ai', name: 'issues', error: 'GitHub: $e');
     }
+    final extra = notes.isEmpty ? '' : '\n${notes.join('\n')}';
     if (findings.isEmpty) {
       return ItemResult.success(
         path: '_ai',
         name: 'issues',
-        message: 'Issues: the issue files, ids and quest keys are in order',
+        message:
+            'Issues: the issue files, ids, quest keys and incoming '
+            'repositories are in order$extra',
       );
     }
     final text =
-        'Issues: ${findings.length} finding(s):\n${findings.join('\n')}';
+        'Issues: ${findings.length} finding(s):\n${findings.join('\n')}'
+        '$extra';
     return ItemResult(
       path: '_ai',
       name: 'issues',
@@ -1630,6 +1683,8 @@ Map<String, CommandExecutor> createIssuekitExecutors({
   String? testsClone,
   ProjectIdResolver? projects,
   QuestIssuesFor? issues,
+  ReportDeskFor? reports,
+  IntakeFor? intake,
 }) {
   final testScanner = scanner ?? TestScanner();
   return {
@@ -1639,6 +1694,8 @@ Map<String, CommandExecutor> createIssuekitExecutors({
       testsClone,
       projects,
       issues ?? workspaceQuestIssues,
+      reports,
+      intake ?? workspaceIntake,
     ).entries)
       key: ResultPrintingExecutor(
         value,
@@ -1726,6 +1783,8 @@ Map<String, CommandExecutor> _executors(
   String? testsClone,
   ProjectIdResolver? projects,
   QuestIssuesFor issues,
+  ReportDeskFor? reports,
+  IntakeFor intake,
 ) {
   return {
     // Issues kept in the quests (QuestIssueService)
@@ -1746,6 +1805,10 @@ Map<String, CommandExecutor> _executors(
     'move-issue': MoveIssueExecutor(issues),
     'rename-issue': RenameIssueExecutor(issues),
     'link': LinkExecutor(issues),
+    'incoming': IncomingExecutor(issues, reports),
+    'accept': AcceptExecutor(issues, reports),
+    'reject': RejectExecutor(issues, reports),
+    'mirror': MirrorExecutor(issues, reports),
     // Discovery and Querying
     'list': ListExecutor(issues),
     'show': ShowExecutor(issues),
@@ -1754,7 +1817,12 @@ Map<String, CommandExecutor> _executors(
     'summary': SummaryExecutor(issues),
     // Test Management
     'promote': PromoteExecutor(testScanner),
-    'validate': ValidateExecutor(testScanner, issues),
+    'validate': ValidateExecutor(
+      testScanner,
+      issues,
+      intake: intake,
+      reports: reports,
+    ),
     // Workflow Integration
     'sync': SyncExecutor(testScanner, service),
     'aggregate': AggregateExecutor(testScanner, testsClone: testsClone),

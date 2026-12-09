@@ -10,18 +10,44 @@ typedef QuestIssuesFor = QuestIssueService Function(CliArgs args);
 /// The issues of the workspace [args] runs in: the `_ai` folder at or above
 /// its root (`-R`, else `TOM_WORKSPACE_ROOT`, the nearest
 /// `buildkit_master.yaml`, the current directory).
-QuestIssueService workspaceQuestIssues(CliArgs args) {
-  final root =
-      args.root ??
-      IssueKitConfig.workspaceRootFor(
-        Directory.current.path,
-        Platform.environment,
-      );
+QuestIssueService workspaceQuestIssues(CliArgs args, {ReportMirror? mirror}) {
+  final root = _workspaceRoot(args);
   final ai = QuestRecords.findAiRoot(root);
   if (ai == null) {
     throw QuestIssueException('No _ai/quests folder at or above $root');
   }
-  return QuestIssueService(aiRoot: ai);
+  return QuestIssueService(aiRoot: ai, mirror: mirror);
+}
+
+String _workspaceRoot(CliArgs args) =>
+    args.root ??
+    IssueKitConfig.workspaceRootFor(
+      Directory.current.path,
+      Platform.environment,
+    );
+
+/// Gives the commands on GitHub reports their desk; null when no GitHub
+/// token is configured.
+typedef ReportDeskFor =
+    Future<ReportDesk> Function(CliArgs args, QuestIssueService issues);
+
+/// Gives the incoming repositories of the workspace's quests.
+typedef IntakeFor =
+    Future<IssueIntake> Function(CliArgs args, QuestIssueService issues);
+
+/// The incoming repositories of [issues]' quests: `repos.yaml` at or above
+/// the workspace root, and the projects' folders as `buildkit :projects`
+/// lists them (only when a product lists projects).
+Future<IssueIntake> workspaceIntake(CliArgs args, QuestIssueService issues) {
+  final root = _workspaceRoot(args);
+  return IssueIntake.load(
+    issues.records,
+    workspaceRoot: root,
+    projectFolders: () async => {
+      for (final x in await ProjectIdResolver.listWorkspace(root))
+        if (x.idFromBuildkit) x.id: x.absolutePath,
+    },
+  );
 }
 
 /// The base of the commands on quest issues: run once, without traversal.
@@ -51,6 +77,8 @@ abstract class _QuestIssueExecutor extends CommandExecutor {
       return ToolResult.failure('The issue flow facet: ${e.message}');
     } on ProjectIdException catch (e) {
       return ToolResult.failure(e.message);
+    } on GitHubException catch (e) {
+      return ToolResult.failure('GitHub: $e');
     }
   }
 
@@ -84,7 +112,9 @@ abstract class _QuestIssueExecutor extends CommandExecutor {
       ItemResult.success(
         path: issue.file.path,
         name: issue.id,
-        message: message,
+        message: issue.mirrorNote == null
+            ? message
+            : '$message\n${issue.id}: ${issue.mirrorNote}',
       ),
     ],
   );
@@ -716,3 +746,150 @@ String _day(DateTime? t) => t == null
     ? ''
     : '${t.year}-${t.month.toString().padLeft(2, '0')}-'
           '${t.day.toString().padLeft(2, '0')}';
+
+// ─── GitHub reports (build_tom issues_in_quests.md § 7) ─────────────────────
+
+/// The base of the commands on GitHub reports: they need a GitHub token.
+abstract class _ReportExecutor extends _QuestIssueExecutor {
+  _ReportExecutor(super.issuesFor, super.command, this.reports);
+
+  /// The desk; null without a GitHub token.
+  final ReportDeskFor? reports;
+
+  @override
+  Future<ToolResult> run(issues, args, opts) async {
+    final r = reports;
+    if (r == null) {
+      throw QuestIssueException(
+        ':$command reaches GitHub: set GITHUB_TOKEN or configure '
+        'issuekit: github_auth in buildkit_master.yaml',
+      );
+    }
+    return runDesk(await r(args, issues), issues, args, opts);
+  }
+
+  Future<ToolResult> runDesk(
+    ReportDesk desk,
+    QuestIssueService issues,
+    CliArgs args,
+    Map<String, dynamic> opts,
+  );
+}
+
+/// `issuekit :incoming [--quest <q>]`: the open reports not yet taken in.
+class IncomingExecutor extends _ReportExecutor {
+  IncomingExecutor(QuestIssuesFor issuesFor, ReportDeskFor? reports)
+    : super(issuesFor, 'incoming', reports);
+
+  @override
+  Future<ToolResult> runDesk(desk, issues, args, opts) async {
+    final quest = opts['quest'] as String?;
+    if (quest != null) issues.records.quest(quest);
+    final output = _outputSpec(opts['output'] as String?);
+    if (output.error != null) return ToolResult.failure(output.error!);
+    final reports = await desk.incoming(quest: quest);
+    final skipped = desk.unreadable.isEmpty
+        ? ''
+        : '\nNot readable (skipped): ${desk.unreadable.join(', ')}';
+    final records = [
+      for (final x in reports)
+        {
+          'report': '${x.repo}#${x.report.number}',
+          'quest': desk.intake.ownerOf(x.repo) ?? '-',
+          'author': x.report.user.login,
+          'title': x.report.title,
+        },
+    ];
+    const columns = ['report', 'quest', 'author', 'title'];
+    if (output.spec != null) {
+      return _emitOutput(
+        output.spec!,
+        _renderRecords(records, columns, output.spec!.format),
+        count: records.length,
+        what: 'report(s)',
+        dryRun: args.dryRun,
+      );
+    }
+    if (records.isEmpty) {
+      return preview('No incoming reports$skipped');
+    }
+    return preview(
+      '${_renderRecords(records, columns, OutputFormat.plain).trimRight()}'
+      '$skipped',
+    );
+  }
+}
+
+/// `issuekit :accept <owner>/<repo>#<n> [--quest] [--product] [--severity]`.
+class AcceptExecutor extends _ReportExecutor {
+  AcceptExecutor(QuestIssuesFor issuesFor, ReportDeskFor? reports)
+    : super(issuesFor, 'accept', reports);
+
+  @override
+  Future<ToolResult> runDesk(desk, issues, args, opts) async {
+    final ref = positional(args, 0, 'report (<owner>/<repo>#<number>)');
+    if (args.dryRun) {
+      return preview('[DRY RUN] Would accept $ref');
+    }
+    final r = await desk.accept(
+      ref,
+      quest: opts['quest'] as String?,
+      product: opts['product'] as String?,
+      severity: opts['severity'] as String?,
+      by: actor(opts),
+    );
+    return done(
+      r.issue,
+      r.already
+          ? '$ref was accepted as ${r.issue.id} already'
+          : 'Accepted $ref as ${r.issue.id} (quest ${r.issue.quest}'
+                '${r.issue.product == null ? '' : ', product ${r.issue.product}'})',
+    );
+  }
+}
+
+/// `issuekit :reject <owner>/<repo>#<n> --reason <text>`.
+class RejectExecutor extends _ReportExecutor {
+  RejectExecutor(QuestIssuesFor issuesFor, ReportDeskFor? reports)
+    : super(issuesFor, 'reject', reports);
+
+  @override
+  Future<ToolResult> runDesk(desk, issues, args, opts) async {
+    final ref = positional(args, 0, 'report (<owner>/<repo>#<number>)');
+    final reason = opts['reason'] as String?;
+    if (reason == null) {
+      throw QuestIssueException('Missing required option: --reason');
+    }
+    if (args.dryRun) return preview('[DRY RUN] Would reject $ref');
+    await desk.reject(ref, reason: reason);
+    return preview('Rejected $ref');
+  }
+}
+
+/// `issuekit :mirror [--quest <q>]`: every report level with its item.
+class MirrorExecutor extends _ReportExecutor {
+  MirrorExecutor(QuestIssuesFor issuesFor, ReportDeskFor? reports)
+    : super(issuesFor, 'mirror', reports);
+
+  @override
+  Future<ToolResult> runDesk(desk, issues, args, opts) async {
+    final quest = opts['quest'] as String?;
+    if (args.dryRun) {
+      final n = issues
+          .issues(quest: quest, includeArchived: true)
+          .where((i) => i.issue.report != null)
+          .length;
+      return preview('[DRY RUN] Would bring $n report(s) level');
+    }
+    final r = await desk.issues.mirrorAll(quest: quest);
+    final lines = [
+      r.changed.isEmpty
+          ? 'Every report is in step'
+          : 'Mirrored ${r.changed.length} report(s): '
+                '${r.changed.map((i) => i.id).join(', ')}',
+      for (final f in r.failed) '${f.id}: ${f.mirrorNote}',
+    ];
+    final result = preview(lines.join('\n'));
+    return r.failed.isEmpty ? result : ToolResult.failure(lines.join('\n'));
+  }
+}

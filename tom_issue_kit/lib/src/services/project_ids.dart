@@ -29,7 +29,7 @@ class ProjectIdResolver {
   ProjectIdResolver(
     this.workspaceRoot, {
     Future<List<ListedProject>> Function(String root)? listing,
-  }) : _listing = listing ?? _listWorkspace;
+  }) : _listing = listing ?? listWorkspace;
 
   /// The workspace whose projects are looked up.
   final String workspaceRoot;
@@ -37,10 +37,10 @@ class ProjectIdResolver {
   final Future<List<ListedProject>> Function(String root) _listing;
   Future<List<ListedProject>>? _projects;
 
-  /// The workspace's projects. The folder scanner tells stderr which folders
+  /// The projects of the workspace at [root]. The folder scanner tells stderr which folders
   /// a skip marker excludes; that is no output of the command that asked for
   /// a project, so stderr is discarded while the listing runs.
-  static Future<List<ListedProject>> _listWorkspace(String root) =>
+  static Future<List<ListedProject>> listWorkspace(String root) =>
       IOOverrides.runZoned(
         () => listProjects(
           ProjectTraversalInfo(

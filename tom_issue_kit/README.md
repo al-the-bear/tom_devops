@@ -38,7 +38,7 @@ resolved the original problem**. It fills the space that neither `testkit` nor
 | Layer | Where | Purpose |
 | --- | --- | --- |
 | **Issue items** | `_ai/quests/<quest>/issues.<quest>.todo.yaml` (the quest's own issues), `issues.<product>.<quest>.todo.yaml` (a product's), with `-archived` siblings | Every accepted issue: its text, severity, reporter, the projects it concerns (test entries), its candidate and change items, and its lifecycle — the state-only process `issue` ([`_ai/processes/issue/issue.flow.yaml`](../../../_ai/processes/issue/issue.flow.yaml)) in its `processes` entry. |
-| **GitHub** | `tom_issues` (public), `tom_tests` (private) | Reports from outside; the consolidated baselines, regression report and snapshots in `tom_tests`. |
+| **GitHub** | each quest's incoming repositories (`tom_issues`, its products' repositories), `tom_tests` (private) | Reports from outside, taken in with `:accept` and kept level with their issue items by the mirror; the consolidated baselines, regression report and snapshots in `tom_tests`. |
 | **Code** | project repos | The actual code and the tests, in any language testkit runs, that exercise the reported behaviour. |
 
 An issue id is the quest's key (`key:` in `_ai/quests/<quest>/quest.yaml`) and a
@@ -120,7 +120,9 @@ and the regression report into it. Help and version run without a token, and
 so do the commands that touch only the workspace: the commands on issue items
 (`:new` … `:link`, `:list`, `:show`, `:search`, `:summary`), `:scan`,
 `:promote`, `:validate`, `:aggregate` and `:run-tests` without `--github`.
-Every other command requires one and a valid `issue_tracking` block.
+With a token the commands on issue items also mirror every move to the
+item's GitHub report. `:incoming`, `:accept`, `:reject` and `:mirror`, and
+every other command, require one and a valid `issue_tracking` block.
 
 ---
 
@@ -224,6 +226,26 @@ issuekit :new "Memory leak in server" --quest tom_core --severity critical
 issuekit :analyze TC-alfkqd --root-cause "Unclosed stream" --project tom_core_server
 issuekit :verify TC-alfkqd --by agent
 issuekit :resolve TC-alfkqd --fix "Close the stream on dispose"
+```
+
+### Reports from outside — the intake and the mirror
+
+Each quest takes in the reports of its **incoming repositories**: the
+repositories (by `repos.yaml`) holding its products' projects, plus
+`issue_intake.add`, minus `issue_intake.exclude` in its `quest.yaml`; a
+repository belongs to one quest at most. These commands need a GitHub token.
+
+| Command | Effect |
+| --- | --- |
+| `:incoming` | The open reports not yet taken in (`--quest`, `--output`). |
+| `:accept <owner>/<repo>#<n>` | The issue item in the owning quest and product (`--quest`, `--product`, `--severity`, `--by`); the report labelled `tom-issue:<id>`, its body line and an *Accepted as* comment. Accepting it again changes nothing. |
+| `:reject <owner>/<repo>#<n> --reason <text>` | The reason commented, `tom-rejected`, the report closed. |
+| `:mirror` | Every accepted report level with its item: `tom-status:<status>`, closed at `closed`, `duplicate`, `wontfix` or when archived, reopened on a reopen (`--quest`). |
+
+```bash
+issuekit :incoming --quest tom_uam
+issuekit :accept al-the-bear/tom_uam#17 --severity high
+issuekit :mirror
 ```
 
 ### 2. Discovery and querying
@@ -334,12 +356,14 @@ executors.
 
 | Type | Role |
 | --- | --- |
-| `issuekitTool` | The `ToolDefinition` — declares all 31 `:commands`, their options and help topics. |
+| `issuekitTool` | The `ToolDefinition` — declares all 35 `:commands`, their options and help topics. |
 | `createIssuekitExecutors` | Builds the `CommandExecutor` map (one per command) bound to an `IssueService` and the workspace's `QuestIssueService`. |
 | `QuestIssueService` | The issue items of the quests: create, move by the issue flow, assign, edit, link, archive, move between products, rename, resolve ids (live, archived, retired quests) and validate. |
 | `FlowFacet`, `coreStatusFor` | The issue flow (`_ai/processes/issue/issue.flow.yaml`, bundled as `bundledIssueFlowYaml`): transitions and who makes them, and the core status an item's processes give. |
 | `allocateIssueId`, `issueDateCode`, `parseIssueId` | Issue ids: the quest key and the date code, a clash letter on a clash ignoring case. |
-| `QuestRecords` | The quests' keys and products (`quest.yaml`) and the keys retired quests reserve (`_ai/quest_repos/`). |
+| `QuestRecords` | The quests' keys, products and `issue_intake` (`quest.yaml`) and the keys retired quests reserve (`_ai/quest_repos/`). |
+| `IssueIntake` | The quests' incoming repositories (from `repos.yaml`, the products' projects and `issue_intake`) and the claims on them. |
+| `ReportDesk`, `GitHubReportMirror` | The reports: `:incoming`, `:accept`, `:reject`, unowned repositories; the mirror every flow move calls. |
 | `IssueService` | The GitHub repositories — labels, the tests repository's files, the scanners' issue lookups. |
 | `IssueKitConfig` | Workspace configuration loaded from the `issuekit:` section of `buildkit_master.yaml` (`workspaceRootFor` finds the workspace); exposes `token`, `issueTracking`, `isValid`. |
 | `IssueTrackingConfig` | The `issues_repo` / `tests_repo` slugs. |

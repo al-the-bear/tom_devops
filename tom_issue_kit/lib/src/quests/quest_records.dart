@@ -15,6 +15,9 @@ class QuestRecord {
     required this.id,
     this.key,
     this.products = const [],
+    this.productProjects = const {},
+    this.intakeAdd = const [],
+    this.intakeExclude = const [],
     this.folder,
     this.retired,
   });
@@ -27,6 +30,16 @@ class QuestRecord {
 
   /// The ids of its products.
   final List<String> products;
+
+  /// Each product's buildkit project ids (`products[].projects`).
+  final Map<String, List<String>> productProjects;
+
+  /// `issue_intake.add`: repositories (`<owner>/<repo>`) whose reports it
+  /// takes in besides its products' repositories.
+  final List<String> intakeAdd;
+
+  /// `issue_intake.exclude`: repositories it does not take in.
+  final List<String> intakeExclude;
 
   /// Its folder `_ai/quests/<quest>`; null for a retired quest.
   final String? folder;
@@ -69,13 +82,27 @@ class QuestRecords {
         if (!record.existsSync()) continue;
         final id = p.basename(dir.path);
         final doc = _read(record);
+        final products = [
+          for (final prod in (doc['products'] as List? ?? const []))
+            if (prod is Map && prod['id'] != null) prod,
+        ];
+        final intake = doc['issue_intake'];
+        List<String> slugs(String key) => [
+          if (intake is Map)
+            for (final r in (intake[key] as List? ?? const [])) '$r',
+        ];
         quests[id] = QuestRecord(
           id: id,
           key: doc['key']?.toString(),
-          products: [
-            for (final prod in (doc['products'] as List? ?? const []))
-              if (prod is Map && prod['id'] != null) '${prod['id']}',
-          ],
+          products: [for (final prod in products) '${prod['id']}'],
+          productProjects: {
+            for (final prod in products)
+              '${prod['id']}': [
+                for (final x in (prod['projects'] as List? ?? const [])) '$x',
+              ],
+          },
+          intakeAdd: slugs('add'),
+          intakeExclude: slugs('exclude'),
           folder: dir.path,
         );
       }

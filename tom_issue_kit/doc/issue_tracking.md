@@ -137,9 +137,38 @@ An issue's lifecycle is the state-only process `issue` — the flow facet [`_ai/
 
 `closed`, `duplicate` and `wontfix` are the end statuses. While the flow is not at an end the item's core `status` is `in-progress`; `closed` makes it `completed`, `duplicate` and `wontfix` `cancelled`. A reopen leaves an end status — the only transitions that may — and moves an archived issue back to its live file. Every command that moves the flow checks the move and the actor (`--by user|agent|tool`, default `user`) against the facet and refuses anything else with the reason; `--note` adds a line `[<time>] issue: <from> → <to> (<by>): <note>` to the item's notes. An issue is changed through issuekit, not through the extension's generic flow tool.
 
+### Reports from outside: the intake and the mirror
+
+GitHub stays the place where people outside report problems. Each quest takes in the reports of its **incoming repositories**:
+
+- by default the GitHub repositories (the `origin` of the root's `repos.yaml` entries) that hold the projects of the quest's products (`products[].projects` in its `quest.yaml`);
+- plus and minus what the record says:
+
+  ```yaml
+  # _ai/quests/<quest>/quest.yaml
+  issue_intake:
+    add: [al-the-bear/tom_issues]
+    exclude: [al-the-bear/tom_basics]
+  ```
+
+- a repository is an incoming repository of one quest at most: `:validate` reports a repository two quests take in (`intake-claimed-twice`) and, with a GitHub token, lists the repositories of `repos.yaml` that no quest takes in but that hold open reports.
+
+| Command | What it does |
+| --- | --- |
+| `:incoming [--quest <q>]` | Lists the open reports of the incoming repositories that are neither accepted nor rejected |
+| `:accept <owner>/<repo>#<n>` | Creates the issue item in the owning quest (`--quest`, else the quest that takes the repository in) and product (`--product`, needed when the repository holds projects of several products; else the one whose projects it holds): flow at `new`, `issue.report` (`repo`, `number`, `url`), `reporter.login`, the report quoted with its link as the text. Then the report is labelled `tom-issue:<id>`, gets the line `Tom issue: <id> (quest <quest>)` at the end of its body and the comment _Accepted as `<id>`_. A report already labelled `tom-issue:<id>` answers that id and changes nothing |
+| `:reject <owner>/<repo>#<n> --reason <text>` | Comments the reason, labels the report `tom-rejected` and closes it; no item is created |
+| `:mirror [--quest <q>]` | Brings every report of the quests' issue items (archived ones included) level with its item; a run changes nothing that is already in step |
+
+**The mirror.** Every flow move of an issue item with a `report` — by any command — sets the report's label `tom-status:<status>`, replacing the previous `tom-status:` label, and records `issue.mirror` (`status`, `at`). `closed`, `duplicate` and `wontfix` close the report with a closing comment (the resolution, the original's id, or the note); a reopen reopens it with a comment. A report whose item is archived stays closed. Labels the mirror did not write (`needs-info`, the extension's `awaiting-confirmation`) stay as they are. `:rename-issue` moves the report's `tom-issue:` label and body line to the new id.
+
+The mirror needs a GitHub token. Without one the commands on issue items still run; a move of an item with a report says that its report is not mirrored, and `:mirror` brings it level later. `:incoming`, `:accept`, `:reject` and `:mirror` need the token. A repository the token cannot read is skipped and named.
+
+**Internal issues.** An issue found inside the workspace is created in the quest directly (`:new`); it has `reporter.name` and no report, and never reaches GitHub.
+
 ### Commands on issue items
 
-`:new`, `:edit`, `:analyze`, `:assign`, `:testing`, `:verify`, `:resolve`, `:close`, `:reopen`, `:block`, `:duplicate`, `:wontfix`, `:status`, `:archive`, `:move-issue`, `:rename-issue`, `:link`, `:list`, `:show`, `:search` and `:summary` work on the issue items and need no GitHub token; `:validate` checks the issue files after its traversal. Each is described in the [command reference](issuekit_command_reference.md).
+`:new`, `:edit`, `:analyze`, `:assign`, `:testing`, `:verify`, `:resolve`, `:close`, `:reopen`, `:block`, `:duplicate`, `:wontfix`, `:status`, `:archive`, `:move-issue`, `:rename-issue`, `:link`, `:list`, `:show`, `:search` and `:summary` work on the issue items and need no GitHub token (with one, they mirror every move); `:incoming`, `:accept`, `:reject` and `:mirror` work on the reports and need it; `:validate` checks the issue files and the incoming repositories after its traversal. Each is described in the [command reference](issuekit_command_reference.md).
 
 ---
 
@@ -213,7 +242,7 @@ graph TB
     end
 
     subgraph "GitHub"
-        TI["tom_issues<br/>Reports from outside"]
+        TI["Incoming repositories<br/>Reports from outside, mirrored"]
         TT["tom_tests<br/>Consolidated baselines, reports, snapshots"]
     end
 
@@ -229,15 +258,17 @@ graph TB
     IK -->|"scan for tests @code"| P2
     IK -->|"aggregate baselines + snapshots"| TT
     Reporter -->|"files a report"| TI
+    IK <-->|":accept, :reject, the mirror"| TI
 ```
 
 ### The Quests' Issue Files (@issues, @tests)
 
 Every accepted issue is an issue item in the quest that owns it, with its test entries — the projects and modules it concerns — in its `issue.tests` ([Issues Kept in the Quests](#issues-kept-in-the-quests)). This is the single source of truth for an issue and its project assignment. An issue's id names its quest, never a package or a repository.
 
-### `tom_issues` — Reports from Outside
+### Incoming Repositories — Reports from Outside
 
-- **Anyone can file a report.** This is the public-facing intake point; reporters see their report's status and comments.
+- **Anyone can file a report** in a quest's incoming repository (`tom_issues`, or a product's code repository). Reporters see their report's status — the `tom-status:<status>` label the mirror keeps — and the comments.
+- **A quest takes it in or rejects it** (`:accept`, `:reject`); an accepted report carries `tom-issue:<id>`.
 - **File attachments** (screenshots, logs, repro scripts) are attached directly to the report.
 - **Issue labels** map to lifecycle states (`new`, `analyzed`, `assigned`, `testing`, `verifying`, `resolved`) and severity (`severity:critical`, `severity:high`, etc.); `issuekit :init` sets them up.
 
@@ -1002,6 +1033,10 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 
 | Command | Description |
 | --- | --- |
+| `:incoming` | List the open reports of the quests' incoming repositories not yet taken in |
+| `:accept` | Take a report in: the issue item in the owning quest, the report labelled `tom-issue:<id>` |
+| `:reject` | Reject a report: the reason commented, the report closed |
+| `:mirror` | Bring every accepted report level with its issue item |
 | `:new` | Create an issue item in a quest (`--quest`, `--product`), its flow at `new` |
 | `:edit` | Edit an issue's fields |
 | `:analyze` | Record the analysis → `analyzed`; with `--project` its test entry → `assigned` |
@@ -1033,7 +1068,7 @@ For the complete command reference with detailed use cases, diagrams, and exampl
 | Command | Description |
 | --- | --- |
 | `:promote` | Promote a regular test to issue-linked (insert issue number) |
-| `:validate` | Check test ID uniqueness across the workspace, and the quests' issue files, ids and keys |
+| `:validate` | Check test ID uniqueness across the workspace, the quests' issue files, ids and keys, and the incoming repositories |
 
 ### Workflow Integration
 

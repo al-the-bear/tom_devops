@@ -33,6 +33,20 @@
   items well formed, keys and products right, the flow entry, ids unique
   ignoring case, quest keys apart from the visited projects' ids. It no
   longer looks issue numbers up on GitHub.
+- **The intake from GitHub and the status mirror.** A quest's incoming
+  repositories are the repositories (by `repos.yaml`) holding its products'
+  projects, plus `issue_intake.add`, minus `issue_intake.exclude` of its
+  `quest.yaml`. `:incoming` lists their open reports not yet taken in;
+  `:accept <owner>/<repo>#<n>` creates the issue item in the owning quest
+  and product (`issue.report`, `reporter.login`, the report quoted) and
+  marks the report (`tom-issue:<id>`, a body line, a comment), a second
+  accept changing nothing; `:reject` comments, labels `tom-rejected` and
+  closes. With a token every flow move mirrors the report
+  (`tom-status:<status>`, closed at an end or when archived, reopened on a
+  reopen, `issue.mirror` recorded); `:mirror` brings every report level.
+  `:rename-issue` moves the report's label. `:validate` refuses a repository
+  two quests take in and, with a token, lists unowned repositories with open
+  reports.
 - `:testing` and `:verify` are flow transitions; `:show` no longer visits
   projects; `:list --repo`, `:edit --project/--module/--assignee` and
   `:link --test-id` are gone.

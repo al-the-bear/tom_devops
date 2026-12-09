@@ -11,7 +11,7 @@ coverage and stable regression checks. It mirrors the coverage documents for
 > test files whose bodies contain their own `test('<ID>: …')` declarations
 > (e.g. `TA-*`, `VA-*`, `PR-*`). Those are scanner input data, **not** registered
 > issuekit tests, so the per-test-ID tables below list only the real `IK-*`
-> tests (308 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
+> tests (320 total, matching `dart test`). The language fixtures (`IK-LANG-*`)
 > embed their own `<P>-7-LNK-1`-style tests as scanner input in the same way.
 
 ## Status Legend
@@ -27,7 +27,7 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**308 passing**) is the count reported by
+The authoritative total below (**320 passing**) is the count reported by
 `dart test`. Per-file counts are the tests executed from each suite; test IDs
 follow the `IK-<AREA>-<n>` convention (e.g. `IK-QI-1`), which is the stable
 handle for regression tracking.
@@ -55,7 +55,8 @@ handle for regression tracking.
 | 15 | [Options and --project](#15-options-and---project) | 7 | 7✅ | `v2/options_test.dart` | `IK-OPTS` |
 | 16 | [Issues kept in the quests](#16-issues-kept-in-the-quests) | 17 | 17✅ | `quests/quest_issue_service_test.dart` | `IK-QI` |
 | 17 | [Commands on issue items](#17-commands-on-issue-items) | 10 | 10✅ | `v2/quest_issue_commands_test.dart` | `IK-QCMD` |
-| — | **Total** | **308** | **308✅** | — | — |
+| 18 | [Intake and the mirror](#18-intake-and-the-mirror) | 12 | 12✅ | `v2/report_intake_test.dart` | `IK-RPT` |
+| — | **Total** | **320** | **320✅** | — | — |
 
 ---
 
@@ -554,3 +555,22 @@ workspace.
 | IK-QCMD-8 | `:link` records the candidate and change items | ✅ | `dart test --name 'IK-QCMD-8'` |
 | IK-QCMD-9 | `:list` filters by status, severity, product and tags, and hides ended issues unless `--all` | ✅ | `dart test --name 'IK-QCMD-9'` |
 | IK-QCMD-10 | `:validate` reports the issue findings after the traversal, with the project ids of the projects it visited | ✅ | `dart test --name 'IK-QCMD-10'` |
+
+## 18. Intake and the mirror
+
+**Test file:** `test/v2/report_intake_test.dart` (`:incoming`, `:accept`, `:reject`, `:mirror` and the mirror on every move, through issuekit's parser and `ToolRunner` on tom_github_api's `FakeGitHubServer`; repos.yaml with a repository of two products, one of one product, one shared by two quests and one no quest takes in)
+
+| ID | Description | Status | Run |
+| --- | --- | --- | --- |
+| IK-RPT-1 | incoming repositories: the products' repositories plus `issue_intake.add`, minus `exclude`; the GitHub slug of either URL form | ✅ | `dart test --name 'IK-RPT-1'` |
+| IK-RPT-2 | `:incoming` lists the open reports not yet taken in, with their quest | ✅ | `dart test --name 'IK-RPT-2'` |
+| IK-RPT-3 | `:accept` creates the issue item in the product's file and marks the report (label, body line, comment, `tom-status:new`); a second `:accept` changes nothing | ✅ | `dart test --name 'IK-RPT-3'` |
+| IK-RPT-4 | a repository holding projects of two products needs `--product` | ✅ | `dart test --name 'IK-RPT-4'` |
+| IK-RPT-5 | `:reject` comments the reason, labels and closes the report; a rejected report is neither listed nor accepted | ✅ | `dart test --name 'IK-RPT-5'` |
+| IK-RPT-6 | a status round trip: every move sets `tom-status` (the old one removed, other labels kept); closing closes the report with the resolution | ✅ | `dart test --name 'IK-RPT-6'` |
+| IK-RPT-7 | a reopen reopens the report with a comment; an archived issue's report stays closed | ✅ | `dart test --name 'IK-RPT-7'` |
+| IK-RPT-8 | an internal issue has no report and reaches no GitHub | ✅ | `dart test --name 'IK-RPT-8'` |
+| IK-RPT-9 | `:mirror` brings a report changed by hand level; a second run writes nothing | ✅ | `dart test --name 'IK-RPT-9'` |
+| IK-RPT-10 | without a token a move leaves the report and says so; `:mirror` catches up; the report commands need the token | ✅ | `dart test --name 'IK-RPT-10'` |
+| IK-RPT-11 | `:rename-issue` moves the report's label and body line | ✅ | `dart test --name 'IK-RPT-11'` |
+| IK-RPT-12 | a repository two quests take in: `:validate` finding and `:accept` without `--quest` refused; unowned repositories with open reports listed | ✅ | `dart test --name 'IK-RPT-12'` |

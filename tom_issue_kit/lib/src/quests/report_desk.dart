@@ -1,0 +1,373 @@
+/// The GitHub side of the issues kept in the quests (build_tom
+/// `issues_in_quests.md` § 7): the reports in the quests' incoming
+/// repositories, taken in or rejected, and the mirror that keeps a report
+/// level with its issue item.
+library;
+
+import 'package:tom_github_api/tom_github_api.dart';
+
+import 'issue_flow.dart';
+import 'issue_intake.dart';
+import 'quest_issue_service.dart';
+
+/// The label that marks an accepted report: `tom-issue:<id>`.
+const String tomIssueLabelPrefix = 'tom-issue:';
+
+/// The label of a rejected report.
+const String tomRejectedLabel = 'tom-rejected';
+
+/// The mirror's status label: `tom-status:<status>`.
+const String tomStatusLabelPrefix = 'tom-status:';
+
+/// The line an accepted report's body gets.
+String tomIssueBodyLine(String id, String quest) =>
+    'Tom issue: $id (quest $quest)';
+
+/// The label names of [report].
+Set<String> _labels(GitHubIssue report) => {
+  for (final l in report.labels) l.name,
+};
+
+/// The id [report] was accepted as (its `tom-issue:` label), or null.
+String? acceptedId(GitHubIssue report) {
+  for (final l in _labels(report)) {
+    if (l.startsWith(tomIssueLabelPrefix)) {
+      return l.substring(tomIssueLabelPrefix.length);
+    }
+  }
+  return null;
+}
+
+/// Keeps a report level with its issue item through the GitHub API.
+class GitHubReportMirror implements ReportMirror {
+  GitHubReportMirror(this.client, this.facets, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final GitHubApiClient client;
+  final FlowFacets facets;
+  final DateTime Function() _clock;
+
+  /// Sets the report's `tom-status:<status>` (replacing the previous one),
+  /// closes it with the closing comment when the flow is at an end or the
+  /// issue is archived, reopens it with a comment otherwise. Labels it did
+  /// not write stay. Answers the `issue.mirror` record to write, or null
+  /// when the report and the record were in step already.
+  @override
+  Future<Map<String, Object?>?> mirror(QuestIssue issue, {String? note}) async {
+    final ref = _ref(issue);
+    if (ref == null) return null;
+    final report = await client.getIssue(
+      repoSlug: ref.repo,
+      number: ref.number,
+    );
+    final status = issue.status;
+    final label = '$tomStatusLabelPrefix$status';
+    final labels = _labels(report);
+    var changed = false;
+    for (final l in labels) {
+      if (l.startsWith(tomStatusLabelPrefix) && l != label) {
+        await client.removeLabelFromIssue(
+          repoSlug: ref.repo,
+          issueNumber: ref.number,
+          label: l,
+        );
+        changed = true;
+      }
+    }
+    if (!labels.contains(label)) {
+      await client.addLabelsToIssue(
+        repoSlug: ref.repo,
+        issueNumber: ref.number,
+        labels: [label],
+      );
+      changed = true;
+    }
+    final wantOpen = !issue.archived && !facets.issue.isEnd(status);
+    final isOpen = report.state == 'open';
+    if (wantOpen && !isOpen) {
+      await client.addComment(
+        repoSlug: ref.repo,
+        issueNumber: ref.number,
+        body: _reopenComment(issue, note),
+      );
+      await client.reopenIssue(repoSlug: ref.repo, number: ref.number);
+      changed = true;
+    } else if (!wantOpen && isOpen) {
+      await client.addComment(
+        repoSlug: ref.repo,
+        issueNumber: ref.number,
+        body: _closingComment(issue, note),
+      );
+      await client.closeIssue(repoSlug: ref.repo, number: ref.number);
+      changed = true;
+    }
+    if (!changed && issue.issue.mirror?['status'] == status) return null;
+    return {'status': status, 'at': flowMoment(_clock())};
+  }
+
+  /// Moves the report's `tom-issue:` label and body line from [oldId] to the
+  /// issue's id.
+  @override
+  Future<void> relabel(String oldId, QuestIssue issue) async {
+    final ref = _ref(issue);
+    if (ref == null) return;
+    final report = await client.getIssue(
+      repoSlug: ref.repo,
+      number: ref.number,
+    );
+    final old = '$tomIssueLabelPrefix$oldId';
+    if (_labels(report).contains(old)) {
+      await client.removeLabelFromIssue(
+        repoSlug: ref.repo,
+        issueNumber: ref.number,
+        label: old,
+      );
+    }
+    await client.addLabelsToIssue(
+      repoSlug: ref.repo,
+      issueNumber: ref.number,
+      labels: ['$tomIssueLabelPrefix${issue.id}'],
+    );
+    final body = report.body ?? '';
+    final oldLine = tomIssueBodyLine(oldId, issue.quest);
+    if (body.contains(oldLine)) {
+      await client.updateIssue(
+        repoSlug: ref.repo,
+        number: ref.number,
+        body: body.replaceAll(oldLine, tomIssueBodyLine(issue.id, issue.quest)),
+      );
+    }
+  }
+
+  static ReportRef? _ref(QuestIssue issue) {
+    final report = issue.issue.report;
+    final repo = report?['repo'];
+    final number = report?['number'];
+    if (repo is! String || number is! int) return null;
+    return (repo: repo, number: number);
+  }
+
+  String _closingComment(QuestIssue issue, String? note) {
+    final x = issue.issue;
+    final why = switch (issue.status) {
+      'duplicate' => 'as a duplicate of `${x.duplicateOf}`',
+      'wontfix' => 'as not to be fixed',
+      _ when issue.archived && !facets.issue.isEnd(issue.status) =>
+        'as archived',
+      _ => 'as fixed',
+    };
+    return [
+      'Closed $why (Tom issue `${issue.id}`, quest ${issue.quest}).',
+      if (issue.status == 'closed' && x.resolution != null)
+        'Resolution: ${x.resolution}',
+      if (note != null && note.trim().isNotEmpty) note.trim(),
+    ].join('\n\n');
+  }
+
+  String _reopenComment(QuestIssue issue, String? note) => [
+    'Reopened (Tom issue `${issue.id}`, quest ${issue.quest}).',
+    if (note != null && note.trim().isNotEmpty) note.trim(),
+  ].join('\n\n');
+}
+
+/// One open report not yet taken in.
+typedef IncomingReport = ({String repo, GitHubIssue report});
+
+/// The reports in the quests' incoming repositories: listed, accepted into
+/// the owning quest, rejected.
+class ReportDesk {
+  ReportDesk({
+    required this.client,
+    required this.issues,
+    required this.intake,
+  });
+
+  final GitHubApiClient client;
+  final QuestIssueService issues;
+  final IssueIntake intake;
+
+  /// The repositories the last listing could not read (not found, or not
+  /// readable with the token), skipped.
+  final List<String> unreadable = [];
+
+  /// The open reports of [repo], or null (and [repo] in [unreadable]) when it
+  /// cannot be read.
+  Future<List<GitHubIssue>?> _open(String repo) async {
+    try {
+      return await client.listAllIssues(repoSlug: repo, state: 'open');
+    } on GitHubNotFoundException {
+      unreadable.add(repo);
+      return null;
+    } on GitHubAuthException {
+      unreadable.add(repo);
+      return null;
+    }
+  }
+
+  /// The open reports of [quest]'s incoming repositories (every quest's when
+  /// null) that are neither accepted nor rejected.
+  Future<List<IncomingReport>> incoming({String? quest}) async {
+    final repos = quest == null
+        ? {for (final r in intake.byQuest.values) ...r}
+        : (intake.byQuest[quest] ?? const <String>{});
+    final out = <IncomingReport>[];
+    for (final repo in repos.toList()..sort()) {
+      for (final report in await _open(repo) ?? const <GitHubIssue>[]) {
+        final labels = _labels(report);
+        if (labels.contains(tomRejectedLabel) || acceptedId(report) != null) {
+          continue;
+        }
+        out.add((repo: repo, report: report));
+      }
+    }
+    return out;
+  }
+
+  /// Takes report [ref] (`<owner>/<repo>#<n>`) in: the issue item in the
+  /// owning quest ([quest], else the quest that takes the repository in) and
+  /// product ([product], else the one whose projects the repository holds),
+  /// then the report labelled `tom-issue:<id>`, the body line appended and
+  /// *Accepted as* commented. A report that carries `tom-issue:<id>` answers
+  /// that id and changes nothing (`already`).
+  Future<({QuestIssue issue, bool already})> accept(
+    String ref, {
+    String? quest,
+    String? product,
+    String? severity,
+    FlowActor by = FlowActor.user,
+  }) async {
+    final r =
+        parseReportRef(ref) ??
+        (throw QuestIssueException(
+          '"$ref" is no report: give <owner>/<repo>#<number>',
+        ));
+    final report = await client.getIssue(repoSlug: r.repo, number: r.number);
+    final accepted = acceptedId(report);
+    if (accepted != null) {
+      return (issue: issues.get(accepted), already: true);
+    }
+    if (_labels(report).contains(tomRejectedLabel)) {
+      throw QuestIssueException(
+        '$ref was rejected ($tomRejectedLabel): remove the label to accept it',
+      );
+    }
+    var issue = _itemOf(r);
+    if (issue == null) {
+      final owner = quest ?? intake.ownerOf(r.repo);
+      if (owner == null) {
+        final claims = intake.claims[r.repo];
+        throw QuestIssueException(
+          claims == null
+              ? 'No quest takes in ${r.repo}: give --quest, or add it to a '
+                    'quest\'s issue_intake'
+              : '${r.repo} is claimed by ${claims.join(' and ')}: give --quest',
+        );
+      }
+      final products = intake.productsIn(owner, r.repo);
+      final chosen =
+          product ??
+          switch (products.length) {
+            0 => null,
+            1 => products.single,
+            _ => throw QuestIssueException(
+              '${r.repo} holds projects of the products '
+              '${(products.toList()..sort()).join(', ')} of quest $owner: '
+              'give --product',
+            ),
+          };
+      final login = report.user.login;
+      issue = await issues.create(
+        quest: owner,
+        product: chosen,
+        title: report.title,
+        description: _quote(report),
+        severity: severity,
+        reporterLogin: login,
+        report: {'repo': r.repo, 'number': r.number, 'url': report.htmlUrl},
+        author: 'issuekit',
+        by: by,
+      );
+    }
+    await client.addLabelsToIssue(
+      repoSlug: r.repo,
+      issueNumber: r.number,
+      labels: ['$tomIssueLabelPrefix${issue.id}'],
+    );
+    final line = tomIssueBodyLine(issue.id, issue.quest);
+    final body = report.body ?? '';
+    if (!body.contains(line)) {
+      await client.updateIssue(
+        repoSlug: r.repo,
+        number: r.number,
+        body: body.trim().isEmpty ? line : '${body.trimRight()}\n\n$line',
+      );
+    }
+    await client.addComment(
+      repoSlug: r.repo,
+      issueNumber: r.number,
+      body: 'Accepted as `${issue.id}` (quest ${issue.quest}).',
+    );
+    return (issue: await issues.mirrorOne(issue.id), already: false);
+  }
+
+  /// Rejects report [ref]: the reason commented, `tom-rejected` labelled, the
+  /// report closed. An accepted report is refused.
+  Future<void> reject(String ref, {required String reason}) async {
+    final r =
+        parseReportRef(ref) ??
+        (throw QuestIssueException(
+          '"$ref" is no report: give <owner>/<repo>#<number>',
+        ));
+    if (reason.trim().isEmpty) {
+      throw QuestIssueException('A rejection names its reason (--reason)');
+    }
+    final report = await client.getIssue(repoSlug: r.repo, number: r.number);
+    final accepted = acceptedId(report);
+    if (accepted != null) {
+      throw QuestIssueException(
+        '$ref was accepted as $accepted: close the issue item instead',
+      );
+    }
+    await client.addComment(
+      repoSlug: r.repo,
+      issueNumber: r.number,
+      body: 'Rejected: ${reason.trim()}',
+    );
+    await client.addLabelsToIssue(
+      repoSlug: r.repo,
+      issueNumber: r.number,
+      labels: [tomRejectedLabel],
+    );
+    await client.closeIssue(repoSlug: r.repo, number: r.number);
+  }
+
+  /// The repositories of `repos.yaml` that no quest takes in but that hold
+  /// open reports, with their number.
+  Future<Map<String, int>> unowned() async {
+    final claims = intake.claims;
+    final out = <String, int>{};
+    for (final repo in intake.known.toList()..sort()) {
+      if (claims.containsKey(repo)) continue;
+      final open = await _open(repo);
+      if (open != null && open.isNotEmpty) out[repo] = open.length;
+    }
+    return out;
+  }
+
+  QuestIssue? _itemOf(ReportRef r) {
+    for (final i in issues.issues(includeArchived: true)) {
+      final report = i.issue.report;
+      if (report?['repo'] == r.repo && report?['number'] == r.number) return i;
+    }
+    return null;
+  }
+
+  static String _quote(GitHubIssue report) {
+    final body = (report.body ?? '').trim();
+    return [
+      if (body.isNotEmpty)
+        body.split('\n').map((l) => l.isEmpty ? '>' : '> $l').join('\n'),
+      'Reported by @${report.user.login} in ${report.htmlUrl}',
+    ].join('\n\n');
+  }
+}

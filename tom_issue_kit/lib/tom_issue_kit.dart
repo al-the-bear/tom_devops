@@ -34,8 +34,10 @@ export 'src/services/issue_service.dart';
 export 'src/quests/issue_files.dart';
 export 'src/quests/issue_flow.dart';
 export 'src/quests/issue_ids.dart';
+export 'src/quests/issue_intake.dart';
 export 'src/quests/quest_issue_service.dart';
 export 'src/quests/quest_records.dart';
+export 'src/quests/report_desk.dart';
 
 // Utilities
 export 'src/util/output_formatter.dart';

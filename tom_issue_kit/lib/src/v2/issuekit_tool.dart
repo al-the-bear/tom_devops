@@ -222,6 +222,52 @@ const moveIssueOptions = <OptionDefinition>[
   ),
 ];
 
+/// Options for :incoming command.
+const incomingOptions = <OptionDefinition>[
+  _questOption,
+  OptionDefinition.option(
+    name: 'output',
+    description: 'Output format: plain, csv, json, md, or <format>:<file>',
+    valueName: 'format',
+  ),
+];
+
+/// Options for :accept command.
+const acceptOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'quest',
+    description:
+        'The quest that takes it in (default: the quest whose incoming '
+        'repositories hold the report\'s repository)',
+    valueName: 'quest',
+  ),
+  OptionDefinition.option(
+    name: 'product',
+    description:
+        'The product it belongs to (needed when the repository holds projects '
+        'of several products)',
+    valueName: 'product',
+  ),
+  OptionDefinition.option(
+    name: 'severity',
+    description: 'Severity: critical, high, normal (default), low',
+    valueName: 'level',
+  ),
+  _byOption,
+];
+
+/// Options for :reject command.
+const rejectOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'reason',
+    description: 'Why it is rejected (required; commented on the report)',
+    valueName: 'text',
+  ),
+];
+
+/// Options for :mirror command.
+const mirrorOptions = <OptionDefinition>[_questOption];
+
 // =============================================================================
 // Discovery and Query Command Options
 // =============================================================================
@@ -742,6 +788,54 @@ const linkCommand = CommandDefinition(
 
 
 
+// GitHub reports (the intake and the mirror)
+const incomingCommand = CommandDefinition(
+  name: 'incoming',
+  description:
+      'List the open reports of the quests\' incoming repositories that are '
+      'not yet taken in',
+  options: incomingOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: ['issuekit :incoming', 'issuekit :incoming --quest tom_uam'],
+);
+
+const acceptCommand = CommandDefinition(
+  name: 'accept',
+  description:
+      'Take a GitHub report in: an issue item in the owning quest, the report '
+      'labelled tom-issue:<id>',
+  options: acceptOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :accept al-the-bear/tom_uam#17',
+    'issuekit :accept al-the-bear/tom_uam#17 --product tom_uam --severity high',
+  ],
+);
+
+const rejectCommand = CommandDefinition(
+  name: 'reject',
+  description: 'Reject a GitHub report: the reason commented, the report closed',
+  options: rejectOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :reject al-the-bear/tom_uam#18 --reason "Works as specified"',
+  ],
+);
+
+const mirrorCommand = CommandDefinition(
+  name: 'mirror',
+  description:
+      'Bring every accepted report level with its issue item (status label, '
+      'open or closed)',
+  options: mirrorOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: ['issuekit :mirror', 'issuekit :mirror --quest tom_uam'],
+);
+
 // Discovery and Querying Commands
 
 
@@ -915,6 +1009,11 @@ final issuekitTool = ToolDefinition(
     moveIssueCommand,
     renameIssueCommand,
     linkCommand,
+    // GitHub reports
+    incomingCommand,
+    acceptCommand,
+    rejectCommand,
+    mirrorCommand,
     // Discovery and Querying
     listCommand,
     showCommand,
@@ -945,6 +1044,7 @@ Configuration:
 
 Repositories:
   tom_issues — Public issue intake
+  _ai/quests/<quest>/quest.yaml issue_intake: {add, exclude} — a quest's incoming repositories
   tom_tests — Baselines, reports, snapshots
 
 Documentation:

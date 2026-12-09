@@ -19,6 +19,7 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [Convention-Based Test Linking](#convention-based-test-linking)
    - [Project Traversal Options](#project-traversal-options)
 2. [Commands](#commands)
+   - [`:accept`](#accept)
    - [`:aggregate`](#aggregate)
    - [`:analyze`](#analyze)
    - [`:archive`](#archive)
@@ -29,12 +30,15 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [`:edit`](#edit)
    - [`:export`](#export)
    - [`:import`](#import)
+   - [`:incoming`](#incoming)
    - [`:init`](#init)
    - [`:link`](#link)
    - [`:list`](#list)
+   - [`:mirror`](#mirror)
    - [`:move-issue`](#move-issue)
    - [`:new`](#new)
    - [`:promote`](#promote)
+   - [`:reject`](#reject)
    - [`:rename-issue`](#rename-issue)
    - [`:reopen`](#reopen)
    - [`:resolve`](#resolve)
@@ -89,7 +93,7 @@ graph TB
 | Place | Purpose |
 | --- | --- |
 | **The quests' issue files** | Every accepted issue (@issues) with its test entries (@tests) |
-| **`tom_issues`** (public) | Reports from outside |
+| **Incoming repositories** (`tom_issues`, products' repositories) | Reports from outside, taken in by `:accept`, kept level by the mirror |
 | **`tom_tests`** (private) | Consolidated baselines, regression reports, snapshots |
 | **Project repos** (public or private) | The actual code and tests (@code) |
 
@@ -297,6 +301,36 @@ API-based commands (`:new`, `:edit`, `:list`, `:search`, `:close`, `:reopen`, `:
 
 ## Commands
 
+### :accept
+
+#### :accept options
+
+```text
+issuekit :accept <owner>/<repo>#<number> [options]
+```
+
+| Option | Description |
+| --- | --- |
+| `--quest <quest>` | The quest that takes it in (default: the quest whose incoming repositories hold the repository) |
+| `--product <product>` | The product (needed when the repository holds projects of several products of the quest; default: the one whose projects it holds, else the quest's own issues) |
+| `--severity <level>` | `critical`, `high`, `normal` (default), `low` |
+| `--by <actor>` | Who takes it in: `user` (default), `agent` or `tool` |
+
+#### :accept summary
+
+Takes the report in: creates the issue item (flow at `new`, `issue.report` with repository, number and URL, `reporter.login` the report's author, the report's text quoted with its link as the item's text), labels the report `tom-issue:<id>`, appends `Tom issue: <id> (quest <quest>)` to its body, comments _Accepted as `<id>`_ and sets `tom-status:new`. A report already labelled `tom-issue:<id>` answers that id and changes nothing; a rejected report is refused; a repository two quests take in needs `--quest`. Needs a GitHub token (`GITHUB_TOKEN`, or `issuekit: github_auth` in `buildkit_master.yaml`).
+
+#### :accept examples
+
+```bash
+issuekit :accept al-the-bear/tom_uam#17
+issuekit :accept al-the-bear/tom_uam#17 --product tom_uam --severity high
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :accept: [Summary](#accept-summary) | [Examples](#accept-examples) — [`:aggregate`](#aggregate)
+
+---
+
 ### :aggregate
 
 #### :aggregate options
@@ -408,7 +442,7 @@ issuekit :aggregate -n
 issuekit :aggregate -l
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#aggregate-summary) | [Use Case](#aggregate-use-case) | [Examples](#aggregate-examples) — [`:analyze`](#analyze)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :aggregate: [Summary](#aggregate-summary) | [Use Case](#aggregate-use-case) | [Examples](#aggregate-examples) — [`:accept`](#accept) | [`:analyze`](#analyze)
 
 ---
 
@@ -725,7 +759,35 @@ issuekit :import audit_findings.csv --dry-run
 issuekit :import tests_backup.json --repo tests
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#import-summary) | [Use Case](#import-use-case) | [Examples](#import-examples) — [`:export`](#export) | [`:init`](#init)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :import: [Summary](#import-summary) | [Use Case](#import-use-case) | [Examples](#import-examples) — [`:export`](#export) | [`:incoming`](#incoming)
+
+---
+
+### :incoming
+
+#### :incoming options
+
+```text
+issuekit :incoming [--quest <quest>] [--output <format>]
+```
+
+| Option | Description |
+| --- | --- |
+| `--quest <quest>` | Only this quest's incoming repositories |
+| `--output <format>` | `plain`, `csv`, `json`, `md`, or `<format>:<file>` |
+
+#### :incoming summary
+
+Lists the open reports of the quests' incoming repositories that carry neither a `tom-issue:` nor the `tom-rejected` label: report (`<owner>/<repo>#<n>`), the quest that takes it in, author, title. A quest's incoming repositories are the repositories holding its products' projects plus `issue_intake.add`, minus `issue_intake.exclude` ([Reports from outside](issue_tracking.md#reports-from-outside-the-intake-and-the-mirror)). A repository the token cannot read is skipped and named. Needs a GitHub token (`GITHUB_TOKEN`, or `issuekit: github_auth` in `buildkit_master.yaml`).
+
+#### :incoming examples
+
+```bash
+issuekit :incoming
+issuekit :incoming --quest tom_uam --output=csv
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :incoming: [Summary](#incoming-summary) | [Examples](#incoming-examples) — [`:import`](#import) | [`:init`](#init)
 
 ---
 
@@ -837,7 +899,7 @@ issuekit :init --repo tests
 issuekit :init --force
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#init-summary) | [Use Case](#init-use-case) | [Examples](#init-examples) — [`:import`](#import) | [`:link`](#link)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :init: [Summary](#init-summary) | [Use Case](#init-use-case) | [Examples](#init-examples) — [`:incoming`](#incoming) | [`:link`](#link)
 
 ---
 
@@ -900,7 +962,34 @@ issuekit :list --quest tom_core --state new
 issuekit :list --all --archived --output=csv:issues.csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Examples](#list-examples) — [`:link`](#link) | [`:move-issue`](#move-issue)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :list: [Summary](#list-summary) | [Examples](#list-examples) — [`:link`](#link) | [`:mirror`](#mirror)
+
+---
+
+### :mirror
+
+#### :mirror options
+
+```text
+issuekit :mirror [--quest <quest>]
+```
+
+| Option | Description |
+| --- | --- |
+| `--quest <quest>` | Only this quest's issues |
+
+#### :mirror summary
+
+Brings the report of every issue item that has one (archived items included) level with the item: the label `tom-status:<status>` (the previous `tom-status:` label removed), the report closed when the flow is at `closed`, `duplicate` or `wontfix` or the item is archived, open otherwise, each change of state with a comment; `issue.mirror` records what was mirrored. Labels the mirror did not write stay. A run changes nothing that is already in step. Every flow move mirrors its issue by itself when a token is configured; `:mirror` catches up after moves made without one. Needs a GitHub token (`GITHUB_TOKEN`, or `issuekit: github_auth` in `buildkit_master.yaml`).
+
+#### :mirror examples
+
+```bash
+issuekit :mirror
+issuekit :mirror --quest tom_uam
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :mirror: [Summary](#mirror-summary) | [Examples](#mirror-examples) — [`:list`](#list) | [`:move-issue`](#move-issue)
 
 ---
 
@@ -928,7 +1017,7 @@ issuekit :move-issue TC-alfkqd --product tom_uam
 issuekit :move-issue TC-alfkqd --own
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :move-issue: [Summary](#move-issue-summary) | [Examples](#move-issue-examples) — [`:list`](#list) | [`:new`](#new)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :move-issue: [Summary](#move-issue-summary) | [Examples](#move-issue-examples) — [`:mirror`](#mirror) | [`:new`](#new)
 
 ---
 
@@ -1055,7 +1144,33 @@ issuekit :promote BK-BLD-3 --issue 56 --dry-run
 issuekit :promote CR-ENC-7 --issue 103
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#promote-summary) | [Use Case](#promote-use-case) | [Examples](#promote-examples) — [`:new`](#new) | [`:rename-issue`](#rename-issue)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :promote: [Summary](#promote-summary) | [Use Case](#promote-use-case) | [Examples](#promote-examples) — [`:new`](#new) | [`:reject`](#reject)
+
+---
+
+### :reject
+
+#### :reject options
+
+```text
+issuekit :reject <owner>/<repo>#<number> --reason <text>
+```
+
+| Option | Description |
+| --- | --- |
+| `--reason <text>` | Why it is rejected (required) |
+
+#### :reject summary
+
+Comments `Rejected: <reason>` on the report, labels it `tom-rejected` and closes it; no issue item is created. An accepted report is refused (close its issue item instead). Needs a GitHub token (`GITHUB_TOKEN`, or `issuekit: github_auth` in `buildkit_master.yaml`).
+
+#### :reject examples
+
+```bash
+issuekit :reject al-the-bear/tom_uam#18 --reason "Works as specified"
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :reject: [Summary](#reject-summary) | [Examples](#reject-examples) — [`:promote`](#promote) | [`:rename-issue`](#rename-issue)
 
 ---
 
@@ -1077,7 +1192,7 @@ Renames an issue — after two machines allocated the same id (`:validate` repor
 issuekit :rename-issue TC-alfkqd TC-alfkqdb
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :rename-issue: [Summary](#rename-issue-summary) | [Examples](#rename-issue-examples) — [`:promote`](#promote) | [`:reopen`](#reopen)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :rename-issue: [Summary](#rename-issue-summary) | [Examples](#rename-issue-examples) — [`:reject`](#reject) | [`:reopen`](#reopen)
 
 ---
 
@@ -1742,7 +1857,7 @@ issuekit :validate [options]
 
 #### :validate summary
 
-After the traversal, `:validate` also checks the quests' issue files once: every issue file reads and holds only issue items, no issue item stands in another todo file, each issue carries its quest's key and its file's product, has its `issue` flow entry at a known status with the core status the flow gives, ids are unique across the workspace ignoring case, no quest key is held by two quests, and no quest key equals the `project_id` of a project the traversal visited (keys and project ids are one namespace). Any finding fails the run.
+After the traversal, `:validate` also checks the quests' issue files once: every issue file reads and holds only issue items, no issue item stands in another todo file, each issue carries its quest's key and its file's product, has its `issue` flow entry at a known status with the core status the flow gives, ids are unique across the workspace ignoring case, no quest key is held by two quests, and no quest key equals the `project_id` of a project the traversal visited (keys and project ids are one namespace), and no repository is an incoming repository of two quests (`intake-claimed-twice`). Any finding fails the run. With a GitHub token it also lists the repositories of `repos.yaml` that no quest takes in but that hold open reports.
 
 Checks test @code ID uniqueness across the workspace. Ensures no duplicate project-specific IDs within a project, no conflicts between regular and promoted IDs, and that all issue numbers in test IDs reference existing issues @issues in tom_issues.
 

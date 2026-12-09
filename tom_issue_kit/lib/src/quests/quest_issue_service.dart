@@ -31,9 +31,22 @@ class QuestIssueException implements Exception {
 List<TomTodoProcess> processesOf(TomItem item) =>
     item.workflow?.processes ?? const [];
 
+/// Keeps the GitHub report of an issue (`issue.report`) level with the
+/// issue item (build_tom `issues_in_quests.md` § 7.3).
+abstract interface class ReportMirror {
+  /// Brings [issue]'s report level; answers the `issue.mirror` record to
+  /// write, or null when report and record were in step. [note] is the move's
+  /// note, quoted in a closing or reopening comment.
+  Future<Map<String, Object?>?> mirror(QuestIssue issue, {String? note});
+
+  /// Moves the report's `tom-issue:` label and body line from [oldId] to
+  /// [issue]'s id.
+  Future<void> relabel(String oldId, QuestIssue issue);
+}
+
 /// One issue item and the file it is in.
 class QuestIssue {
-  QuestIssue(this.item, this.file);
+  QuestIssue(this.item, this.file, {this.mirrorNote});
 
   final TomItem item;
   final IssueFile file;
@@ -55,6 +68,9 @@ class QuestIssue {
   String get status => flow?.status ?? 'new';
 
   TomItemIssue get issue => item.issue ?? TomItemIssue();
+
+  /// Why its report was not brought level by the last write, or null.
+  final String? mirrorNote;
 }
 
 /// How an id resolves (§ 4.6).
@@ -96,6 +112,7 @@ class QuestIssueService {
     DateTime Function()? clock,
     QuestRecords? records,
     FlowFacets? facets,
+    this.mirror,
   }) : _clock = clock ?? DateTime.now,
        _records = records,
        facets = facets ?? FlowFacets(aiRoot);
@@ -108,6 +125,10 @@ class QuestIssueService {
 
   /// The flow facets of `_ai/processes/`.
   final FlowFacets facets;
+
+  /// Mirrors every flow move to the issue's GitHub report; null when no
+  /// GitHub access is configured (the report then waits for `:mirror`).
+  final ReportMirror? mirror;
 
   /// The quest records, read on first use.
   QuestRecords get records => _records ??= QuestRecords.load(aiRoot);
@@ -193,6 +214,8 @@ class QuestIssueService {
     List<String> tags = const [],
     List<String> labels = const [],
     String? reporter,
+    String? reporterLogin,
+    Map<String, Object?>? report,
     String? author,
     FlowActor by = FlowActor.user,
   }) async {
@@ -230,8 +253,11 @@ class QuestIssueService {
         'processes': [entry.toMap()],
         'issue': {
           'severity': ?severity,
-          if (reporter != null || author != null)
+          if (reporterLogin != null)
+            'reporter': {'login': reporterLogin}
+          else if (reporter != null || author != null)
             'reporter': {'name': reporter ?? author},
+          'report': ?report,
           if (labels.isNotEmpty) 'labels': labels,
           'context': ?context,
           'expected': ?expected,
@@ -319,11 +345,75 @@ class QuestIssueService {
     if (reopen && issue.archived) {
       map.remove('archived');
       final live = _fileFor(issue.quest, issue.product, archived: false);
-      return _relocate(issue, TomItem.fromMap(map), live);
+      return _mirrored(
+        await _relocate(issue, TomItem.fromMap(map), live),
+        note: note,
+      );
     }
     final item = TomItem.fromMap(map);
     await _store(issue.file).write(item);
+    return _mirrored(QuestIssue(item, issue.file), note: note);
+  }
+
+  // ─── the mirror ─────────────────────────────────────────────────────────
+
+  /// [issue] after its report was brought level and `issue.mirror` written;
+  /// unchanged without a report. Without a [mirror], or when the mirror
+  /// fails, the issue comes back with a [QuestIssue.mirrorNote].
+  Future<QuestIssue> _mirrored(QuestIssue issue, {String? note}) async {
+    if (issue.issue.report == null) return issue;
+    final m = mirror;
+    if (m == null) {
+      return QuestIssue(
+        issue.item,
+        issue.file,
+        mirrorNote:
+            'its report is not mirrored (no GitHub token): run '
+            'issuekit :mirror',
+      );
+    }
+    final Map<String, Object?>? record;
+    try {
+      record = await m.mirror(issue, note: note);
+    } on Exception catch (e) {
+      return QuestIssue(
+        issue.item,
+        issue.file,
+        mirrorNote: 'its report is not mirrored ($e): run issuekit :mirror',
+      );
+    }
+    if (record == null) return issue;
+    final map = issue.item.toMap();
+    final extra = Map<String, Object?>.of(
+      (map['issue'] as Map?)?.cast<String, Object?>() ?? {},
+    )..['mirror'] = record;
+    map['issue'] = extra;
+    final item = TomItem.fromMap(map);
+    await _store(issue.file).write(item);
     return QuestIssue(item, issue.file);
+  }
+
+  /// Brings issue [id]'s report level.
+  Future<QuestIssue> mirrorOne(String id) => _mirrored(get(id));
+
+  /// Brings every report of [quest]'s issues (every quest's when null),
+  /// archived ones included, level; answers the issues whose report or
+  /// record changed, and those that could not be mirrored.
+  Future<({List<QuestIssue> changed, List<QuestIssue> failed})> mirrorAll({
+    String? quest,
+  }) async {
+    final changed = <QuestIssue>[];
+    final failed = <QuestIssue>[];
+    for (final issue in issues(quest: quest, includeArchived: true)) {
+      if (issue.issue.report == null) continue;
+      final after = await _mirrored(issue);
+      if (after.mirrorNote != null) {
+        failed.add(after);
+      } else if (!identical(after, issue)) {
+        changed.add(after);
+      }
+    }
+    return (changed: changed, failed: failed);
   }
 
   /// Adds a test entry for [project] (or sets its [module]) and moves a `new`
@@ -517,7 +607,26 @@ class QuestIssueService {
         (m['issue'] as Map)['duplicate_of'] = newId;
         await _store(other.file).write(TomItem.fromMap(m));
       }
-      return get(newId);
+      final renamed = get(newId);
+      if (renamed.issue.report == null) return renamed;
+      final m = mirror;
+      if (m == null) {
+        return QuestIssue(
+          renamed.item,
+          renamed.file,
+          mirrorNote: 'its report still carries $oldId (no GitHub token)',
+        );
+      }
+      try {
+        await m.relabel(oldId, renamed);
+      } on Exception catch (e) {
+        return QuestIssue(
+          renamed.item,
+          renamed.file,
+          mirrorNote: 'its report still carries $oldId ($e)',
+        );
+      }
+      return renamed;
     });
   }
 
