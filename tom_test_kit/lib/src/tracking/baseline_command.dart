@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
 import '../model/test_run.dart';
 import '../model/tracking_file.dart';
@@ -90,7 +91,7 @@ class BaselineCommand {
 
     // Print summary
     final relativePath = p.relative(resolvedOutput, from: projectPath);
-    print('  Created: $relativePath');
+    print('  Created: ${consoleLiteral(relativePath)}');
     print(
       '  Tests: ${results.totalTests} '
       '(${results.passedTests} passed, '

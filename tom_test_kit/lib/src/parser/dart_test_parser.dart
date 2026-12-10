@@ -169,8 +169,8 @@ class DartTestParser {
     final args = runner.argsFor(additionalArgs, coveragePath: lcovPath);
 
     if (verbose) {
-      print('  Running: $executable ${args.join(' ')}');
-      print('  In: $projectPath');
+      print('  Running: ${consoleLiteral('$executable ${args.join(' ')}')}');
+      print('  In: ${consoleLiteral(projectPath)}');
     }
 
     // Route process execution through tom_build_base so the launcher

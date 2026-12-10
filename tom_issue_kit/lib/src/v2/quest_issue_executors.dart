@@ -1193,12 +1193,14 @@ class MigrationGate {
       final issues = issuesFor(args);
       final report = await make(args, issues).run(dryRun: args.dryRun);
       if (args.dryRun) {
-        print(report.summary());
+        print(consoleLiteral(report.summary()));
         return;
       }
       final path = _writeMigrationReport(issues, report, _workspaceRoot(args));
       writeMigratedMarker(master, _today());
-      print('${report.summary()}\nReport: $path');
+      print(
+        '${consoleLiteral(report.summary())}\nReport: ${consoleLiteral(path)}',
+      );
     } on Exception catch (e) {
       print(
         'The issues migration did not run ($e): run issuekit :migrate-issues',

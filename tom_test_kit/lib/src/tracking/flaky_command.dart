@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
 import '../model/test_entry.dart';
 import '../model/test_run.dart';
@@ -37,7 +38,7 @@ class FlakyCommand {
 
     if (verbose) {
       final rel = p.relative(filePath, from: projectPath);
-      print('  File: $rel');
+      print('  File: ${consoleLiteral(rel)}');
     }
 
     if (tracking.runs.length < 2) {

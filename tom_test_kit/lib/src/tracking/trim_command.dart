@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
 import '../model/tracking_file.dart';
 import '../util/file_helpers.dart';
@@ -47,14 +48,17 @@ class TrimCommand {
     final totalRuns = tracking.runs.length;
 
     if (totalRuns <= keepCount) {
-      print('  $rel: $totalRuns run(s) — nothing to trim (keeping $keepCount).');
+      print(
+        '  ${consoleLiteral(rel)}: $totalRuns run(s) — nothing to trim (keeping $keepCount).',
+      );
       return true;
     }
 
     // Calculate how many to remove
     // Always preserve the baseline (first run) — it anchors expectations.
     // From the remaining runs, keep the last (keepCount - 1).
-    final hasBaseline = tracking.runs.isNotEmpty && tracking.runs.first.isBaseline;
+    final hasBaseline =
+        tracking.runs.isNotEmpty && tracking.runs.first.isBaseline;
     final int removeCount;
     if (hasBaseline && keepCount < totalRuns) {
       // Keep baseline + last (keepCount - 1) runs
@@ -65,7 +69,7 @@ class TrimCommand {
     }
 
     if (removeCount <= 0) {
-      print('  $rel: Nothing to trim.');
+      print('  ${consoleLiteral(rel)}: Nothing to trim.');
       return true;
     }
 
@@ -85,11 +89,13 @@ class TrimCommand {
       runsToRemove.add(label);
     }
 
-    print('  $rel: $totalRuns runs → keeping $keepCount'
-        '${hasBaseline ? ' + baseline' : ''}');
+    print(
+      '  ${consoleLiteral(rel)}: $totalRuns runs → keeping $keepCount'
+      '${hasBaseline ? ' + baseline' : ''}',
+    );
     print('  Removing ${runsToRemove.length} run(s):');
     for (final label in runsToRemove) {
-      print('    - $label');
+      print('    - ${consoleLiteral(label)}');
     }
 
     // Confirm unless --force
@@ -126,7 +132,9 @@ class TrimCommand {
 
     // Write the trimmed file
     await tracking.write(filePath);
-    print('  Trimmed to ${tracking.runs.length} run(s). Saved: $rel');
+    print(
+      '  Trimmed to ${tracking.runs.length} run(s). Saved: ${consoleLiteral(rel)}',
+    );
 
     return true;
   }

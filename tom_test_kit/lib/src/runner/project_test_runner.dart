@@ -577,8 +577,8 @@ class CommandRunner extends ProjectTestRunner {
     bool verbose,
   ) async {
     if (verbose) {
-      print('  Running: $full');
-      print('  In: $projectPath');
+      print('  Running: ${consoleLiteral(full)}');
+      print('  In: ${consoleLiteral(projectPath)}');
     }
     final ProcessRunResult result;
     try {
@@ -599,7 +599,7 @@ class CommandRunner extends ProjectTestRunner {
     final output = const LineSplitter().convert(result.stdout);
     if (verbose) {
       for (final line in output) {
-        print('  | $line');
+        print('  | ${consoleLiteral(line)}');
       }
     }
     return (output: output, exitCode: result.exitCode);

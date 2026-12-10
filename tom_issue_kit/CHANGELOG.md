@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.1
+
+### Fixed
+
+- `:validate` prints its findings as written: on tom_build_base 2.59.0 the
+  runner writes item errors literally, so `src/utils/__tests__/x.ts:81` no
+  longer comes out as `src/utils/tests/x.ts:81` (underlined on a terminal,
+  the underscores gone in a pipe). The same for every command's messages
+  and the migration report's paths.
+
 ## 3.0.0
 
 ### Fixed — a test name wrapped onto the next line

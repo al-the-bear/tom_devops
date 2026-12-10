@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
 import '../model/tracking_file.dart';
 import '../util/file_helpers.dart';
@@ -53,7 +54,7 @@ class LastDiffCommand {
 
     if (verbose) {
       final rel = p.relative(filePath, from: projectPath);
-      print('  File: $rel');
+      print('  File: ${consoleLiteral(rel)}');
       print('  Comparing: previous → latest (${rows.length} difference(s))');
     }
 

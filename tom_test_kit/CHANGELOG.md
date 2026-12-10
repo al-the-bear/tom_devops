@@ -1,3 +1,12 @@
+## 1.21.2
+
+### Fixed
+
+- Paths, command lines and the test run's own output lines are printed as
+  written (tom_build_base 2.59.0, `consoleLiteral`): `__tests__`, `*` and
+  `~` in them were read as console markdown and changed. testkit's tables
+  go to stdout unrendered, as before.
+
 ## 1.21.1
 
 ### Fixed

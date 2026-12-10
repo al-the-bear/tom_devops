@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
 import '../model/test_run.dart';
 import '../model/tracking_file.dart';
@@ -32,7 +33,7 @@ class StatusCommand {
     }
 
     final rel = p.relative(filePath, from: projectPath);
-    print('  File: $rel');
+    print('  File: ${consoleLiteral(rel)}');
     print('  Runs: ${tracking.runs.length}');
 
     if (tracking.runs.isEmpty) {
