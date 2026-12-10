@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="demo.MathTest$Inner" time="0.005" tests="6" errors="0" skipped="1" failures="1">
+  <testcase name="subtractsWrongly" classname="demo.MathTest" time="0.034">
+    <failure message="expected: &lt;0&gt; but was: &lt;1&gt;" type="org.opentest4j.AssertionFailedError"><![CDATA[org.opentest4j.AssertionFailedError: expected: <0> but was: <1>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)
+	at demo.MathTest.subtractsWrongly(MathTest.java:8)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+]]></failure>
+  </testcase>
+  <testcase name="adds" classname="demo.MathTest" time="0.001"/>
+  <testcase name="positive(int)[1]" classname="demo.MathTest" time="0.016"/>
+  <testcase name="positive(int)[2]" classname="demo.MathTest" time="0.145"/>
+  <testcase name="skipped" classname="demo.MathTest" time="0.0">
+    <skipped message="not ready"/>
+  </testcase>
+  <testcase name="multiplies" classname="demo.MathTest$Inner" time="0.0"/>
+</testsuite>
