@@ -531,9 +531,23 @@ class TestScanner {
 
     for (var i = 0; i < lines.length; i++) {
       if (taken.contains(i)) continue;
-      final line = lines[i];
+      var line = lines[i];
       final markerId = language.markerId(line);
-      final nameId = markerId == null ? language.nameId(line) : null;
+      var nameId = markerId == null ? language.nameId(line) : null;
+      // A call whose name stands on the next line (`test(` and then
+      // `'ID: ...'`, as the formatter wraps a long name): the ID is on that
+      // line.
+      if (markerId == null &&
+          nameId == null &&
+          line.trimRight().endsWith('(') &&
+          i + 1 < lines.length) {
+        final joined = line.trimRight() + lines[i + 1].trimLeft();
+        nameId = language.nameId(joined);
+        if (nameId != null) {
+          i++;
+          line = joined;
+        }
+      }
       final rawId = markerId ?? nameId;
       if (rawId == null) continue;
       final parts = parseTestId(rawId);

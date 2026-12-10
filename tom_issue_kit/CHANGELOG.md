@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed — a test name wrapped onto the next line
+
+- The test scanner reads a name the formatter put on the line after the call
+  (`test(` and then `'ID: ...'`): `:validate` reports its duplicates,
+  `:link` / `:scan` find it, and a rename rewrites the line that spells it.
+
 ### Changed — no command reads the old GitHub issue repositories
 
 - **`:export`** writes the quests' issue items (`--quest`, `--product`,

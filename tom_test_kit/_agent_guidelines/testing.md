@@ -23,7 +23,7 @@ Tom Test Kit uses standard `dart test` tests. Most validate the parsing, formatt
 Test files mirror the source structure under `test/`:
 
 | Test File | Source File | What It Tests |
-|-----------|------------|---------------|
+| ----------- | ------------ | --------------- |
 | `test/model/test_entry_test.dart` | `lib/src/model/test_entry.dart` | TestEntry construction, displayLabel, sortDate |
 | `test/model/test_run_test.dart` | `lib/src/model/test_run.dart` | TestRun, TestResult, resultSortPriority, formatResultCell, SortableTestEntry |
 | `test/model/tracking_file_test.dart` | `lib/src/model/tracking_file.dart` | TrackingFile round-trip (write → load), addRun, sortedEntries |
@@ -45,10 +45,15 @@ Test IDs use the format: `TK-<CATEGORY>-<number>`
 - **CATEGORY** — 2–3 letter category code (see table below)
 - **number** — Sequential number, optionally with letter suffix for variants (e.g., `1a`, `1b`)
 
+Every id is unique in the project, across all test files: `issuekit :validate` reports a second use as `Duplicate <id>`, and an issue linked to the id would match both tests. A category's numbers run on across files; a new file in a category continues after the highest number in use.
+
+- **A group gets its own id**, `TK-<CATEGORY>-G<n>` (`group('TK-PTR-G1: language defaults', ...)`), never the id of a test inside it.
+- **A test package a test writes at run time** (its `test('P-1: ...')` in a string) is scanned too; give each such fixture test its own id.
+
 ### Categories
 
 | Category | Code | Description |
-|----------|------|-------------|
+| ---------- | ------ | ------------- |
 | Format helpers | `FMT` | `padTwo`, `escapeMarkdownCell`, `baselineTimestamp` |
 | Markdown table | `MDT` | `splitTableRow`, `parseColumnTimestamp`, `parseResultCell`, `parseEntryFromLabel` |
 | File helpers | `FIL` | `defaultBaselinePath`, `findLatestTrackingFile` |

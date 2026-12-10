@@ -38,7 +38,7 @@ CommandContext _contextFor(String path) {
 }
 
 void main() {
-  group('TK-BLF-1: the flag reaches the executor [2026-09-30]', () {
+  group('TK-BLF-G1: the flag reaches the executor [2026-09-30]', () {
     for (final argv in const [
       [':test', '--baseline', '--dry-run'],
       ['--dry-run', ':test', '--baseline'],
@@ -63,7 +63,7 @@ void main() {
     });
   });
 
-  group('TK-BLF-3: a project with no tracking file [2026-09-30]', () {
+  group('TK-BLF-G2: a project with no tracking file [2026-09-30]', () {
     late Directory project;
 
     setUp(() async {
@@ -79,7 +79,7 @@ dev_dependencies:
       Directory(p.join(project.path, 'test')).createSync();
       File(p.join(project.path, 'test', 'probe_test.dart')).writeAsStringSync(
         "import 'package:test/test.dart';\n"
-        "void main() { test('P-1: passes', () => expect(1, 1)); }\n",
+        "void main() { test('P-3: passes', () => expect(1, 1)); }\n",
       );
       final got = await Process.run('dart', [
         'pub',

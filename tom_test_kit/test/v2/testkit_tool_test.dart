@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 import 'package:tom_test_kit/src/v2/testkit_tool.dart';
 
 void main() {
-  group('TK-CLI-1: Tool Definition [2026-01-01]', () {
+  group('TK-CLI-G1: Tool Definition [2026-01-01]', () {
     test('TK-CLI-1: Tool has correct name and mode', () {
       expect(testkitTool.name, 'testkit');
       expect(testkitTool.version, isNotEmpty);
@@ -23,7 +23,7 @@ void main() {
     });
   });
 
-  group('TK-CLI-2: Feature Gating [2026-01-01]', () {
+  group('TK-CLI-G2: Feature Gating [2026-01-01]', () {
     test('TK-CLI-NEG01: Tool definition does not register macro/define '
         'commands in static commands list', () {
       // :macro, :macros, :unmacro, :define, :defines, :undefine are built-in

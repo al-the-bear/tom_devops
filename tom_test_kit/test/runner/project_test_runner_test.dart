@@ -35,7 +35,7 @@ void main() {
     return r as CommandRunner;
   }
 
-  group('TK-PTR-1: language defaults', () {
+  group('TK-PTR-G1: language defaults', () {
     test('TK-PTR-1: go, rust, python, java (maven, gradle), javascript', () {
       final go = commandRunner([GoFolder(folder, modulePath: 'example.com/a')]);
       expect(
@@ -207,7 +207,7 @@ testkit:
     expect((r.command, r.format), ('make test', ReportFormat.junit));
   });
 
-  group('TK-PTR-8: a whole cycle through a test script', () {
+  group('TK-PTR-G2: a whole cycle through a test script', () {
     // The script writes one line per step, as the SOM runtimes' scripts do;
     // RESULT_B decides whether step b passes.
     setUp(() {

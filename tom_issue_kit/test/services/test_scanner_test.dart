@@ -225,6 +225,33 @@ void main() {
       expect(byId['D4-PAR-15']!.isIssueLinked, isFalse);
       expect(byId['D4-PAR-15']!.isStub, isFalse);
     });
+
+    test('IK-SCN-10: a name the formatter wrapped onto the line after the '
+        'call is found, on the line that spells it [2026-12-10]', () {
+      createTestFile('test/a_test.dart', '''
+void main() {
+  test(
+    'D4-PAR-16: overlapping roots visit a project once [2026-11-14]',
+    () {},
+  );
+  group(
+    "D4-PAR-G1: nested",
+    () {},
+  );
+  test('D4-PAR-17: one line', () {});
+}
+''');
+
+      final byId = {
+        for (final m in scanner.scanProject(tempDir.path)) m.testId: m,
+      };
+      expect(byId.keys.toSet(), {'D4-PAR-16', 'D4-PAR-G1', 'D4-PAR-17'});
+      expect(byId['D4-PAR-16']!.line, 3);
+      expect(byId['D4-PAR-16']!.lines, [3]);
+      expect(byId['D4-PAR-16']!.name, contains('overlapping roots'));
+      expect(byId['D4-PAR-G1']!.line, 7);
+      expect(byId['D4-PAR-17']!.line, 10);
+    });
   });
 
   // ===========================================================================

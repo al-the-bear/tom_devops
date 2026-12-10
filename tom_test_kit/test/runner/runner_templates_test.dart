@@ -298,7 +298,7 @@ testkit:
     }
   });
 
-  group('TK-RT-8: --failed selects by name through a template', () {
+  group('TK-RT-G1: --failed selects by name through a template', () {
     setUp(() {
       // A template from the workspace whose command is a script: it records
       // the arguments it was given, then reports t1 in two suites (so the
