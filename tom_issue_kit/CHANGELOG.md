@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.0
+
+### Changed — issuekit accepts exactly the options its help lists
+
+- On tom_build_base 2.61.0 (build_tom unkopt1) an option issuekit does not
+  support stops the run with a usage error naming the closest option. A
+  transition takes only what its command declares: `:resolve --fix`,
+  `:duplicate --of`; `--fix` on `:close` and `--root-cause` on a transition
+  (only `:analyze` has it) are refused (IK-OPTS-8).
+
 ## 3.1.0
 
 ### Added

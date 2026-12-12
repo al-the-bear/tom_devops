@@ -268,8 +268,9 @@ class TransitionExecutor extends _QuestIssueExecutor {
       to,
       by: by,
       note: note,
+      // `:resolve` declares `--fix`, `:duplicate` `--of`; the other moves
+      // take neither (a tool refuses an option its command does not declare).
       resolution: opts['fix'] as String?,
-      rootCause: opts['root-cause'] as String?,
       duplicateOf: opts['of'] as String?,
     );
     return done(issue, '${issue.id}: $from → $to');

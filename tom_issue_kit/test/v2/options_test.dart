@@ -4,7 +4,7 @@
 /// parser and ToolRunner — the issues kept in the quests of the temporary
 /// workspace's `_ai`, the project resolver on the same workspace.
 ///
-/// Test IDs: IK-OPTS-1..7.
+/// Test IDs: IK-OPTS-1..8.
 @TestOn('vm')
 library;
 
@@ -248,5 +248,19 @@ void main() {
 
     final (noId, _) = await run([':assign', ids[2], '--project', 'gamma']);
     expect(noId, contains('has no project_id in its buildkit.yaml'));
+  });
+  test('IK-OPTS-8: a transition takes only the options its command declares: '
+      ':resolve --fix, :duplicate --of; --fix on :close and --root-cause on a '
+      'transition are refused (build_tom unkopt1) [2026-12-12]', () {
+    List<String> errors(List<String> args) =>
+        CliArgParser(toolDefinition: issuekitTool).parse(args).argumentErrors;
+    expect(errors([':resolve', 'X-1', '--fix', 'patched']), isEmpty);
+    expect(errors([':duplicate', 'X-1', '--of', 'X-2']), isEmpty);
+    expect(errors([':close', 'X-1', '--fix', 'patched']), [
+      contains('`:close` has no option `--fix`'),
+    ]);
+    expect(errors([':resolve', 'X-1', '--root-cause', 'x']), [
+      contains('`:resolve` has no option `--root-cause`'),
+    ]);
   });
 }
