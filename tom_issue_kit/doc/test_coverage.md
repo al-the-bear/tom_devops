@@ -123,6 +123,11 @@ End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 | IK-INT-VAL-4 | --fix removes regular ID when promoted exists | ✅ | `dart test --name 'IK-INT-VAL-4'` |
 | IK-INT-VAL-5 | --fix --dry-run does not modify files | ✅ | `dart test --name 'IK-INT-VAL-5'` |
 | IK-INT-VAL-6 | with a project_id only the project's own regular ids conflict with a promoted test | ✅ | `dart test --name 'IK-INT-VAL-6'` |
+| IK-INT-VAL-7 | a name that is an ID but for a lower-case letter after a number is warned about, with its parseable form | ✅ | `dart test --name 'IK-INT-VAL-7'` |
+| IK-INT-VAL-8 | a project whose only test names are near IDs is warned about, not passed as having no tests | ✅ | `dart test --name 'IK-INT-VAL-8'` |
+| IK-INT-VAL-9 | `--fix` renames a near ID to the ID it means, also a name on the line after its call | ✅ | `dart test --name 'IK-INT-VAL-9'` |
+| IK-INT-VAL-10 | `--fix --dry-run` reports the rename and writes nothing | ✅ | `dart test --name 'IK-INT-VAL-10'` |
+| IK-INT-VAL-11 | `--fix` leaves a near ID whose ID the project has already, with its warning | ✅ | `dart test --name 'IK-INT-VAL-11'` |
 | IK-INT-PRM-1 | promotes regular test ID to issue-linked | ✅ | `dart test --name 'IK-INT-PRM-1'` |
 | IK-INT-PRM-2 | --dry-run shows preview without modifying | ✅ | `dart test --name 'IK-INT-PRM-2'` |
 | IK-INT-PRM-3 | reports not found when test ID absent | ✅ | `dart test --name 'IK-INT-PRM-3'` |
@@ -190,6 +195,8 @@ parses it (`-PB`) and finds a test's status in it by ID or runner name
 | IK-SCN-ST-1 | the row with the ID wins; without an identifier no row by name is taken | ✅ | `dart test --name 'IK-SCN-ST-1'` |
 | IK-SCN-ST-2 | the runners' spellings of a name (Go subtests, Rust paths, pytest parameters, JUnit `()`, Google Test suites) | ✅ | `dart test --name 'IK-SCN-ST-2'` |
 | IK-SCN-ST-3 | several rows give the first that is not OK | ✅ | `dart test --name 'IK-SCN-ST-3'` |
+| IK-SCN-NEAR-1 | a lower-case letter after a number is a near ID, with its parseable form (`GEN-055a` → `GEN-055-A`) | ✅ | `dart test --name 'IK-SCN-NEAR-1'` |
+| IK-SCN-NEAR-2 | the scanner reports a near ID with its file and line and does not take it as a test ID | ✅ | `dart test --name 'IK-SCN-NEAR-2'` |
 
 ## 5. Output formatter
 

@@ -6,6 +6,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:tom_build_base/tom_build_base_v2.dart'
     hide ListExecutor, SyncExecutor;
@@ -256,6 +258,110 @@ void main() {
         contains('Conflict: regular VA-FTR-1 AND promoted ALP-alfkAK-FTR-1'),
       );
       expect(result.message, isNot(contains('XX-FTR-2')));
+    });
+
+    test('IK-INT-VAL-7: a name that is an ID but for a lower-case letter '
+        'after a number is warned about, with its parseable form '
+        '[2026-12-12]', () async {
+      project.addTestFile('near_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('VA-FTR-1: an id', () {});
+  test('GEN-055a: a variant letter', () {});
+}
+''');
+
+      final result = await executor.execute(contextFor(project), const CliArgs());
+
+      expect(result.success, isTrue, reason: 'a warning, not an error');
+      expect(result.message, contains('warning'));
+      expect(result.message, contains('GEN-055a'));
+      expect(result.message, contains('GEN-055-A'));
+    });
+
+    test('IK-INT-VAL-8: a project whose only test names are near IDs is '
+        'warned about, not passed as having no tests [2026-12-12]', () async {
+      project.addTestFile('near_only_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('I-BUG-14a: a variant letter', () {});
+}
+''');
+
+      final result = await executor.execute(contextFor(project), const CliArgs());
+
+      expect(result.message, contains('I-BUG-14a'));
+      expect(result.message, contains('I-BUG-14-A'));
+    });
+
+    test('IK-INT-VAL-9: --fix renames a near id to the id it means, also '
+        'a name on the line after its call [2026-12-12]', () async {
+      final file = File(project.addTestFile('near_fix_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('GEN-055a: a variant letter', () {});
+  test(
+    'GEN-055b: a long name the formatter put on its own line',
+    () {},
+  );
+}
+'''));
+
+      final result = await executor.execute(
+        contextFor(project),
+        const CliArgs(extraOptions: {'fix': true}),
+      );
+
+      final source = file.readAsStringSync();
+      expect(source, contains("test('GEN-055-A: a variant letter'"));
+      expect(source, contains("'GEN-055-B: a long name"));
+      expect(source, isNot(contains('GEN-055a')));
+      expect(result.message, contains('Renamed GEN-055a to GEN-055-A'));
+      expect(result.message, isNot(contains('Not a test ID')));
+    });
+
+    test('IK-INT-VAL-10: --fix --dry-run reports the rename and writes '
+        'nothing [2026-12-12]', () async {
+      final file = File(project.addTestFile('near_dry_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('GEN-055a: a variant letter', () {});
+}
+'''));
+      final before = file.readAsStringSync();
+
+      final result = await executor.execute(
+        contextFor(project),
+        const CliArgs(dryRun: true, extraOptions: {'fix': true}),
+      );
+
+      expect(file.readAsStringSync(), before);
+      expect(result.message, contains('Would rename GEN-055a to GEN-055-A'));
+    });
+
+    test('IK-INT-VAL-11: --fix leaves a near id whose id the project has '
+        'already, with its warning [2026-12-12]', () async {
+      final file = File(project.addTestFile('near_taken_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('GEN-055-A: the id', () {});
+  test('GEN-055a: the near id', () {});
+}
+'''));
+
+      final result = await executor.execute(
+        contextFor(project),
+        const CliArgs(extraOptions: {'fix': true}),
+      );
+
+      expect(file.readAsStringSync(), contains("test('GEN-055a: the near id'"));
+      expect(result.message, contains('Not a test ID: GEN-055a'));
+      expect(result.message, contains('GEN-055-A exists'));
     });
 
     test('IK-INT-VAL-4: --fix removes regular ID when promoted exists', () async {

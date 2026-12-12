@@ -422,7 +422,9 @@ const promoteOptions = <OptionDefinition>[
 const validateOptions = <OptionDefinition>[
   OptionDefinition.flag(
     name: 'fix',
-    description: 'Automatically fix simple conflicts',
+    description:
+        'Fix what can be fixed: comment out a regular id beside its '
+        'promoted test, rename a near id (GEN-055a) to the id it means',
   ),
 ];
 
@@ -896,7 +898,8 @@ const promoteCommand = CommandDefinition(
 const validateCommand = CommandDefinition(
   name: 'validate',
   description:
-      'Check the test ids (unique, issue-linked ones resolving) and the '
+      'Check the test ids (unique, issue-linked ones resolving; a warning '
+      'for a name that is an id but for a lower-case letter) and the '
       'quests\' issue files, issue ids and keys',
   options: validateOptions,
   worksWithNatures: testedNatures,

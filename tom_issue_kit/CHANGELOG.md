@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.1.0
+
+### Added
+
+- `:validate` warns about a test name that is an ID but for a lower-case
+  letter after a number (`GEN-055a`, `I-BUG-14a`): no test ID to issuekit, so
+  it was never checked for duplicates or linked to an issue. The warning names
+  the file and line and the ID it means (`GEN-055-A`); a project whose only
+  names are such is no longer passed as having no tests.
+- `:validate --fix` renames such a name in its source to the ID it means,
+  also one the formatter put on the line after its call, unless the project
+  has that ID already; `--dry-run` reports the renames.
+
 ## 3.0.1
 
 ### Fixed

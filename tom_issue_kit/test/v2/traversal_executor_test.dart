@@ -403,6 +403,9 @@ void main() {
 
     setUp(() {
       executor = ValidateExecutor(mockScanner, _noIssues);
+      // No name that is an id but for a lower-case letter (IK-INT-VAL-7/8
+      // test those against the real scanner).
+      when(() => mockScanner.nearIdsIn(any())).thenReturn(const []);
       tempDir = Directory.systemTemp.createTempSync('issuekit_validate_');
     });
 

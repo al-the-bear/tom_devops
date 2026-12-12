@@ -1662,7 +1662,7 @@ issuekit :validate [options]
 
 | Option | Description |
 | --- | --- |
-| `--fix` | Automatically fix simple conflicts (e.g., remove duplicate regular IDs after promotion) |
+| `--fix` | Fix what can be fixed: comment out a regular ID beside its promoted test, rename a near ID (`GEN-055a`) to the ID it means (`GEN-055-A`); with `--dry-run` it reports what it would change |
 | `-R, --root[=<path>]` | Workspace root |
 | `-s, --scan=<path>` | Scan directory |
 | `-r, --recursive` | Recurse |
@@ -1672,7 +1672,7 @@ issuekit :validate [options]
 
 #### :validate summary
 
-Checks the test @code IDs of every project it visits: no ID twice in a project, no regular test beside the test it was promoted to (the regular ID carries the project's `project_id` and its project-specific part is a promoted test's module part). With `--fix` the regular one is commented out.
+Checks the test @code IDs of every project it visits: no ID twice in a project, no regular test beside the test it was promoted to (the regular ID carries the project's `project_id` and its project-specific part is a promoted test's module part). With `--fix` the regular one is commented out. A test name that is an ID but for a lower-case letter after a number (`GEN-055a`, `I-BUG-14a`) is no test ID — it is neither checked nor linked to an issue — and gets a warning naming it, where it stands and the ID it means (`write GEN-055-A`); a warning does not fail the run. With `--fix` the name is renamed in its source to that ID, unless the project has the ID already (then the warning stays, to rename it by hand).
 
 After the traversal it checks the issue-linked IDs it found: each resolves to an issue (an archived issue's and a retired quest's resolve; an id whose key no quest has, or that names no issue of its quest, is a `test-id` finding), and a module part is its issue's in one project only. Then it checks the quests' issue files once: every issue file reads and holds only issue items, no issue item stands in another todo file, each issue carries its quest's key and its file's product, has its `issue` flow entry at a known status with the core status the flow gives, ids are unique across the workspace ignoring case, no quest key is held by two quests, no quest key equals the `project_id` of a project the traversal visited (keys and project ids are one namespace), and no repository is an incoming repository of two quests (`intake-claimed-twice`). Any finding fails the run. With a GitHub token it also lists the repositories of `repos.yaml` that no quest takes in but that hold open reports.
 

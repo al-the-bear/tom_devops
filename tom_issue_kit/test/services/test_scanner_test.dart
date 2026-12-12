@@ -561,4 +561,43 @@ void main() {
       );
     });
   });
+
+  group('IK-SCN-NEAR: names that look like test IDs but are none', () {
+    test('IK-SCN-NEAR-1: a lower-case letter after a number is a near ID, '
+        'with its parseable form [2026-12-12]', () {
+      expect(parseTestId('GEN-055a'), isNull);
+      expect(nearTestId('GEN-055a'), 'GEN-055-A');
+      expect(nearTestId('I-BUG-14a'), 'I-BUG-14-A');
+      expect(nearTestId('OBS-5b'), 'OBS-5-B');
+      expect(nearTestId('GEN-055'), isNull, reason: 'an ID is no near ID');
+      expect(nearTestId('GEN-055-A'), isNull);
+      expect(nearTestId('plain words'), isNull);
+    });
+
+    test('IK-SCN-NEAR-2: the scanner reports a near ID with its file and '
+        'line, and does not take it as a test ID [2026-12-12]', () {
+      final dir = Directory.systemTemp.createTempSync('ik_near_');
+      try {
+        File('${dir.path}/pubspec.yaml').writeAsStringSync('name: near\n');
+        Directory('${dir.path}/test').createSync();
+        File('${dir.path}/test/near_test.dart').writeAsStringSync(
+          "void main() {\n"
+          "  test('GEN-055a: a variant', () {});\n"
+          "  test('GEN-056: an id', () {});\n"
+          "}\n",
+        );
+        final scanner = TestScanner();
+        expect(
+          scanner.scanProject(dir.path).map((m) => m.testId),
+          ['GEN-056'],
+        );
+        final near = scanner.nearIdsIn(dir.path);
+        expect(near.map((n) => (n.name, n.parseable, n.line)), [
+          ('GEN-055a', 'GEN-055-A', 2),
+        ]);
+      } finally {
+        dir.deleteSync(recursive: true);
+      }
+    });
+  });
 }

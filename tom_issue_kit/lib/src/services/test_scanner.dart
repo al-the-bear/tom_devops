@@ -188,6 +188,29 @@ TestIdParts? parseTestId(String id) {
   );
 }
 
+/// A regular test ID but for a lower-case letter after a number in a segment
+/// (`GEN-055a`, `I-BUG-14a`): the shape of a variant letter written the old
+/// way. It is no test ID, so `:validate` warns about it ([nearTestId]).
+const String _nearRegularPattern =
+    r'[A-Z][A-Z0-9]*(?:-\d+[a-z]?)?(?:-[A-Z][A-Z0-9]*(?:-\d+[a-z]?)?)*';
+
+final RegExp _nearRegularId = RegExp('^$_nearRegularPattern\$');
+
+/// A lower-case letter after the number it varies.
+final RegExp _variantLetter = RegExp(r'(\d)([a-z])(?=-|$)');
+
+/// The test ID [text] means when it is an ID but for a lower-case letter after
+/// a number: that letter as a segment of its own (`GEN-055a` → `GEN-055-A`,
+/// `I-BUG-14a` → `I-BUG-14-A`). Null when [text] is a test ID or no near one.
+String? nearTestId(String text) {
+  if (parseTestId(text) != null || !_nearRegularId.hasMatch(text)) return null;
+  final parseable = text.replaceAllMapped(
+    _variantLetter,
+    (m) => '${m[1]}-${m[2]!.toUpperCase()}',
+  );
+  return parseable == text || parseTestId(parseable) == null ? null : parseable;
+}
+
 /// Whether [part] is a module part a test of an issue may carry.
 bool isTestIdPart(String part) =>
     RegExp('^$testIdPartPattern\$').hasMatch(part);
@@ -206,7 +229,14 @@ class TestLanguage {
   final String commentPrefix;
 
   /// Patterns of a test name that starts with the ID; group 1 is the ID.
-  final List<RegExp> namePatterns;
+  late final List<RegExp> namePatterns = _names(_idPattern);
+
+  /// [namePatterns] for a near ID ([nearTestId]); group 1 is the name's
+  /// text before the colon.
+  late final List<RegExp> nearNamePatterns = _names(_nearRegularPattern);
+
+  /// The name patterns, for a given ID pattern.
+  final List<RegExp> Function(String id) _names;
 
   /// Patterns of a test declaration; its groups, joined with `.`, are the
   /// name the runner reports.
@@ -220,10 +250,11 @@ class TestLanguage {
     required this.name,
     required this.isTestFile,
     required this.commentPrefix,
-    this.namePatterns = const [],
+    List<RegExp> Function(String id)? names,
     this.declarationPatterns = const [],
     RegExp? skippableLine,
-  }) : skippableLine =
+  }) : _names = names ?? ((_) => const []),
+       skippableLine =
            skippableLine ?? RegExp(r'^\s*(?:@|//|/\*|\*|#\[)|^\s*$');
 
   late final RegExp _marker = RegExp(
@@ -242,6 +273,15 @@ class TestLanguage {
     return null;
   }
 
+  /// The near ID a test name on [line] starts with ([nearTestId]), or null.
+  String? nearNameId(String line) {
+    for (final pattern in nearNamePatterns) {
+      final m = pattern.firstMatch(line);
+      if (m != null && nearTestId(m.group(1)!) != null) return m.group(1);
+    }
+    return null;
+  }
+
   /// The name a declaration on [line] gives its test, or null.
   String? declaredName(String line) {
     for (final pattern in declarationPatterns) {
@@ -256,9 +296,13 @@ class TestLanguage {
 
 /// A test name passed as the first string argument of one of [calls]
 /// (`test('ID: ...'`, `it.only("ID: ..."`, `test.each([...])('ID: ...'`).
-RegExp _callName(List<String> calls, {String quotes = '\'"`'}) => RegExp(
+RegExp _callName(
+  List<String> calls,
+  String id, {
+  String quotes = '\'"`',
+}) => RegExp(
   '\\b(?:${calls.join('|')})(?:\\.\\w+(?:\\s*\\([^()]*\\))?)*'
-  '\\s*\\(\\s*[$quotes]($_idPattern)\\s*:',
+  '\\s*\\(\\s*[$quotes]($id)\\s*:',
 );
 
 bool Function(String) _ext(List<String> extensions) =>
@@ -277,8 +321,8 @@ final Map<String, TestLanguage> testLanguages = {
       name: 'dart',
       isTestFile: _ext(['_test.dart']),
       commentPrefix: '//',
-      namePatterns: [
-        _callName(['test', 'group', 'testWidgets'], quotes: '\'"'),
+      names: (id) => [
+        _callName(['test', 'group', 'testWidgets'], id, quotes: '\'"'),
       ],
     ),
     TestLanguage(
@@ -309,16 +353,16 @@ final Map<String, TestLanguage> testLanguages = {
       name: 'java',
       isTestFile: _ext(['.java']),
       commentPrefix: '//',
-      namePatterns: [RegExp('@DisplayName\\s*\\(\\s*"($_idPattern)\\s*:')],
+      names: (id) => [RegExp('@DisplayName\\s*\\(\\s*"($id)\\s*:')],
       declarationPatterns: [RegExp(r'\bvoid\s+(\w+)\s*\(')],
     ),
     TestLanguage(
       name: 'kotlin',
       isTestFile: _ext(['.kt']),
       commentPrefix: '//',
-      namePatterns: [
-        RegExp('\\bfun\\s+`($_idPattern)\\s*:'),
-        RegExp('@DisplayName\\s*\\(\\s*"($_idPattern)\\s*:'),
+      names: (id) => [
+        RegExp('\\bfun\\s+`($id)\\s*:'),
+        RegExp('@DisplayName\\s*\\(\\s*"($id)\\s*:'),
         _callName([
           'test',
           'context',
@@ -327,8 +371,8 @@ final Map<String, TestLanguage> testLanguages = {
           'should',
           'xtest',
           'xit',
-        ], quotes: '"'),
-        RegExp('^\\s*"($_idPattern)\\s*:[^"]*"\\s*(?:\\{|\\.config\\b)'),
+        ], id, quotes: '"'),
+        RegExp('^\\s*"($id)\\s*:[^"]*"\\s*(?:\\{|\\.config\\b)'),
       ],
       declarationPatterns: [RegExp(r'\bfun\s+(\w+)\s*\(')],
     ),
@@ -336,16 +380,16 @@ final Map<String, TestLanguage> testLanguages = {
       name: 'scala',
       isTestFile: _ext(['.scala']),
       commentPrefix: '//',
-      namePatterns: [
+      names: (id) => [
         _callName([
           'test',
           'describe',
           'it',
           'ignore',
           'property',
-        ], quotes: '"'),
+        ], id, quotes: '"'),
         RegExp(
-          '^\\s*"($_idPattern)\\s*:[^"]*"\\s+'
+          '^\\s*"($id)\\s*:[^"]*"\\s+'
           '(?:in|should|must|can|ignore|taggedAs)\\b',
         ),
       ],
@@ -355,8 +399,8 @@ final Map<String, TestLanguage> testLanguages = {
       name: 'javascript',
       isTestFile: _ext(['.js', '.mjs', '.cjs', '.jsx']),
       commentPrefix: '//',
-      namePatterns: [
-        _callName(['test', 'it', 'describe', 'suite', 'context', 'specify']),
+      names: (id) => [
+        _callName(['test', 'it', 'describe', 'suite', 'context', 'specify'], id),
       ],
     ),
     TestLanguage(
@@ -365,8 +409,8 @@ final Map<String, TestLanguage> testLanguages = {
           !name.endsWith('.d.ts') &&
           ['.ts', '.tsx', '.mts', '.cts'].any(name.endsWith),
       commentPrefix: '//',
-      namePatterns: [
-        _callName(['test', 'it', 'describe', 'suite', 'context', 'specify']),
+      names: (id) => [
+        _callName(['test', 'it', 'describe', 'suite', 'context', 'specify'], id),
       ],
     ),
     TestLanguage(
@@ -379,13 +423,13 @@ final Map<String, TestLanguage> testLanguages = {
       name: 'cpp',
       isTestFile: _ext(['.cc', '.cpp', '.cxx', '.c++']),
       commentPrefix: '//',
-      namePatterns: [
+      names: (id) => [
         RegExp(
           '\\b(?:TEST_CASE|SCENARIO|SECTION|SUBCASE)\\s*\\(\\s*'
-          '"($_idPattern)\\s*:',
+          '"($id)\\s*:',
         ),
         RegExp(
-          '\\bTEST_CASE_METHOD\\s*\\(\\s*\\w+\\s*,\\s*"($_idPattern)\\s*:',
+          '\\bTEST_CASE_METHOD\\s*\\(\\s*\\w+\\s*,\\s*"($id)\\s*:',
         ),
       ],
       declarationPatterns: [
@@ -459,6 +503,29 @@ const _declarationLookahead = 8;
 ///
 /// This class encapsulates filesystem operations for scanning, making it
 /// easy to mock for testing.
+/// A test name that is a test ID but for a lower-case letter after a number
+/// ([nearTestId]), where it stands.
+class NearTestId {
+  /// The name's text before the colon (`GEN-055a`).
+  final String name;
+
+  /// The test ID it means (`GEN-055-A`).
+  final String parseable;
+
+  /// The file it is in.
+  final String filePath;
+
+  /// Its line, 1-based.
+  final int line;
+
+  const NearTestId({
+    required this.name,
+    required this.parseable,
+    required this.filePath,
+    required this.line,
+  });
+}
+
 class TestScanner {
   /// Scan a project directory for all test IDs.
   ///
@@ -467,19 +534,55 @@ class TestScanner {
   /// in [testLanguages].
   ///
   /// Returns a list of [TestIdMatch] for all discovered tests.
-  List<TestIdMatch> scanProject(String projectPath) {
-    final root = Directory(projectPath);
-    if (!root.existsSync()) return [];
-    final results = <TestIdMatch>[];
-    _scanFolder(root, isProjectRoot: true, results: results);
-    return results;
+  List<TestIdMatch> scanProject(String projectPath) => [
+    for (final (file, language) in _testFiles(projectPath))
+      ..._scanFile(file, language),
+  ];
+
+  /// The test names in [projectPath] that are IDs but for a lower-case
+  /// letter after a number ([nearTestId]): no test ID to the scanner, so
+  /// `:validate` warns about them.
+  List<NearTestId> nearIdsIn(String projectPath) {
+    final found = <NearTestId>[];
+    for (final (file, language) in _testFiles(projectPath)) {
+      final lines = _testSourceLines(file);
+      if (lines == null) continue;
+      for (var i = 0; i < lines.length; i++) {
+        var name = language.nearNameId(lines[i]);
+        // A call whose name stands on the next line, as in [_scanFile].
+        if (name == null &&
+            lines[i].trimRight().endsWith('(') &&
+            i + 1 < lines.length) {
+          name = language.nearNameId(
+            lines[i].trimRight() + lines[i + 1].trimLeft(),
+          );
+        }
+        if (name == null) continue;
+        found.add(
+          NearTestId(
+            name: name,
+            parseable: nearTestId(name)!,
+            filePath: file.path,
+            line: i + 1,
+          ),
+        );
+      }
+    }
+    return found;
   }
 
-  void _scanFolder(
+  /// The test sources of [projectPath] with their language: not in hidden
+  /// folders, dependency and build folders, or nested projects.
+  Iterable<(File, TestLanguage)> _testFiles(String projectPath) sync* {
+    final root = Directory(projectPath);
+    if (!root.existsSync()) return;
+    yield* _testFilesIn(root, isProjectRoot: true);
+  }
+
+  Iterable<(File, TestLanguage)> _testFilesIn(
     Directory folder, {
     required bool isProjectRoot,
-    required List<TestIdMatch> results,
-  }) {
+  }) sync* {
     if (!isProjectRoot &&
         _projectFiles.any((f) => File(p.join(folder.path, f)).existsSync())) {
       return;
@@ -494,12 +597,25 @@ class TestScanner {
             (isProjectRoot && _skippedRootFolders.contains(name))) {
           continue;
         }
-        _scanFolder(entry, isProjectRoot: false, results: results);
+        yield* _testFilesIn(entry, isProjectRoot: false);
       } else if (entry is File) {
         final language = testLanguageOf(name);
-        if (language != null) results.addAll(_scanFile(entry, language));
+        if (language != null) yield (entry, language);
       }
     }
+  }
+
+  /// [file]'s lines, or null when it cannot be read or holds test IDs as
+  /// data (an issuekit fixture says so with [fixtureIdsMarker]).
+  List<String>? _testSourceLines(File file) {
+    final String content;
+    try {
+      content = file.readAsStringSync();
+    } on FileSystemException {
+      return null;
+    }
+    if (content.contains(fixtureIdsMarker)) return null;
+    return content.split('\n');
   }
 
   /// Scan a project for tests linked to the issue [issueId].

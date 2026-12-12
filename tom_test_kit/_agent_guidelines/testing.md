@@ -43,7 +43,7 @@ Test IDs use the format: `TK-<CATEGORY>-<number>`
 
 - **TK** — Tom Test Kit project prefix
 - **CATEGORY** — 2–3 letter category code (see table below)
-- **number** — Sequential number, optionally with letter suffix for variants (e.g., `1a`, `1b`)
+- **number** — Sequential number; a variant takes a letter segment (`TK-ENT-1-A`, `TK-ENT-1-B`): issuekit reads `TK-ENT-1a` as no test id, and `issuekit :validate` warns about it
 
 Every id is unique in the project, across all test files: `issuekit :validate` reports a second use as `Duplicate <id>`, and an issue linked to the id would match both tests. A category's numbers run on across files; a new file in a category continues after the highest number in use.
 
