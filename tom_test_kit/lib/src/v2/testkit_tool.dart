@@ -124,6 +124,10 @@ const trimOptions = <OptionDefinition>[
     description: 'Use a specific baseline file',
     valueName: 'path',
   ),
+  OptionDefinition.flag(
+    name: 'force',
+    description: 'Skip the confirmation prompt',
+  ),
 ];
 
 /// Options for :reset command.

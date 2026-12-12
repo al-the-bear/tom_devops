@@ -1,3 +1,13 @@
+## 1.22.0
+
+### Changed — testkit accepts exactly the options its help lists
+
+- On tom_build_base 2.61.0 (build_tom unkopt1) an option testkit does not
+  support stops the run with a usage error naming the closest option.
+  `:trim` declares the `--force` it reads (skip the confirmation), and
+  `--tui` written after a command (`testkit :test --tui`) now opens the TUI:
+  a tool's own global option after a command is the tool's (TK-CLI-3, 4).
+
 ## 1.21.2
 
 ### Fixed
