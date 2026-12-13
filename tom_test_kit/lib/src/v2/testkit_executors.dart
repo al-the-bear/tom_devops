@@ -447,7 +447,7 @@ class TrimExecutor extends CommandExecutor {
       projectPath: context.path,
       keepCount: keepCount,
       baselineFile: _getString(cmdOpts, 'baseline-file'),
-      force: args.force,
+      force: args.flagFor('trim', 'force'),
       verbose: args.verbose,
     );
 
@@ -475,7 +475,7 @@ class ResetExecutor extends CommandExecutor {
 
     final success = await ResetCommand.run(
       projectPath: context.path,
-      force: args.force,
+      force: args.flagFor('reset', 'force'),
       verbose: args.verbose,
     );
 

@@ -1,3 +1,12 @@
+## 1.22.1
+
+### Fixed
+
+- `:mutations --list` lists the mutations instead of starting the
+  framework's list mode, and `:trim` / `:reset` read their `--force` in
+  either position (`CliArgs.flagFor`) (tom_build_base 2.63.0, build_tom
+  optcoll1; TK-CLI-3, 5).
+
 ## 1.22.0
 
 ### Changed — testkit accepts exactly the options its help lists

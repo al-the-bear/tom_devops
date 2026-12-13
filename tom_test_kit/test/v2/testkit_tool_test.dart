@@ -59,10 +59,21 @@ void main() {
         'refused', () {
       final trim = parse([':trim', '3', '--force']);
       expect(trim.argumentErrors, isEmpty);
-      expect(trim.force, isTrue);
+      // The command's own --force (tom_build_base 2.63.0), read with flagFor
+      // like one written before the command.
+      expect(trim.flagFor('trim', 'force'), isTrue);
+      expect(parse(['--force', ':trim', '3']).flagFor('trim', 'force'), isTrue);
       expect(parse([':trim', '3', '--forse']).argumentErrors, [
         contains('Did you mean `--force`?'),
       ]);
+    });
+
+    test('TK-CLI-5: :mutations --list is the command\'s own listing, not '
+        'the framework\'s list mode (build_tom optcoll1)', () {
+      final args = parse([':mutations', '--list']);
+      expect(args.argumentErrors, isEmpty);
+      expect(args.optionsFor('mutations')['list'], isTrue);
+      expect(args.listOnly, isFalse);
     });
 
     test('TK-CLI-4: --tui after a command is the tool\'s option', () {
