@@ -529,7 +529,7 @@ class PromoteExecutor extends CommandExecutor {
       );
     }
 
-    if (args.dryRun) {
+    if (args.flagFor('promote', 'dry-run')) {
       return ItemResult.success(
         path: context.path,
         name: context.name,
@@ -1003,7 +1003,9 @@ class SyncExecutor extends CommandExecutor {
     if (_tests.isEmpty) return null;
     final byIssue = Map.of(_tests);
     _tests.clear();
-    final apply = args.optionsFor('sync')['auto'] == true && !args.dryRun;
+    final apply =
+        args.optionsFor('sync')['auto'] == true &&
+        !args.flagFor('sync', 'dry-run');
     final rows = <List<String>>[];
     final notChecked = <String>[];
     final failed = <String>[];

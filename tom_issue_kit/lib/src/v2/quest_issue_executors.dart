@@ -1245,7 +1245,7 @@ class MigrateIssuesExecutor extends _QuestIssueExecutor {
     if (quest != null && only == null) {
       throw QuestIssueException('--quest places one issue: give --issue');
     }
-    final dryRun = args.dryRun || opts['dry-run'] == true;
+    final dryRun = args.flagFor('migrate-issues', 'dry-run');
     final report = await make(
       args,
       issues,

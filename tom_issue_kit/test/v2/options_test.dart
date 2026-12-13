@@ -4,7 +4,7 @@
 /// parser and ToolRunner — the issues kept in the quests of the temporary
 /// workspace's `_ai`, the project resolver on the same workspace.
 ///
-/// Test IDs: IK-OPTS-1..8.
+/// Test IDs: IK-OPTS-1..9.
 @TestOn('vm')
 library;
 
@@ -262,5 +262,25 @@ void main() {
     expect(errors([':resolve', 'X-1', '--root-cause', 'x']), [
       contains('`:resolve` has no option `--root-cause`'),
     ]);
+  });
+  test('IK-OPTS-9: a command\'s own --dry-run is a dry run in either position: '
+      ':sync --auto --dry-run applies nothing (build_tom optcoll1) '
+      '[2026-12-13]', () {
+    CliArgs parse(List<String> args) =>
+        CliArgParser(toolDefinition: issuekitTool).parse(args);
+    for (final command in ['sync', 'promote', 'migrate-issues']) {
+      final after = parse([':$command', '--dry-run']);
+      expect(after.argumentErrors, isEmpty, reason: command);
+      expect(after.flagFor(command, 'dry-run'), isTrue, reason: command);
+      expect(
+        parse(['--dry-run', ':$command']).flagFor(command, 'dry-run'),
+        isTrue,
+        reason: 'before $command',
+      );
+    }
+    expect(
+      parse([':sync', '--auto', '--dry-run']).flagFor('sync', 'dry-run'),
+      isTrue,
+    );
   });
 }

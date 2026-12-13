@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.1
+
+### Fixed
+
+- `:sync`, `:promote` and `:migrate-issues` read their own `--dry-run` in
+  either position (`CliArgs.flagFor`). On tom_build_base 2.63.0 a command's
+  own option written after it is the command's, so `:sync --auto --dry-run`
+  would otherwise have applied the changes (build_tom optcoll1, IK-OPTS-9).
+
 ## 3.2.0
 
 ### Changed — issuekit accepts exactly the options its help lists
