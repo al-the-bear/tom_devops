@@ -1,3 +1,19 @@
+## 1.23.0
+
+### Added — tests a change is expected to make fail
+
+- A test whose description ends with `(FAIL <change-id>)` (several ids
+  comma-separated; tag `expected-fail`) is expected to fail because of that
+  change: `:test` and `:baseline` count its failure as green and its pass as
+  red, print `Expected to fail by a change: N failing as expected, M passing`
+  and name every marked test that passed. The tracking file keeps the change
+  ids in the Description column. A plain `(FAIL)` is unchanged.
+- `:expected-fail` (alias `:xfail`) lists the marked tests per change and the
+  archived changes (`test/archived/<change-id>/`), and reports a marked test
+  without the tag, an undeclared tag and a marked archived test;
+  `--archived <id>` checks a change's inversion: no test marked with it, its
+  archive holds tests, and they pass.
+
 ## 1.22.1
 
 ### Fixed

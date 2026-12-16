@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
+import '../model/expected_to_fail.dart';
 import '../model/test_entry.dart';
 import '../model/test_run.dart';
 import '../model/tracking_file.dart';
@@ -167,7 +168,14 @@ class TestCommand {
         'Skipped ${summary.skippedCount}',
       );
       reportCoverage(projectPath, results.run);
-      return reportVerdict(projectPath, problem, results.failedTests);
+      final expected = ExpectedToFailOutcome.of(results);
+      if (expected.describe() case final line?) print('  $line');
+      return reportVerdict(
+        projectPath,
+        problem,
+        results.failedTests,
+        expected: expected,
+      );
     }
 
     // Add new run
@@ -185,9 +193,16 @@ class TestCommand {
       '${results.failedTests} failed'
       '${results.skippedTests > 0 ? ', ${results.skippedTests} skipped' : ''})',
     );
+    final expected = ExpectedToFailOutcome.of(results);
+    if (expected.describe() case final line?) print('  $line');
     reportCoverage(projectPath, results.run);
 
-    return reportVerdict(projectPath, problem, results.failedTests);
+    return reportVerdict(
+      projectPath,
+      problem,
+      results.failedTests,
+      expected: expected,
+    );
   }
 
   /// Where a `--coverage` run writes its lcov report in [projectPath].
@@ -220,19 +235,37 @@ class TestCommand {
   /// The verdict of a run whose results have been kept: it fails when a test
   /// failed, or when the run is incomplete — a test file that did not load is
   /// missing from it. Each reason is named on stderr.
+  ///
+  /// With [expected], the tests a change is expected to make fail
+  /// (`(FAIL <change-id>)`, `expected_to_fail.dart`) count the other way
+  /// round: failing as expected is green, passing is red — the change has
+  /// landed and the test must be inverted, or its marker is wrong.
   static bool reportVerdict(
     String projectPath,
     String? problem,
-    int failedTests,
-  ) {
+    int failedTests, {
+    ExpectedToFailOutcome expected = const ExpectedToFailOutcome(),
+  }) {
     if (problem != null) stderr.writeln('[$projectPath] $problem');
-    if (failedTests > 0) {
+    final failed = failedTests - expected.failingAsExpected.length;
+    if (failed > 0) {
       stderr.writeln(
-        '[$projectPath] $failedTests test${failedTests == 1 ? '' : 's'} '
-        'failed.',
+        '[$projectPath] $failed test${failed == 1 ? '' : 's'} failed.',
       );
     }
-    return problem == null && failedTests == 0;
+    final passing = expected.passingUnexpectedly;
+    if (passing.isNotEmpty) {
+      stderr.writeln(
+        '[$projectPath] ${passing.length} test${passing.length == 1 ? '' : 's'} '
+        'passed although a change expects ${passing.length == 1 ? 'it' : 'them'} '
+        'to fail — the change has landed (invert and archive '
+        '${passing.length == 1 ? 'it' : 'them'}) or the marker is wrong:',
+      );
+      for (final e in passing) {
+        stderr.writeln('  ${e.fullDescription}');
+      }
+    }
+    return problem == null && expected.verdictFailures(failedTests) == 0;
   }
 
   /// Returns the tests that should be re-run based on filter criteria.

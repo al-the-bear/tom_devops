@@ -1,8 +1,11 @@
+import '../model/expected_to_fail.dart';
 import '../model/test_entry.dart';
 
 /// Parses structured metadata from a test description string.
 ///
-/// Format: `<ID>: <description> [<creation date>] (<expected result>)`
+/// Format: `<ID>: <description> [<creation date>] (<expected result>)`,
+/// the expected result `PASS`, `FAIL` or `FAIL <change-id>, …` (a test a
+/// change is expected to make fail, `expected_to_fail.dart`).
 ///
 /// All components except description are optional.
 class TestDescriptionParser {
@@ -10,9 +13,6 @@ class TestDescriptionParser {
   static final _datePattern = RegExp(
     r'\[(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})\]',
   );
-
-  /// Regex for expected result `(PASS)` or `(FAIL)`.
-  static final _expectPattern = RegExp(r'\((PASS|FAIL)\)\s*$');
 
   /// Regex for test ID (letters, digits, `_` and hyphens before the first
   /// colon).
@@ -43,12 +43,14 @@ class TestDescriptionParser {
     String? id;
     DateTime? creationDate;
     var expectation = 'OK';
+    var changeIds = const <String>[];
 
     // Extract expected result from end
-    final expectMatch = _expectPattern.firstMatch(remaining);
-    if (expectMatch != null) {
-      expectation = expectMatch.group(1) == 'FAIL' ? 'FAIL' : 'OK';
-      remaining = remaining.substring(0, expectMatch.start).trim();
+    final suffix = readExpectationSuffix(remaining);
+    if (suffix != null) {
+      expectation = suffix.expectation;
+      changeIds = suffix.changeIds;
+      remaining = remaining.substring(0, suffix.start).trim();
     }
 
     // Extract creation date
@@ -82,6 +84,7 @@ class TestDescriptionParser {
       creationDate: creationDate,
       expectation: expectation,
       suite: suite,
+      changeIds: changeIds,
     );
   }
 }

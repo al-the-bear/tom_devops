@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 
+import '../model/expected_to_fail.dart';
 import '../model/test_run.dart';
 import '../model/tracking_file.dart';
 import '../runner/project_test_runner.dart';
@@ -98,8 +99,15 @@ class BaselineCommand {
       '${results.failedTests} failed'
       '${results.skippedTests > 0 ? ', ${results.skippedTests} skipped' : ''})',
     );
+    final expected = ExpectedToFailOutcome.of(results);
+    if (expected.describe() case final line?) print('  $line');
     TestCommand.reportCoverage(projectPath, baselineRun);
 
-    return TestCommand.reportVerdict(projectPath, null, results.failedTests);
+    return TestCommand.reportVerdict(
+      projectPath,
+      null,
+      results.failedTests,
+      expected: expected,
+    );
   }
 }

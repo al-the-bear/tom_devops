@@ -29,6 +29,7 @@ that by persisting every run as a column in a CSV baseline and diffing columns:
 | **Regression detection** | A run is compared against the baseline, so new failures (`X/OK`) and new fixes (`OK/X`) stand out. |
 | **Structured naming** | Test descriptions of the form `ID: description [date] (result)` are parsed into ID / groups / expectation columns. |
 | **Flake surfacing** | Tests whose result oscillates across runs are listed by `:flaky`. |
+| **Expected to fail by a change** | A test whose description ends with `(FAIL <change-id>)` (tag `expected-fail`) is green while it fails and red once it passes; after the change it is inverted and archived in `test/archived/<change-id>/` (`:expected-fail`; `_agent_guidelines/dart/test_tracking.md` of the workspace). |
 | **Workspace scale** | Project traversal runs the suite across many packages in one invocation. |
 | **Interactive mode** | A `utopia_tui` dashboard (`--tui`) runs tests and watches progress live. |
 
@@ -156,6 +157,7 @@ three groups.
 | `:flaky` | List tests whose results are inconsistent across runs. |
 | `:report` | One table of the latest results of every project the traversal visits; a project without `testlog/` is listed as not measured. |
 | `:crossreference` | Map tests to their source files. *(aliases: `:crossref`, `:xref`)* |
+| `:expected-fail` | List the tests a change is expected to make fail, per change, and the archived ones; `--archived <id>` checks a change's inverted tests in `test/archived/<id>/`. *(alias: `:xfail`)* |
 
 **Maintenance commands**:
 

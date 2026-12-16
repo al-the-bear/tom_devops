@@ -284,6 +284,40 @@ const crossreferenceCommand = CommandDefinition(
   supportsProjectTraversal: true,
 );
 
+/// Options for :expected-fail.
+const expectedFailOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'change',
+    description: 'Only the tests of this change id',
+    valueName: 'id',
+  ),
+  OptionDefinition.option(
+    name: 'archived',
+    description:
+        'Check that this change is inverted and archived: no test marked '
+        'with it, test/archived/<id>/ holds its tests, and they pass',
+    valueName: 'id',
+  ),
+];
+
+/// The expected-to-fail convention: tests a change makes false.
+const expectedFailCommand = CommandDefinition(
+  name: 'expected-fail',
+  description:
+      'List the tests a change is expected to make fail ((FAIL <change-id>), '
+      "tag 'expected-fail') and the archived ones; --archived <id> checks a "
+      'change\'s inverted tests in test/archived/<id>/',
+  aliases: ['xfail'],
+  options: expectedFailOptions,
+  worksWithNatures: {DartProjectFolder},
+  supportsProjectTraversal: true,
+  examples: [
+    'testkit :expected-fail',
+    'testkit :expected-fail --change CHI-ITEM-3',
+    'testkit :expected-fail --archived CHI-ITEM-3',
+  ],
+);
+
 /// Options for :fuzz command.
 const fuzzOptions = <OptionDefinition>[
   OptionDefinition.option(
@@ -473,6 +507,7 @@ final testkitTool = ToolDefinition(
     flakyCommand,
     reportCommand,
     crossreferenceCommand,
+    expectedFailCommand,
     // Fuzzing and mutation testing
     fuzzCommand,
     mutationsCommand,
@@ -491,6 +526,12 @@ Tracking File:
 Result Format:
   OK/OK (pass), X/OK (regression), X/X (known fail),
   OK/X (progress), -/OK (skip), --/OK (absent)
+
+Expected to fail by a change:
+  A test whose description ends with (FAIL <change-id>) and is tagged
+  'expected-fail': failing is green, passing is red (the change landed, or
+  the marker is wrong). Once the change is implemented it is inverted and
+  moved to test/archived/<change-id>/ (:expected-fail --archived <id>).
 
 Test Runner (per project):
   1. a testkit: section in buildkit.yaml: runner: <template>, or command:,
@@ -514,7 +555,7 @@ Test Runner (per project):
      Python ones in the project's environment
 
 Exit Code (:baseline, :test):
-  0  every test passed
+  0  every test passed (a test expected to fail by a change: failed)
   1  a test failed (its results are still recorded), no test ran, a test
      file failed to load, or the command could not run
 ''',

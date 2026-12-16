@@ -1,4 +1,5 @@
 import '../util/format_helpers.dart';
+import 'expected_to_fail.dart';
 
 /// Represents a single test entry with parsed metadata from its description.
 class TestEntry {
@@ -23,6 +24,11 @@ class TestEntry {
   /// The test suite (file path) this test belongs to.
   final String? suite;
 
+  /// The changes that make this test fail, from `(FAIL <change-id>, …)`:
+  /// the expected-to-fail convention (`expected_to_fail.dart`). Empty for a
+  /// test without them.
+  final List<String> changeIds;
+
   TestEntry({
     this.id,
     required this.fullDescription,
@@ -31,7 +37,13 @@ class TestEntry {
     this.creationDate,
     this.expectation = 'OK',
     this.suite,
+    this.changeIds = const [],
   });
+
+  /// Whether a change is expected to make this test fail: a failure is
+  /// green, a pass is red.
+  bool get expectedToFailByChange =>
+      expectation == 'FAIL' && changeIds.isNotEmpty;
 
   /// Returns the display label for the tracking table.
   ///
@@ -42,8 +54,10 @@ class TestEntry {
     buf.write(description);
     if (creationDate != null) {
       final d = creationDate!;
-      buf.write(' [${padTwo(d.year)}-${padTwo(d.month)}-${padTwo(d.day)} '
-          '${padTwo(d.hour)}:${padTwo(d.minute)}]');
+      buf.write(
+        ' [${padTwo(d.year)}-${padTwo(d.month)}-${padTwo(d.day)} '
+        '${padTwo(d.hour)}:${padTwo(d.minute)}]',
+      );
     }
     return buf.toString();
   }
@@ -56,12 +70,12 @@ class TestEntry {
     final buf = StringBuffer(description);
     if (creationDate != null) {
       final d = creationDate!;
-      buf.write(' [${padTwo(d.year)}-${padTwo(d.month)}-${padTwo(d.day)} '
-          '${padTwo(d.hour)}:${padTwo(d.minute)}]');
+      buf.write(
+        ' [${padTwo(d.year)}-${padTwo(d.month)}-${padTwo(d.day)} '
+        '${padTwo(d.hour)}:${padTwo(d.minute)}]',
+      );
     }
-    if (expectation == 'FAIL') {
-      buf.write(' (FAIL)');
-    }
+    buf.write(expectationSuffixText(expectation, changeIds));
     return buf.toString();
   }
 

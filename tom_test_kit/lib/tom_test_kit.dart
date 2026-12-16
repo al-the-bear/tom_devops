@@ -5,6 +5,7 @@
 /// Run `test_kit help` or `--help` for full usage information.
 library;
 
+export 'src/model/expected_to_fail.dart';
 export 'src/model/line_coverage.dart';
 export 'src/model/test_entry.dart';
 export 'src/model/test_run.dart';
@@ -21,6 +22,7 @@ export 'src/tracking/basediff_command.dart';
 export 'src/tracking/crossref_command.dart';
 export 'src/tracking/diff_command.dart';
 export 'src/tracking/diff_helper.dart';
+export 'src/tracking/expected_fail_command.dart';
 export 'src/tracking/flaky_command.dart';
 export 'src/tracking/fuzz_command.dart';
 export 'src/mutation/mutation_catalogue.dart';

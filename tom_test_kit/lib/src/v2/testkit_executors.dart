@@ -10,6 +10,7 @@ import '../tracking/basediff_command.dart';
 import '../tracking/baseline_command.dart';
 import '../tracking/crossref_command.dart';
 import '../tracking/diff_command.dart';
+import '../tracking/expected_fail_command.dart';
 import '../tracking/flaky_command.dart';
 import '../tracking/fuzz_command.dart';
 import '../tracking/history_command.dart';
@@ -406,6 +407,32 @@ class CrossReferenceExecutor extends CommandExecutor {
   }
 }
 
+/// Executor for :expected-fail command.
+class ExpectedFailExecutor extends CommandExecutor {
+  @override
+  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
+    final cmdOpts = _optionsFor(
+      args,
+      'expected-fail',
+      aliases: const ['xfail'],
+    );
+    final success = await ExpectedFailCommand.run(
+      projectPath: context.path,
+      change: _getString(cmdOpts, 'change'),
+      archivedChange: _getString(cmdOpts, 'archived'),
+      verbose: args.verbose,
+    );
+
+    return success
+        ? ItemResult.success(path: context.path, name: context.name)
+        : ItemResult.failure(
+            path: context.path,
+            name: context.name,
+            error: 'Expected-fail check failed (see above)',
+          );
+  }
+}
+
 // =============================================================================
 // Maintenance Executors
 // =============================================================================
@@ -627,6 +654,8 @@ Map<String, CommandExecutor> createTestkitExecutors() {
     'crossreference': CrossReferenceExecutor(),
     'crossref': CrossReferenceExecutor(),
     'xref': CrossReferenceExecutor(),
+    'expected-fail': ExpectedFailExecutor(),
+    'xfail': ExpectedFailExecutor(),
     // Maintenance commands
     'fuzz': FuzzExecutor(),
     'mutations': MutationsExecutor(),

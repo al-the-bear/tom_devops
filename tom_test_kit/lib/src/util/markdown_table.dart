@@ -1,6 +1,7 @@
 /// Markdown table parsing and formatting helpers.
 library;
 
+import '../model/expected_to_fail.dart';
 import '../model/test_entry.dart';
 import '../model/test_run.dart';
 import '../model/line_coverage.dart';
@@ -143,11 +144,13 @@ TestEntry parseEntryFromLabel(String label) {
     description = description.replaceFirst(dateMatch.group(0)!, '').trim();
   }
 
-  // Extract expected result (PASS)/(FAIL) from remaining description
-  final expectMatch = RegExp(r'\((PASS|FAIL)\)\s*$').firstMatch(description);
-  if (expectMatch != null) {
-    expectation = expectMatch.group(1) == 'FAIL' ? 'FAIL' : 'OK';
-    description = description.replaceFirst(expectMatch.group(0)!, '').trim();
+  // Extract expected result (PASS)/(FAIL)/(FAIL <change-id>) from the end
+  var changeIds = const <String>[];
+  final suffix = readExpectationSuffix(description);
+  if (suffix != null) {
+    expectation = suffix.expectation;
+    changeIds = suffix.changeIds;
+    description = description.substring(0, suffix.start).trim();
   }
 
   return TestEntry(
@@ -156,6 +159,7 @@ TestEntry parseEntryFromLabel(String label) {
     description: description,
     creationDate: creationDate,
     expectation: expectation,
+    changeIds: changeIds,
   );
 }
 
@@ -173,11 +177,13 @@ TestEntry parseEntryFromColumns({
   DateTime? creationDate;
   var expectation = 'OK';
 
-  // Extract expected result (PASS)/(FAIL) from end
-  final expectMatch = RegExp(r'\((PASS|FAIL)\)\s*$').firstMatch(remaining);
-  if (expectMatch != null) {
-    expectation = expectMatch.group(1) == 'FAIL' ? 'FAIL' : 'OK';
-    remaining = remaining.substring(0, expectMatch.start).trim();
+  // Extract expected result (PASS)/(FAIL)/(FAIL <change-id>) from the end
+  var changeIds = const <String>[];
+  final suffix = readExpectationSuffix(remaining);
+  if (suffix != null) {
+    expectation = suffix.expectation;
+    changeIds = suffix.changeIds;
+    remaining = remaining.substring(0, suffix.start).trim();
   }
 
   // Extract creation date [YYYY-MM-DD HH:MM]
@@ -213,9 +219,9 @@ TestEntry parseEntryFromColumns({
         '${d.minute.toString().padLeft(2, '0')}]';
   }
 
-  // If the test has FAIL expectation, the original test name included (FAIL).
-  // For OK expectation, no suffix was present.
-  final expectSuffix = expectation == 'FAIL' ? ' (FAIL)' : '';
+  // If the test has FAIL expectation, the original test name included (FAIL)
+  // or (FAIL <change-id>). For OK expectation, no suffix was present.
+  final expectSuffix = expectationSuffixText(expectation, changeIds);
   final fullDescription = '$idPrefix$remaining$dateBracket$expectSuffix';
 
   return TestEntry(
@@ -225,5 +231,6 @@ TestEntry parseEntryFromColumns({
     groups: groups.isNotEmpty ? groups : null,
     creationDate: creationDate,
     expectation: expectation,
+    changeIds: changeIds,
   );
 }
