@@ -364,6 +364,71 @@ void main() {
       expect(result.message, contains('GEN-055-A exists'));
     });
 
+    test('IK-INT-VAL-12: lower-case letters inside a segment are warned '
+        'about with the id they mean, and --fix renames each shape '
+        '[2026-12-17]', () async {
+      const source = r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('WONEQR52-S1a: a', () {});
+  test('WONEQR51-7b-script: b', () {});
+  test('WONEQR56-1-Ua: c', () {});
+  test('WONEQR58-2a1: d', () {});
+  test('WONETESTA10-W5a: e', () {});
+}
+''';
+      final file = File(project.addTestFile('near_shapes_test.dart', source));
+      const renames = {
+        'WONEQR52-S1a': 'WONEQR52-S1-A',
+        'WONEQR51-7b-script': 'WONEQR51-7-B-SCRIPT',
+        'WONEQR56-1-Ua': 'WONEQR56-1-U-A',
+        'WONEQR58-2a1': 'WONEQR58-2-A1',
+        'WONETESTA10-W5a': 'WONETESTA10-W5-A',
+      };
+
+      final warned = await executor.execute(
+        contextFor(project),
+        const CliArgs(),
+      );
+      for (final MapEntry(key: name, value: meant) in renames.entries) {
+        expect(warned.message, contains('Not a test ID: $name'));
+        expect(warned.message, contains('write $meant'));
+      }
+      expect(file.readAsStringSync(), source);
+
+      final fixed = await executor.execute(
+        contextFor(project),
+        const CliArgs(extraOptions: {'fix': true}),
+      );
+      final after = file.readAsStringSync();
+      for (final MapEntry(key: name, value: meant) in renames.entries) {
+        expect(after, contains("test('$meant: "));
+        expect(fixed.message, contains('Renamed $name to $meant'));
+      }
+      expect(fixed.message, isNot(contains('Not a test ID')));
+    });
+
+    test('IK-INT-VAL-13: a near id without one upper-case form is warned '
+        'about and left by --fix [2026-12-17]', () async {
+      final file = File(project.addTestFile('near_ambiguous_test.dart', r'''
+import 'package:test/test.dart';
+
+void main() {
+  test('GEN-14ab: two letters', () {});
+}
+'''));
+
+      final result = await executor.execute(
+        contextFor(project),
+        const CliArgs(extraOptions: {'fix': true}),
+      );
+
+      expect(file.readAsStringSync(), contains("test('GEN-14ab: two letters'"));
+      expect(result.message, contains('Not a test ID: GEN-14ab'));
+      expect(result.message, contains('no unambiguous upper-case form'));
+    });
+
     test('IK-INT-VAL-4: --fix removes regular ID when promoted exists', () async {
       project.addTestFile('fixable_test.dart', r'''
 import 'package:test/test.dart';

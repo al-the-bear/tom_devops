@@ -188,27 +188,66 @@ TestIdParts? parseTestId(String id) {
   );
 }
 
-/// A regular test ID but for a lower-case letter after a number in a segment
-/// (`GEN-055a`, `I-BUG-14a`): the shape of a variant letter written the old
-/// way. It is no test ID, so `:validate` warns about it ([nearTestId]).
-const String _nearRegularPattern =
-    r'[A-Z][A-Z0-9]*(?:-\d+[a-z]?)?(?:-[A-Z][A-Z0-9]*(?:-\d+[a-z]?)?)*';
+/// The shape of a test ID written with lower-case letters: an upper-case
+/// first segment, then segments of letters and digits (`GEN-055a`,
+/// `WONEQR52-S1a`, `WONEQR51-7b-script`, `TC-alfkqd-PAR-7a`). Such a name is
+/// no test ID, so `:validate` warns about it ([isNearTestId], [nearTestId]).
+const String _nearRegularPattern = r'[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+';
 
 final RegExp _nearRegularId = RegExp('^$_nearRegularPattern\$');
 
-/// A lower-case letter after the number it varies.
-final RegExp _variantLetter = RegExp(r'(\d)([a-z])(?=-|$)');
+/// An issue ID with the rest of a name after it: the date code is lower case
+/// by design, only the rest is checked.
+final RegExp _linkedNear = RegExp('^($testIdIssuePattern)-(.+)\$');
 
-/// The test ID [text] means when it is an ID but for a lower-case letter after
-/// a number: that letter as a segment of its own (`GEN-055a` → `GEN-055-A`,
-/// `I-BUG-14a` → `I-BUG-14-A`). Null when [text] is a test ID or no near one.
+final RegExp _lowerCase = RegExp('[a-z]');
+final RegExp _lowerCaseRun = RegExp('[a-z]+');
+final RegExp _variantLetter = RegExp('(?<=[A-Z0-9])([a-z])');
+final RegExp _word = RegExp(r'^[A-Z]?[a-z][a-z0-9]*$');
+
+/// Whether [text] is a test ID but for lower-case letters in its segments
+/// (outside an issue ID's date code): no test ID, so `:validate` warns.
+bool isNearTestId(String text) {
+  if (parseTestId(text) != null || !_nearRegularId.hasMatch(text)) {
+    return false;
+  }
+  final part = _linkedNear.firstMatch(text)?.group(2) ?? text;
+  return _lowerCase.hasMatch(part);
+}
+
+/// The test ID a near ID ([isNearTestId]) means, when there is exactly one
+/// upper-case form; null when [text] is no near ID or its form is ambiguous.
+///
+/// Per segment: a lower-case letter after a digit or an upper-case letter is
+/// a variant letter and starts a segment of its own (`055a` → `055-A`,
+/// `S1a` → `S1-A`, `Ua` → `U-A`, `2a1` → `2-A1`); a word is written in upper
+/// case (`script` → `SCRIPT`). Anything else (`14ab`, `fooBar`) has no
+/// unambiguous form.
 String? nearTestId(String text) {
-  if (parseTestId(text) != null || !_nearRegularId.hasMatch(text)) return null;
-  final parseable = text.replaceAllMapped(
-    _variantLetter,
-    (m) => '${m[1]}-${m[2]!.toUpperCase()}',
-  );
-  return parseable == text || parseTestId(parseable) == null ? null : parseable;
+  if (!isNearTestId(text)) return null;
+  final linked = _linkedNear.firstMatch(text);
+  final head = linked == null ? '' : '${linked.group(1)}-';
+  final segments = <String>[];
+  for (final segment in (linked?.group(2) ?? text).split('-')) {
+    final upper = _upperSegment(segment);
+    if (upper == null) return null;
+    segments.add(upper);
+  }
+  final meant = '$head${segments.join('-')}';
+  return parseTestId(meant) == null ? null : meant;
+}
+
+String? _upperSegment(String segment) {
+  if (!_lowerCase.hasMatch(segment)) return segment;
+  final runs = _lowerCaseRun.allMatches(segment);
+  if (runs.every((m) => m.end - m.start == 1 && m.start > 0)) {
+    return segment.replaceAllMapped(
+      _variantLetter,
+      (m) => '-${m[1]!.toUpperCase()}',
+    );
+  }
+  if (_word.hasMatch(segment)) return segment.toUpperCase();
+  return null;
 }
 
 /// Whether [part] is a module part a test of an issue may carry.
@@ -277,7 +316,7 @@ class TestLanguage {
   String? nearNameId(String line) {
     for (final pattern in nearNamePatterns) {
       final m = pattern.firstMatch(line);
-      if (m != null && nearTestId(m.group(1)!) != null) return m.group(1);
+      if (m != null && isNearTestId(m.group(1)!)) return m.group(1);
     }
     return null;
   }
@@ -503,14 +542,15 @@ const _declarationLookahead = 8;
 ///
 /// This class encapsulates filesystem operations for scanning, making it
 /// easy to mock for testing.
-/// A test name that is a test ID but for a lower-case letter after a number
-/// ([nearTestId]), where it stands.
+/// A test name that is a test ID but for lower-case letters in its segments
+/// ([isNearTestId]), where it stands.
 class NearTestId {
   /// The name's text before the colon (`GEN-055a`).
   final String name;
 
-  /// The test ID it means (`GEN-055-A`).
-  final String parseable;
+  /// The test ID it means (`GEN-055-A`, [nearTestId]); null when no
+  /// upper-case form is unambiguous (`GEN-14ab`).
+  final String? parseable;
 
   /// The file it is in.
   final String filePath;
@@ -539,8 +579,8 @@ class TestScanner {
       ..._scanFile(file, language),
   ];
 
-  /// The test names in [projectPath] that are IDs but for a lower-case
-  /// letter after a number ([nearTestId]): no test ID to the scanner, so
+  /// The test names in [projectPath] that are IDs but for lower-case letters
+  /// in their segments ([isNearTestId]): no test ID to the scanner, so
   /// `:validate` warns about them.
   List<NearTestId> nearIdsIn(String projectPath) {
     final found = <NearTestId>[];
@@ -561,7 +601,7 @@ class TestScanner {
         found.add(
           NearTestId(
             name: name,
-            parseable: nearTestId(name)!,
+            parseable: nearTestId(name),
             filePath: file.path,
             line: i + 1,
           ),

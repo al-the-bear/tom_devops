@@ -599,5 +599,65 @@ void main() {
         dir.deleteSync(recursive: true);
       }
     });
+
+    test('IK-SCN-NEAR-3: lower-case letters anywhere in a segment are a near '
+        'ID, with the one upper-case form they mean [2026-12-17]', () {
+      expect(nearTestId('WONEQR52-S1a'), 'WONEQR52-S1-A');
+      expect(nearTestId('WONEQR51-7b-script'), 'WONEQR51-7-B-SCRIPT');
+      expect(nearTestId('WONEQR56-1-Ua'), 'WONEQR56-1-U-A');
+      expect(nearTestId('WONEQR58-2a1'), 'WONEQR58-2-A1');
+      expect(nearTestId('WONETESTA10-W5a'), 'WONETESTA10-W5-A');
+      expect(nearTestId('MF-9c'), 'MF-9-C');
+      for (final meant in [
+        'WONEQR52-S1-A',
+        'WONEQR51-7-B-SCRIPT',
+        'WONEQR56-1-U-A',
+        'WONEQR58-2-A1',
+        'WONETESTA10-W5-A',
+      ]) {
+        expect(parseTestId(meant), isNotNull, reason: meant);
+      }
+    });
+
+    test('IK-SCN-NEAR-4: a near ID without one upper-case form is still a '
+        'near ID; an issue ID\'s date code is no lower-case fault; a name '
+        'that does not start with an upper-case segment is no near ID '
+        '[2026-12-17]', () {
+      expect(isNearTestId('GEN-14ab'), isTrue);
+      expect(nearTestId('GEN-14ab'), isNull, reason: 'ab: two letters');
+      expect(isNearTestId('GEN-fooBar'), isTrue);
+      expect(nearTestId('GEN-fooBar'), isNull);
+      expect(isNearTestId('TC-alfkqd'), isFalse, reason: 'an issue ID');
+      expect(isNearTestId('TC-alfkqd-PAR-7'), isFalse);
+      expect(nearTestId('TC-alfkqd-PAR-7a'), 'TC-alfkqd-PAR-7-A');
+      expect(isNearTestId('Round-trip'), isFalse);
+      expect(isNearTestId('plain words'), isFalse);
+      expect(isNearTestId('GEN-055'), isFalse);
+    });
+
+    test('IK-SCN-NEAR-5: the scanner reports every near shape, with no '
+        'form for an ambiguous one [2026-12-17]', () {
+      final dir = Directory.systemTemp.createTempSync('ik_near_');
+      try {
+        File('${dir.path}/pubspec.yaml').writeAsStringSync('name: near\n');
+        Directory('${dir.path}/test').createSync();
+        File('${dir.path}/test/near_test.dart').writeAsStringSync(
+          "void main() {\n"
+          "  test('WONEQR52-S1a: a', () {});\n"
+          "  test('WONEQR51-7b-script: b', () {});\n"
+          "  test('GEN-14ab: c', () {});\n"
+          "  test('Round-trip: d', () {});\n"
+          "}\n",
+        );
+        final near = TestScanner().nearIdsIn(dir.path);
+        expect(near.map((n) => (n.name, n.parseable, n.line)), [
+          ('WONEQR52-S1a', 'WONEQR52-S1-A', 2),
+          ('WONEQR51-7b-script', 'WONEQR51-7-B-SCRIPT', 3),
+          ('GEN-14ab', null, 4),
+        ]);
+      } finally {
+        dir.deleteSync(recursive: true);
+      }
+    });
   });
 }

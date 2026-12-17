@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.3.0
+
+### Changed — `:validate` warns about lower-case letters anywhere in a test ID
+
+- A test name whose ID part has a lower-case letter in any segment is a near
+  ID, not only a letter after a number at the end (`WONEQR52-S1a`,
+  `WONEQR51-7b-script`, `WONEQR56-1-Ua`, `WONEQR58-2a1`; an issue ID's date
+  code excepted). The warning names the ID it means; `--fix` renames it
+  (`S1-A`, `7-B-SCRIPT`, `1-U-A`, `2-A1`) unless the form is ambiguous
+  (`14ab`) or the project has the ID already (build_tom aft_ids,
+  IK-SCN-NEAR-3..5, IK-INT-VAL-12..13).
+
 ## 3.2.1
 
 ### Fixed

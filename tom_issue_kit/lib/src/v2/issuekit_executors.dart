@@ -756,29 +756,36 @@ class ValidateExecutor extends CommandExecutor {
     final warnings = <String>[];
     final fixed = <String>[];
 
-    // Check 0: a name that is an ID but for a lower-case letter after a
-    // number. With --fix it is renamed to the ID it means, unless the project
-    // has that ID already.
+    // Check 0: a name that is an ID but for lower-case letters in its
+    // segments. With --fix it is renamed to the ID it means, unless that form
+    // is ambiguous or the project has that ID already.
     final ids = {for (final t in allTests) t.testId};
     for (final near in nearIds) {
-      final at = '${p.relative(near.filePath, from: context.path)}:${near.line}';
-      final taken = ids.contains(near.parseable);
+      final at =
+          '${p.relative(near.filePath, from: context.path)}:${near.line}';
+      final meant = near.parseable;
+      if (meant == null) {
+        warnings.add(
+          'Not a test ID: ${near.name} at $at (lower-case letters, and no '
+          'unambiguous upper-case form; rename it by hand)',
+        );
+        continue;
+      }
+      final taken = ids.contains(meant);
       if (fix && !taken) {
         if (dryRun) {
-          fixed.add('Would rename ${near.name} to ${near.parseable} at $at');
-        } else if (_renameNearId(near)) {
-          fixed.add('Renamed ${near.name} to ${near.parseable} at $at');
-          ids.add(near.parseable);
+          fixed.add('Would rename ${near.name} to $meant at $at');
+        } else if (_renameNearId(near, meant)) {
+          fixed.add('Renamed ${near.name} to $meant at $at');
+          ids.add(meant);
         } else {
           errors.add('Failed to rename ${near.name} at $at');
         }
         continue;
       }
       warnings.add(
-        'Not a test ID: ${near.name} at $at (a lower-case letter after a '
-        'number; ${taken ? '${near.parseable} exists in the project, rename it '
-                  'by hand' : 'write ${near.parseable}, or run issuekit '
-                  ':validate --fix'})',
+        'Not a test ID: ${near.name} at $at (lower-case letters; '
+        '${taken ? '$meant exists in the project, rename it by hand' : 'write $meant, or run issuekit :validate --fix'})',
       );
     }
 
@@ -872,7 +879,7 @@ class ValidateExecutor extends CommandExecutor {
   /// Renames [near] in its source to the ID it means: the name before the
   /// colon on its line, or on the next (a name the formatter put on its own
   /// line). False when it is not found there.
-  bool _renameNearId(NearTestId near) {
+  bool _renameNearId(NearTestId near, String meant) {
     final file = File(near.filePath);
     if (!file.existsSync()) return false;
     final lines = file.readAsStringSync().split('\n');
@@ -882,7 +889,7 @@ class ValidateExecutor extends CommandExecutor {
       if (!name.hasMatch(lines[index])) continue;
       lines[index] = lines[index].replaceFirstMapped(
         name,
-        (m) => '${m[1]}${near.parseable}${m[2]}',
+        (m) => '${m[1]}$meant${m[2]}',
       );
       file.writeAsStringSync(lines.join('\n'));
       return true;

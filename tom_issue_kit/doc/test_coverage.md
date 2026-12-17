@@ -41,9 +41,9 @@ handle for regression tracking.
 | # | Feature Area | Tests | Status | Test File | ID Prefix |
 | --- | --- | --- | --- | --- | --- |
 | 1 | [Configuration](#1-configuration) | 24 | 24✅ | `config/issuekit_config_test.dart` | `IK-CFG` |
-| 2 | [Executor integration](#2-executor-integration) | 18 | 18✅ | `integration/executor_integration_test.dart` | `IK-INT` |
+| 2 | [Executor integration](#2-executor-integration) | 25 | 25✅ | `integration/executor_integration_test.dart` | `IK-INT` |
 | 3 | [Test workflow service](#3-test-workflow-service) | 3 | 3✅ | `services/test_workflow_service_test.dart` | `IK-RUNTESTS` |
-| 4 | [Test scanner service](#4-test-scanner-service) | 28 | 28✅ | `services/test_scanner_test.dart` | `IK-SCN` |
+| 4 | [Test scanner service](#4-test-scanner-service) | 34 | 34✅ | `services/test_scanner_test.dart` | `IK-SCN` |
 | 5 | [Output formatter](#5-output-formatter) | 23 | 23✅ | `util/output_formatter_test.dart` | `IK-FMT` |
 | 6 | [v2 command executors](#6-v2-command-executors) | 10 | 10✅ | `v2/executor_test.dart` | `IK-EXE-*` |
 | 7 | [v2 CLI tool wiring](#7-v2-cli-tool-wiring) | 12 | 12✅ | `v2/issuekit_tool_test.dart` | `IK-CLI` |
@@ -60,7 +60,7 @@ handle for regression tracking.
 | 18 | [Intake and the mirror](#18-intake-and-the-mirror) | 12 | 12✅ | `v2/report_intake_test.dart` | `IK-RPT` |
 | 19 | [The migration of the old issues](#19-the-migration-of-the-old-issues) | 8 | 8✅ | `v2/migration_test.dart` | `IK-MIG` |
 | 20 | [Export, snapshot and init](#20-export-snapshot-and-init) | 8 | 8✅ | `v2/export_snapshot_init_test.dart` | `IK-XSI` |
-| — | **Total** | **291** | **291✅** | — | — |
+| — | **Total** | **304** | **304✅** | — | — |
 
 ---
 
@@ -128,6 +128,8 @@ End-to-end integration across executors: workspace scan (`IK-INT-WS`,
 | IK-INT-VAL-9 | `--fix` renames a near ID to the ID it means, also a name on the line after its call | ✅ | `dart test --name 'IK-INT-VAL-9'` |
 | IK-INT-VAL-10 | `--fix --dry-run` reports the rename and writes nothing | ✅ | `dart test --name 'IK-INT-VAL-10'` |
 | IK-INT-VAL-11 | `--fix` leaves a near ID whose ID the project has already, with its warning | ✅ | `dart test --name 'IK-INT-VAL-11'` |
+| IK-INT-VAL-12 | lower-case letters inside a segment (`S1a`, `7b-script`, `1-Ua`, `2a1`, `W5a`) are warned about with the ID they mean, and `--fix` renames each | ✅ | `dart test --name 'IK-INT-VAL-12'` |
+| IK-INT-VAL-13 | a near ID without one upper-case form (`GEN-14ab`) is warned about and left by `--fix` | ✅ | `dart test --name 'IK-INT-VAL-13'` |
 | IK-INT-PRM-1 | promotes regular test ID to issue-linked | ✅ | `dart test --name 'IK-INT-PRM-1'` |
 | IK-INT-PRM-2 | --dry-run shows preview without modifying | ✅ | `dart test --name 'IK-INT-PRM-2'` |
 | IK-INT-PRM-3 | reports not found when test ID absent | ✅ | `dart test --name 'IK-INT-PRM-3'` |
@@ -176,6 +178,7 @@ parses it (`-PB`) and finds a test's status in it by ID or runner name
 | IK-SCN-7 | walks the test sources of every language, not into dependencies, build output, hidden folders or nested projects | ✅ | `dart test --name 'IK-SCN-7'` |
 | IK-SCN-8 | build-output names are skipped directly under the project only; deeper they are ordinary test folders | ✅ | `dart test --name 'IK-SCN-8'` |
 | IK-SCN-9 | a stub, the issue id alone, is read as the issue's test still to be written | ✅ | `dart test --name 'IK-SCN-9'` |
+| IK-SCN-10 | a name the formatter wrapped onto the line after the call is found, on the line that spells it | ✅ | `dart test --name 'IK-SCN-10'` |
 | IK-SCN-GRM-1 | an issue-linked id is its issue id and module part (a clash letter, a stub) | ✅ | `dart test --name 'IK-SCN-GRM-1'` |
 | IK-SCN-GRM-2 | a regular id and the old issue form `<PROJECT_ID>-<number>-<part>` are regular | ✅ | `dart test --name 'IK-SCN-GRM-2'` |
 | IK-SCN-GRM-3 | every letter of the date code is read (`äñößü`, `ÄÖÜ`, `Œœ`) | ✅ | `dart test --name 'IK-SCN-GRM-3'` |
@@ -197,6 +200,9 @@ parses it (`-PB`) and finds a test's status in it by ID or runner name
 | IK-SCN-ST-3 | several rows give the first that is not OK | ✅ | `dart test --name 'IK-SCN-ST-3'` |
 | IK-SCN-NEAR-1 | a lower-case letter after a number is a near ID, with its parseable form (`GEN-055a` → `GEN-055-A`) | ✅ | `dart test --name 'IK-SCN-NEAR-1'` |
 | IK-SCN-NEAR-2 | the scanner reports a near ID with its file and line and does not take it as a test ID | ✅ | `dart test --name 'IK-SCN-NEAR-2'` |
+| IK-SCN-NEAR-3 | lower-case letters anywhere in a segment are a near ID, with the one upper-case form they mean | ✅ | `dart test --name 'IK-SCN-NEAR-3'` |
+| IK-SCN-NEAR-4 | an ambiguous near ID has no form; an issue ID's date code is no fault; a name not starting with an upper-case segment is no near ID | ✅ | `dart test --name 'IK-SCN-NEAR-4'` |
+| IK-SCN-NEAR-5 | the scanner reports every near shape, without a form for an ambiguous one | ✅ | `dart test --name 'IK-SCN-NEAR-5'` |
 
 ## 5. Output formatter
 
