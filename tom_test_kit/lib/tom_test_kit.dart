@@ -5,6 +5,8 @@
 /// Run `test_kit help` or `--help` for full usage information.
 library;
 
+export 'src/coverage_gate/coverage_command.dart';
+export 'src/coverage_gate/coverage_gate.dart';
 export 'src/model/expected_to_fail.dart';
 export 'src/model/line_coverage.dart';
 export 'src/model/test_entry.dart';

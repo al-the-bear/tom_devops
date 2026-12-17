@@ -6,6 +6,7 @@ library;
 
 import 'package:tom_build_base/tom_build_base_v2.dart';
 
+import '../coverage_gate/coverage_command.dart';
 import '../tracking/basediff_command.dart';
 import '../tracking/baseline_command.dart';
 import '../tracking/crossref_command.dart';
@@ -587,6 +588,63 @@ class FuzzExecutor extends CommandExecutor {
 }
 
 // =============================================================================
+// Coverage Executor
+// =============================================================================
+
+/// Executor for :coverage command.
+class CoverageExecutor extends CommandExecutor {
+  @override
+  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
+    final opts = _optionsFor(args, 'coverage');
+    final thresholdText = _getString(opts, 'threshold');
+    final double? threshold;
+    try {
+      threshold = thresholdText == null ? null : double.parse(thresholdText);
+    } on FormatException {
+      return ItemResult.failure(
+        path: context.path,
+        name: context.name,
+        error: 'the threshold $thresholdText is no number',
+      );
+    }
+    final exclude = opts['exclude'];
+    final excludes = [
+      for (final e in exclude is List ? exclude : [?exclude])
+        ...'$e'.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty),
+    ];
+    if (args.dryRun) {
+      return ItemResult.success(
+        path: context.path,
+        name: context.name,
+        message:
+            '[DRY RUN] Would '
+            '${_getFlag(opts, 'no-run') ? 'read coverage/lcov.info' : 'run the tests with coverage'}'
+            ' and judge it against '
+            '${threshold == null ? 'the package\'s threshold' : '$threshold%'}',
+      );
+    }
+    final outcome = await CoverageCommand.run(
+      projectPath: context.path,
+      threshold: threshold,
+      excludes: excludes,
+      noRun: _getFlag(opts, 'no-run'),
+      testArgs: _parseTestArgs(opts),
+    );
+    return outcome.passed
+        ? ItemResult.success(
+            path: context.path,
+            name: context.name,
+            message: outcome.message,
+          )
+        : ItemResult.failure(
+            path: context.path,
+            name: context.name,
+            error: outcome.message,
+          );
+  }
+}
+
+// =============================================================================
 // Mutations Executor
 // =============================================================================
 
@@ -657,6 +715,7 @@ Map<String, CommandExecutor> createTestkitExecutors() {
     'expected-fail': ExpectedFailExecutor(),
     'xfail': ExpectedFailExecutor(),
     // Maintenance commands
+    'coverage': CoverageExecutor(),
     'fuzz': FuzzExecutor(),
     'mutations': MutationsExecutor(),
     'mutate': MutationsExecutor(),

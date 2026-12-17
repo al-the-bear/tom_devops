@@ -20,8 +20,8 @@ dart test          # full suite (authoritative)
 testkit :test      # tracked run against the latest baseline
 ```
 
-The authoritative total below (**331 passing**) is the count reported by
-`dart test`. Per-file counts are the tests executed from each suite; test IDs
+The authoritative total (**359 passing**, 2026-12-17) is the count reported by
+`dart test`; the table counts the areas listed (344). Per-file counts are the tests executed from each suite; test IDs
 follow the `TK-<AREA>-<n>` convention (e.g. `TK-MDT-1`), which is the stable
 handle for regression tracking.
 
@@ -68,7 +68,8 @@ handle for regression tracking.
 | 35 | [JVM runners](#35-jvm-runners) | 6 | 6✅ | `runner/jvm_runners_test.dart` | `TK-JVM` |
 | 36 | [Go and Rust runners](#36-go-and-rust-runners) | 6 | 6✅ | `runner/go_rust_runners_test.dart` | `TK-GR` |
 | 37 | [C and C++ runners](#37-c-and-c-runners) | 7 | 7✅ | `runner/c_cpp_runners_test.dart` | `TK-CC` |
-| — | **Total** | **331** | **331✅** | | |
+| 38 | [Coverage gate](#38-coverage-gate) | 13 | 13✅ | `coverage_gate/coverage_gate_test.dart` | `TK-CGT` |
+| — | **Total** | **344** | **344✅** | | |
 
 ---
 
@@ -812,3 +813,25 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | TK-CC-5 | the CppUnit, Check and Unity readers | ✅ | `dart test --name 'TK-CC-5'` |
 | TK-CC-6 | the name filters of CTest, GoogleTest, Catch2 and doctest; none for the others | ✅ | `dart test --name 'TK-CC-6'` |
 | TK-CC-7 | `{report-dir}` is emptied before a run | ✅ | `dart test --name 'TK-CC-7'` |
+
+## 38. Coverage gate
+
+**Test file:** `test/coverage_gate/coverage_gate_test.dart` — **ID prefix `TK-CGT`**
+
+`:coverage`: the settings, the per-file report, the threshold and the record; TK-CGT-12 and -13 run real `dart test` and `flutter test` on a package with an untested function and a generated file.
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-CGT-1 | defaults: 80 % and the generated-file patterns | ✅ | `dart test --name 'TK-CGT-1'` |
+| TK-CGT-2 | the package's threshold and patterns; the command line wins on the threshold and adds patterns; `defaultExcludes: false` | ✅ | `dart test --name 'TK-CGT-2'` |
+| TK-CGT-3 | a setting of the wrong shape is refused, naming the key | ✅ | `dart test --name 'TK-CGT-3'` |
+| TK-CGT-4 | per-file figures from LH/LF or DA records; absolute paths relative to the package; a file named twice summed | ✅ | `dart test --name 'TK-CGT-4'` |
+| TK-CGT-5 | only `lib/` files with code count; generated files listed apart | ✅ | `dart test --name 'TK-CGT-5'` |
+| TK-CGT-6 | below the threshold: fails and names the files below it, most uncovered lines first | ✅ | `dart test --name 'TK-CGT-6'` |
+| TK-CGT-7 | the table (lowest first, the package line) and the record | ✅ | `dart test --name 'TK-CGT-7'` |
+| TK-CGT-8 | a package with no line to cover passes | ✅ | `dart test --name 'TK-CGT-8'` |
+| TK-CGT-9 | `--no-run` judges the last report with the package's settings and records figure and time | ✅ | `dart test --name 'TK-CGT-9'` |
+| TK-CGT-10 | below the threshold fails; the command line's threshold wins | ✅ | `dart test --name 'TK-CGT-10'` |
+| TK-CGT-11 | no report, and settings of the wrong shape, are failures | ✅ | `dart test --name 'TK-CGT-11'` |
+| TK-CGT-12 | `dart test`: per file, the generated file left out, below 80 % failing and naming the file | ✅ | `dart test --name 'TK-CGT-12'` |
+| TK-CGT-13 | the same with `flutter test` | ✅ | `dart test --name 'TK-CGT-13'` |

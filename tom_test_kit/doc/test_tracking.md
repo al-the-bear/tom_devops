@@ -248,6 +248,7 @@ Comments, if provided via `-c`, appear in the column header. A run measured with
 | `:reset` | Delete all tracking files in testlog/ |
 | `:fuzz` | Run the package's fuzz campaigns (`fuzz/*_fuzz.dart`, tom_fuzz); exits 1 when a target failed |
 | `:mutations` | Catalogued mutation sweep (`tool/mutations.yaml`): killed / survived / invalid, report and `--min-killed` gate |
+| `:coverage` | Line coverage of a Dart or Flutter package per file and for the package, generated files left out; exits 1 below the threshold (80 % unless set), naming the files that pull it down |
 
 All commands support project traversal options for multi-project operation. Run `testkit help` for the overview and `testkit help <command>` or `testkit :<command> --help` (e.g. `testkit help report`) for per-command details.
 
@@ -260,6 +261,7 @@ All commands support project traversal options for multi-project operation. Run 
 Creates a new baseline tracking file by running `dart test` and capturing all test results. This becomes the reference point for comparing future test runs.
 
 **Process:**
+
 1. Checks that the pub cache can supply every package the project has locked,
    and stops naming them if it cannot (see below)
 2. Runs `dart test --reporter json` to capture structured output
@@ -311,6 +313,7 @@ testkit :baseline -r                         # Baseline all subprojects
 Runs `dart test` and appends a new result column to the most recent tracking file.
 
 **Process:**
+
 1. Finds the most recent `baseline_*.csv` file in the project's `testlog/` directory
 2. Checks that the pub cache can supply every package the project has locked
 3. Runs `dart test --reporter json` to capture structured output
@@ -394,6 +397,7 @@ Runs in baseline_0210_1430.csv
 Shows a quick summary of the current tracking state without running tests.
 
 **Output includes:**
+
 - File path and number of runs
 - Total tests, pass/fail/skip/absent counts from the latest run
 - Regressions and fixes since baseline (if ≥2 runs exist)
@@ -424,6 +428,7 @@ A regression is a test that was OK in the older run but X in the newer run. A fi
 Shows all tests that changed between the baseline (first run) and the latest run. Useful for seeing overall progress since tracking began.
 
 **Process:**
+
 1. Loads the tracking file
 2. Computes differences between the first and last run columns
 3. Sorts by priority: regressions first, then other changes, then fixes
@@ -510,6 +515,7 @@ testkit :history <search>
 ```
 
 The search term is matched case-insensitively against:
+
 - **Test ID** (e.g., `TK-RUN-5`) — an exact ID match returns only that test
 - **Test description** text
 - **Group path**
@@ -882,6 +888,49 @@ Baseline [11-13 22:00] cov:1234/1520,[11-13 23:10] cov:1240/1520 after fix
 *Line coverage* column and `:history` a *Line coverage* row, whenever a run
 measured it. A run without `--coverage` records none.
 
+### The coverage gate: `:coverage`
+
+`:baseline --coverage` and `:test --coverage` record a run's figure; `:coverage`
+measures a Dart or Flutter package's line coverage file by file and holds the
+package to a threshold:
+
+```bash
+testkit :coverage                      # run the tests with coverage, judge them
+testkit :coverage --threshold 85       # another threshold for this run
+testkit :coverage --no-run             # judge coverage/lcov.info as it is
+testkit :coverage --exclude "lib/src/legacy/**"
+testkit -s . -r :coverage              # every Dart and Flutter package
+```
+
+1. It runs `dart test` / `flutter test` with coverage into
+   `coverage/lcov.info` (a Dart package needs package:test 1.27.0 or later;
+   `--no-run` reads the report there instead).
+2. It counts the package's `lib/` files and leaves out generated ones:
+   `*.g.dart`, `*.reflection.dart`, `*.reflection_segment.dart`, `*.b.dart`
+   and `*.versioner.dart` by default, and the patterns the package adds.
+3. It prints the line coverage of every file, lowest first, and of the
+   package, and names the files it left out.
+4. It records the figure and the time in `testlog/coverage.json` (with the
+   per-file figures, the threshold and the patterns), so the last run's result
+   stays readable.
+5. Below the threshold it exits 1 and lists the files below it, the most
+   uncovered lines first: the files that pull the figure down. Failing tests
+   also exit 1, with the figure still measured.
+
+A package sets its threshold and further patterns in its `buildkit.yaml`:
+
+```yaml
+testkit:
+  coverage:
+    threshold: 85            # percent, default 80
+    exclude:                 # globs relative to the package, added to the defaults
+      - lib/src/legacy/**
+    defaultExcludes: true    # false: only exclude: applies
+```
+
+`--threshold` wins over the file's; `--exclude` adds to the patterns. The
+command is started by a person or a pipeline step, never on a schedule.
+
 ---
 
 ## Exit Code
@@ -988,6 +1037,7 @@ testkit :status -R --exclude="*_example"
 ```
 
 A project is considered **testable** if it has both:
+
 - A `pubspec.yaml` file
 - A `test/` directory
 
@@ -1068,7 +1118,7 @@ The tracking file, the result format, `:lastdiff`, `:status`, `:history`,
 The runner of a project is the first that applies:
 
 | # | Source | Runner | Report |
-| - | ------ | ------ | ------ |
+| --- | --- | --- | --- |
 | 1 | `testkit:` section of `buildkit.yaml` | its `runner:` (a template, changed by the section's other keys), else its `command:` | the template's, or its `report:` (default `testkit`), at `report-path:` or `{report}` |
 | 2 | Dart or Flutter project | `dart test` / `flutter test` | package:test JSON |
 | 3 | `test:` step of `buildkit.yaml` | the step's command(s) | testkit line protocol in `$TESTKIT_REPORT` |

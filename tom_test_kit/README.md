@@ -24,7 +24,7 @@ Plain `dart test` answers one question — *do the tests pass right now?*
 that by persisting every run as a column in a CSV baseline and diffing columns:
 
 | Concern | What testkit adds over `dart test` |
-| ------- | ---------------------------------- |
+| --- | --- |
 | **Tracking** | Each run becomes a result column in `testlog/baseline_<MMDD_HHMM>.csv`; history accumulates across runs. |
 | **Regression detection** | A run is compared against the baseline, so new failures (`X/OK`) and new fixes (`OK/X`) stand out. |
 | **Structured naming** | Test descriptions of the form `ID: description [date] (result)` are parsed into ID / groups / expectation columns. |
@@ -35,7 +35,7 @@ that by persisting every run as a column in a CSV baseline and diffing columns:
 
 ### How a run flows
 
-```
+```text
    testkit :test
         │ ToolRunner (tom_build_base v2) dispatches the :test executor
         ▼
@@ -106,7 +106,7 @@ day-to-day loop is just `testkit :test` after each change.
 ## Example projects
 
 | Location | What it shows |
-| -------- | ------------- |
+| --- | --- |
 | [`bin/testkit.dart`](bin/testkit.dart) | The CLI entry point — argument parsing, `--tui` dispatch, and the v2 `ToolRunner` wiring. |
 | [`test/`](test/) | The package's own 22-file test suite (model, parser, tracking, util, v2). |
 | `../tom_devops_samples/tom_test_kit_sample/` | A runnable baseline → test → diff walkthrough on a small fixture project — see the [samples learning path](../README.md). *(forward reference — added later in this quest.)* |
@@ -121,7 +121,7 @@ Every result column shows `<current>/<baseline>` per test, so a single glance
 tells you both the latest outcome and whether it changed:
 
 | Cell | Meaning |
-| ---- | ------- |
+| --- | --- |
 | `OK/OK` | Passed, and was passing in the baseline. |
 | `X/OK` | **Regression** — now failing, was passing. |
 | `OK/X` | **Fix** — now passing, was failing. |
@@ -140,14 +140,15 @@ three groups.
 **Run commands** — execute `dart test` and write results:
 
 | Command | Description |
-| ------- | ----------- |
+| --- | --- |
 | `:baseline` | Run the suite and create a **new** baseline tracking file. |
 | `:test` | Run the suite and **append** a result column to the most recent baseline. |
+| `:coverage` | Run a Dart or Flutter package's suite with coverage and report the line coverage per file and for the package, generated files (`*.g.dart`, `*.reflection.dart`, `*.reflection_segment.dart`, `*.b.dart`, `*.versioner.dart`) left out; exit 1 below the threshold (`testkit: coverage: threshold:` in `buildkit.yaml`, `--threshold`, else 80 %), naming the files below it; the last run in `testlog/coverage.json`. `--no-run` judges `coverage/lcov.info` as it is. See [doc/test_tracking.md](doc/test_tracking.md#the-coverage-gate-coverage). |
 
 **Analysis commands** — read-only, operate on the tracking file:
 
 | Command | Description |
-| ------- | ----------- |
+| --- | --- |
 | `:runs` | List the run timestamps recorded in the tracking file. |
 | `:status` | Quick pass/fail summary with regression/fix counts. |
 | `:basediff` | Diff the baseline column against the latest run. |
@@ -162,14 +163,14 @@ three groups.
 **Maintenance commands**:
 
 | Command | Description |
-| ------- | ----------- |
+| --- | --- |
 | `:trim <n>` | Keep only the last `n` runs in the tracking file. |
 | `:reset` | Delete all tracking files (`--force` skips confirmation). |
 
 ### Common options
 
 | Option | Applies to | Effect |
-| ------ | ---------- | ------ |
+| --- | --- | --- |
 | `-c`, `--comment=TEXT` | `:baseline`, `:test` | Short label shown in the column header. |
 | `--test-args=ARGS` | `:baseline`, `:test` | Extra arguments forwarded to `dart test`, or `flutter test` for a Flutter package (e.g. `--test-args="--tags e2e"`). |
 | `--no-update` | `:test` | Run tests and print the summary **without** writing a column. |
@@ -334,7 +335,7 @@ void main() {
 
 ## Architecture
 
-```
+```text
         bin/testkit.dart
               │ --tui? ──────────────▶ TestKitTuiApp (utopia_tui)
               ▼ otherwise                    │ TuiCommandRegistry
@@ -355,7 +356,7 @@ void main() {
 ### Key types
 
 | Type | Role |
-| ---- | ---- |
+| --- | --- |
 | `testkitTool` | The `ToolDefinition` — declares the 14 commands, options, `--tui` global flag, help topics, and result-format footer. |
 | `createTestkitExecutors()` | Builds the `CommandExecutor` set the v2 `ToolRunner` dispatches to. |
 | `TestRun` / `TestEntry` | A single run and one test's result within it. |
@@ -374,7 +375,7 @@ void main() {
 
 ## Ecosystem
 
-```
+```text
         testkit  buildkit  issuekit   (the three Tom CLI kits)
             │        │         │
             └────────┴────┬────┘
@@ -395,14 +396,14 @@ is the test-tracking model on top.
 ## Further documentation
 
 | Document | What it covers |
-| -------- | -------------- |
+| --- | --- |
 | [`doc/test_tracking.md`](doc/test_tracking.md) | The test-tracking concept and workflow — the test-code-fix cycle, description conventions, and how each command supports it. |
 | [`doc/tom_test_tui.md`](doc/tom_test_tui.md) | The TUI concept — the dashboard, command registry, and extension points. |
 
 ## Related packages
 
 | Package | Relationship |
-| ------- | ------------ |
+| --- | --- |
 | [`tom_build_base`](../../basics/tom_build_base/) | The shared v2 CLI framework `testkit` is built on. |
 | [`tom_build_kit`](../../basics/tom_build_kit/) | The `buildkit` build orchestrator — sibling kit. |
 | [`tom_issue_kit`](../tom_issue_kit/) | The `issuekit` issue-lifecycle CLI — sibling kit. |
@@ -419,7 +420,7 @@ is the test-tracking model on top.
 - **Executable:** `testkit` (`bin/testkit.dart`); `tk` symlink on Unix.
 - **Commands:** 15 (`:baseline`, `:test`, `:runs`, `:status`, `:basediff`,
   `:lastdiff`, `:diff`, `:history`, `:flaky`, `:report`, `:crossreference`, `:fuzz`,
-  `:mutations`, `:trim`, `:reset`) + `--tui` mode.
+  `:mutations`, `:coverage`, `:trim`, `:reset`) + `--tui` mode.
 - **Tests:** 32 test files (model, parser, runner, tracking, util, v2).
 
 ---

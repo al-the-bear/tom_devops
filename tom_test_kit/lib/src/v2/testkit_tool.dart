@@ -386,6 +386,50 @@ const fuzzCommand = CommandDefinition(
   ],
 );
 
+/// Options for :coverage command.
+const coverageOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'threshold',
+    description:
+        'Percentage the package must reach (default: testkit: coverage: '
+        'threshold: in buildkit.yaml, else 80)',
+    valueName: 'percent',
+  ),
+  OptionDefinition.multi(
+    name: 'exclude',
+    description:
+        'Further globs of files to leave out, relative to the package '
+        '(added to the defaults and buildkit.yaml)',
+    valueName: 'glob',
+  ),
+  OptionDefinition.flag(
+    name: 'no-run',
+    description: 'Judge the last report (coverage/lcov.info), run no test',
+  ),
+  OptionDefinition.option(
+    name: 'test-args',
+    description: 'Additional arguments passed to dart test / flutter test',
+    valueName: 'args',
+  ),
+];
+
+/// Coverage measurement and gate of a Dart or Flutter package.
+const coverageCommand = CommandDefinition(
+  name: 'coverage',
+  description:
+      'Line coverage per file and per package (dart test / flutter test '
+      '--coverage, lcov), generated files left out; exits 1 below the '
+      'threshold (80% unless set), naming the files that pull it down',
+  options: coverageOptions,
+  worksWithNatures: {DartProjectFolder},
+  supportsProjectTraversal: true,
+  examples: [
+    'testkit :coverage',
+    'testkit :coverage --threshold 85',
+    'testkit :coverage --no-run --exclude "lib/src/legacy/**"',
+  ],
+);
+
 /// Options for :mutations command.
 const mutationsOptions = <OptionDefinition>[
   OptionDefinition.flag(
@@ -508,6 +552,8 @@ final testkitTool = ToolDefinition(
     reportCommand,
     crossreferenceCommand,
     expectedFailCommand,
+    // Coverage
+    coverageCommand,
     // Fuzzing and mutation testing
     fuzzCommand,
     mutationsCommand,
@@ -553,6 +599,15 @@ Test Runner (per project):
      ctest-gtest, ctest, and for a make project's test programs gtest,
      catch2, doctest, boost-test, cppunit, cmocka, check, unity, libtap;
      Python ones in the project's environment
+
+Coverage (:coverage, Dart and Flutter packages):
+  Runs the tests with coverage into coverage/lcov.info (or reads it with
+  --no-run), counts the lib/ files, leaves out generated ones (*.g.dart,
+  *.reflection.dart, *.reflection_segment.dart, *.b.dart, *.versioner.dart;
+  more with testkit: coverage: exclude: or --exclude), prints the line
+  coverage per file and for the package, and records it in
+  testlog/coverage.json. Below the threshold (testkit: coverage: threshold:,
+  --threshold, else 80%) it exits 1 and names the files below it.
 
 Exit Code (:baseline, :test):
   0  every test passed (a test expected to fail by a change: failed)

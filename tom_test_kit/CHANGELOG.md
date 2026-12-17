@@ -1,3 +1,24 @@
+# Changelog
+
+## 1.24.0
+
+### Added — the coverage gate
+
+- `:coverage` measures a Dart or Flutter package's line coverage: it runs
+  `dart test` / `flutter test` with coverage into `coverage/lcov.info` (or
+  reads it with `--no-run`), counts the `lib/` files, leaves out generated
+  ones (`*.g.dart`, `*.reflection.dart`, `*.reflection_segment.dart`,
+  `*.b.dart`, `*.versioner.dart` by default; more with
+  `testkit: coverage: exclude:` in `buildkit.yaml` or `--exclude`), and prints
+  the figure per file, lowest first, and for the package.
+- A threshold per package (`testkit: coverage: threshold:`, `--threshold`,
+  80 % by default): below it the command exits 1 and lists the files below
+  it, the most uncovered lines first. Failing tests exit 1 too.
+- The last run is recorded in `testlog/coverage.json`: time, figure,
+  threshold, verdict, patterns and per-file figures.
+- `CoverageSettings`, `CoverageReport`, `parseLcovFiles`, `CoverageCommand`
+  in the library.
+
 ## 1.23.0
 
 ### Added — tests a change is expected to make fail
@@ -194,7 +215,7 @@ this order:
 | --- | --- | --- |
 | `npm-test-jest` | the `test` script runs jest | `-t` |
 | `jest` | jest, for TypeScript through ts-jest or babel too | `-t` |
-| `vitest` | vitest; JUnit report | `-t`, by the title after `math > ` |
+| `vitest` | vitest; JUnit report | `-t`, by the title after `math >` and a space |
 | `mocha` | mocha; read with the new `mocha-json` report | `--grep` |
 | `ava` | ava; TAP on its output | `--match` per test |
 | `jasmine` | jasmine-reporters; JUnit through jasmine's `--reporter`, no helper file needed | no |
