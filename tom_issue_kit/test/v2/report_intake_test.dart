@@ -8,7 +8,7 @@
 /// (added to the intake of the quests beta and gamma) and `o/loose` (no
 /// quest takes it in).
 ///
-/// Test IDs: IK-RPT-1..12.
+/// Test IDs: IK-RPT-1..13.
 @TestOn('vm')
 library;
 
@@ -384,5 +384,85 @@ products:
     expect(refused, contains('claimed by beta and gamma: give --quest'));
     final id = await accept('o/shared#${shared.number}', ['--quest', 'gamma']);
     expect(issues.get(id).quest, 'gamma');
+  });
+
+  test('IK-RPT-13: :forward labels the report tom-quest:<quest> and comments '
+      'it: it leaves its quest\'s :incoming and shows in the target\'s, even '
+      'from a repository the target does not take in; :accept there takes it '
+      'into the target [2026-12-18]', () async {
+    fx.write('_ai/quests/gamma/quest.yaml', 'type: folder\nkey: GAM\n');
+    issues = QuestIssueService(
+      aiRoot: fx.ai,
+      clock: () => fx.now,
+      mirror: GitHubReportMirror(client, FlowFacets(fx.ai)),
+    );
+    final r = report('o/parser', 'Wrong quest');
+    final stays = report('o/parser', 'Right quest');
+    fx.write('analysis.md', '## Analysis\n\nThe owning product is beta\'s.');
+    final (out, forwarded) = await run([
+      ':forward',
+      'o/parser#${r.number}',
+      '--quest',
+      'beta',
+      '--analysis',
+      p.join(fx.root.path, 'analysis.md'),
+    ]);
+    expect(forwarded.success, isTrue, reason: out);
+    expect(out, contains('Forwarded o/parser#${r.number} to quest beta'));
+    expect(r.labels, {'tom-quest:beta'});
+    expect(r.comments.single.body, contains('Forwarded to quest beta'));
+    expect(r.comments.single.body, contains('The owning product is beta'));
+    expect(r.state, 'open');
+    // Gone from alpha's incoming reports, there in beta's (beta takes in only
+    // o/shared), with beta as its quest.
+    final (alpha, _) = await run([':incoming', '--quest', 'alpha']);
+    expect(alpha, isNot(contains('Wrong quest')));
+    expect(alpha, contains('Right quest'));
+    final (beta, _) = await run([':incoming', '--quest', 'beta']);
+    expect(beta, contains('Wrong quest'));
+    expect(beta, isNot(contains('Right quest')));
+    final (all, _) = await run([':incoming']);
+    expect(RegExp(r'o/parser#\d+\s+beta').hasMatch(all), isTrue, reason: all);
+    // Again: changes nothing. Another quest: the label replaced.
+    server.requestLog.clear();
+    final (again, _) = await run([
+      ':forward',
+      'o/parser#${r.number}',
+      '--quest',
+      'beta',
+    ]);
+    expect(again, contains('forwarded to quest beta already'));
+    expect(server.requestLog.where(writes), isEmpty);
+    final (_, toGamma) = await run([
+      ':forward',
+      'o/parser#${r.number}',
+      '--quest',
+      'gamma',
+    ]);
+    expect(toGamma.success, isTrue);
+    expect(r.labels, {'tom-quest:gamma'});
+    expect(r.comments.last.body, contains('(before: quest beta)'));
+    // Accept takes it into the quest it was forwarded to.
+    final id = await accept('o/parser#${r.number}');
+    expect(issues.get(id).quest, 'gamma');
+    // Refused: an unknown quest, an accepted or a rejected report, no --quest.
+    final (unknown, u) = await run([
+      ':forward',
+      'o/parser#${stays.number}',
+      '--quest',
+      'nowhere',
+    ]);
+    expect(u.success, isFalse, reason: unknown);
+    final (_, acc) = await run([
+      ':forward',
+      'o/parser#${r.number}',
+      '--quest',
+      'beta',
+    ]);
+    expect(acc.success, isFalse);
+    final (noQuest, nq) = await run([':forward', 'o/parser#${stays.number}']);
+    expect(nq.success, isFalse);
+    expect(noQuest, contains('--quest'));
+    expect(stays.labels, isEmpty);
   });
 }

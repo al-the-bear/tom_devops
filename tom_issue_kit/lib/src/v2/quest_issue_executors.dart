@@ -974,7 +974,7 @@ class IncomingExecutor extends _ReportExecutor {
       for (final x in reports)
         {
           'report': '${x.repo}#${x.report.number}',
-          'quest': desk.intake.ownerOf(x.repo) ?? '-',
+          'quest': forwardedTo(x.report) ?? desk.intake.ownerOf(x.repo) ?? '-',
           'author': x.report.user.login,
           'title': x.report.title,
         },
@@ -1042,6 +1042,41 @@ class RejectExecutor extends _ReportExecutor {
     if (args.dryRun) return preview('[DRY RUN] Would reject $ref');
     await desk.reject(ref, reason: reason);
     return preview('Rejected $ref');
+  }
+}
+
+/// `issuekit :forward <owner>/<repo>#<n> --quest <q> [--analysis <file>]`:
+/// the report forwarded to another quest (it arrived in the wrong one).
+class ForwardExecutor extends _ReportExecutor {
+  ForwardExecutor(QuestIssuesFor issuesFor, ReportDeskFor? reports)
+    : super(issuesFor, 'forward', reports);
+
+  @override
+  Future<ToolResult> runDesk(desk, issues, args, opts) async {
+    final ref = positional(args, 0, 'report (<owner>/<repo>#<number>)');
+    final quest = opts['quest'] as String?;
+    if (quest == null) {
+      throw QuestIssueException('Name the quest it goes to (--quest)');
+    }
+    final analysisPath = opts['analysis'] as String?;
+    String? analysis;
+    if (analysisPath != null) {
+      final file = File(analysisPath);
+      if (!file.existsSync()) {
+        throw QuestIssueException('No analysis file $analysisPath');
+      }
+      analysis = file.readAsStringSync();
+    }
+    if (args.dryRun) {
+      issues.records.quest(quest);
+      return preview('[DRY RUN] Would forward $ref to quest $quest');
+    }
+    final r = await desk.forward(ref, quest: quest, analysis: analysis);
+    return preview(
+      r.already
+          ? '$ref was forwarded to quest ${r.quest} already'
+          : 'Forwarded $ref to quest ${r.quest}',
+    );
   }
 }
 

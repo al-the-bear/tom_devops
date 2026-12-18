@@ -16,6 +16,11 @@ const String tomIssueLabelPrefix = 'tom-issue:';
 /// The label of a rejected report.
 const String tomRejectedLabel = 'tom-rejected';
 
+/// The label that forwards a report to a quest: `tom-quest:<quest>`. The
+/// report leaves its repository's quest's incoming reports and appears in
+/// the named quest's, wherever its repository is.
+const String tomQuestLabelPrefix = 'tom-quest:';
+
 /// The mirror's status label: `tom-status:<status>`.
 const String tomStatusLabelPrefix = 'tom-status:';
 
@@ -68,6 +73,16 @@ Map<String, ({String color, String description})> intakeLabels(
 Set<String> _labels(GitHubIssue report) => {
   for (final l in report.labels) l.name,
 };
+
+/// The quest [report] was forwarded to (its `tom-quest:` label), or null.
+String? forwardedTo(GitHubIssue report) {
+  for (final l in _labels(report)) {
+    if (l.startsWith(tomQuestLabelPrefix)) {
+      return l.substring(tomQuestLabelPrefix.length);
+    }
+  }
+  return null;
+}
 
 /// The id [report] was accepted as (its `tom-issue:` label), or null.
 String? acceptedId(GitHubIssue report) {
@@ -246,26 +261,119 @@ class ReportDesk {
   }
 
   /// The open reports of [quest]'s incoming repositories (every quest's when
-  /// null) that are neither accepted nor rejected.
+  /// null) that are neither accepted nor rejected, and those forwarded to it
+  /// (`tom-quest:<quest>`) from any repository of `repos.yaml`. A report
+  /// forwarded to another quest leaves its repository's quest.
   Future<List<IncomingReport>> incoming({String? quest}) async {
     final repos = quest == null
         ? {for (final r in intake.byQuest.values) ...r}
         : (intake.byQuest[quest] ?? const <String>{});
     final out = <IncomingReport>[];
+    bool open(GitHubIssue report) =>
+        !_labels(report).contains(tomRejectedLabel) &&
+        acceptedId(report) == null;
     for (final repo in repos.toList()..sort()) {
       for (final report in await _open(repo) ?? const <GitHubIssue>[]) {
-        final labels = _labels(report);
-        if (labels.contains(tomRejectedLabel) || acceptedId(report) != null) {
-          continue;
-        }
+        if (!open(report)) continue;
+        final to = forwardedTo(report);
+        if (quest != null && to != null && to != quest) continue;
         out.add((repo: repo, report: report));
+      }
+    }
+    // Forwarded here from repositories the quest does not take in: one
+    // listing per repository, filtered by the label on GitHub's side.
+    for (final repo in (intake.known.difference(repos)).toList()..sort()) {
+      final forwarded = quest == null
+          ? (await _open(repo) ?? const <GitHubIssue>[]).where(
+              (r) => forwardedTo(r) != null,
+            )
+          : await _labelled(repo, '$tomQuestLabelPrefix$quest');
+      for (final report in forwarded) {
+        if (open(report)) out.add((repo: repo, report: report));
       }
     }
     return out;
   }
 
+  /// The open reports of [repo] carrying [label]; none when it cannot be read.
+  Future<List<GitHubIssue>> _labelled(String repo, String label) async {
+    try {
+      return await client.listAllIssues(
+        repoSlug: repo,
+        state: 'open',
+        labels: [label],
+      );
+    } on GitHubNotFoundException {
+      return const [];
+    } on GitHubAuthException {
+      return const [];
+    }
+  }
+
+  /// Forwards report [ref] to [quest] (it arrived in the wrong quest): the
+  /// label `tom-quest:<quest>` (replacing an earlier one) and a comment naming
+  /// the quest, with [analysis] (Markdown) when given. The report leaves its
+  /// repository's quest's incoming reports and appears in [quest]'s; Accept
+  /// there takes it into [quest]. An accepted, rejected or closed report is
+  /// refused; one forwarded to [quest] already answers `already`.
+  Future<({String quest, bool already})> forward(
+    String ref, {
+    required String quest,
+    String? analysis,
+  }) async {
+    final r =
+        parseReportRef(ref) ??
+        (throw QuestIssueException(
+          '"$ref" is no report: give <owner>/<repo>#<number>',
+        ));
+    issues.records.quest(quest);
+    final report = await client.getIssue(repoSlug: r.repo, number: r.number);
+    final accepted = acceptedId(report);
+    if (accepted != null) {
+      throw QuestIssueException(
+        '$ref was accepted as $accepted already: move the issue item instead '
+        '(:move-issue)',
+      );
+    }
+    if (_labels(report).contains(tomRejectedLabel)) {
+      throw QuestIssueException('$ref was rejected ($tomRejectedLabel)');
+    }
+    if (report.state == 'closed') {
+      throw QuestIssueException('$ref is closed: reopen it to forward it');
+    }
+    final before = forwardedTo(report);
+    if (before == quest) return (quest: quest, already: true);
+    for (final l in _labels(report)) {
+      if (l.startsWith(tomQuestLabelPrefix)) {
+        await client.removeLabelFromIssue(
+          repoSlug: r.repo,
+          issueNumber: r.number,
+          label: l,
+        );
+      }
+    }
+    await client.addLabelsToIssue(
+      repoSlug: r.repo,
+      issueNumber: r.number,
+      labels: ['$tomQuestLabelPrefix$quest'],
+    );
+    final text = analysis?.trim() ?? '';
+    await client.addComment(
+      repoSlug: r.repo,
+      issueNumber: r.number,
+      body: [
+        'Forwarded to quest $quest for its evaluation'
+            '${before == null ? '' : ' (before: quest $before)'}.',
+        if (text.isNotEmpty)
+          '<details><summary>The analysis</summary>\n\n$text\n\n</details>',
+      ].join('\n\n'),
+    );
+    return (quest: quest, already: false);
+  }
+
   /// Takes report [ref] (`<owner>/<repo>#<n>`) in: the issue item in the
-  /// owning quest ([quest], else the quest that takes the repository in) and
+  /// owning quest ([quest], else the quest it was forwarded to, else the
+  /// quest that takes the repository in) and
   /// product ([product], else the one whose projects the repository holds),
   /// then the report labelled `tom-issue:<id>`, the body line appended and
   /// *Accepted as* commented. A report that carries `tom-issue:<id>` answers
@@ -294,7 +402,7 @@ class ReportDesk {
     }
     var issue = _itemOf(r);
     if (issue == null) {
-      final owner = quest ?? intake.ownerOf(r.repo);
+      final owner = quest ?? forwardedTo(report) ?? intake.ownerOf(r.repo);
       if (owner == null) {
         final claims = intake.claims[r.repo];
         throw QuestIssueException(

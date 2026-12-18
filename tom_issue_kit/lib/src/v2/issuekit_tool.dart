@@ -272,6 +272,18 @@ const rejectOptions = <OptionDefinition>[
   ),
 ];
 
+/// Options for :forward command.
+const forwardOptions = <OptionDefinition>[
+  _questOption,
+  OptionDefinition.option(
+    name: 'analysis',
+    description:
+        'A Markdown file attached to the forwarding comment (an evaluation\'s '
+        'analysis)',
+    valueName: 'file',
+  ),
+];
+
 /// Options for :mirror command.
 const mirrorOptions = <OptionDefinition>[_questOption];
 
@@ -836,6 +848,21 @@ const rejectCommand = CommandDefinition(
   ],
 );
 
+const forwardCommand = CommandDefinition(
+  name: 'forward',
+  description:
+      'Forward a GitHub report to another quest: labelled tom-quest:<quest> '
+      'and commented, it leaves this quest\'s incoming reports and appears in '
+      'the other quest\'s',
+  options: forwardOptions,
+  requiresTraversal: false,
+  supportsProjectTraversal: false,
+  examples: [
+    'issuekit :forward al-the-bear/tom_uam#18 --quest tom_core',
+    'issuekit :forward al-the-bear/tom_uam#18 --quest tom_core --analysis analysis.md',
+  ],
+);
+
 const mirrorCommand = CommandDefinition(
   name: 'mirror',
   description:
@@ -1036,6 +1063,7 @@ final issuekitTool = ToolDefinition(
     incomingCommand,
     acceptCommand,
     rejectCommand,
+    forwardCommand,
     mirrorCommand,
     migrateIssuesCommand,
     // Discovery and Querying

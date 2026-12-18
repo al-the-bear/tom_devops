@@ -1665,6 +1665,7 @@ Map<String, CommandExecutor> _executors(
     'incoming': IncomingExecutor(issues, reports),
     'accept': AcceptExecutor(issues, reports),
     'reject': RejectExecutor(issues, reports),
+    'forward': ForwardExecutor(issues, reports),
     'mirror': MirrorExecutor(issues, reports),
     // Discovery and Querying
     'list': ListExecutor(issues),

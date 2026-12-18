@@ -123,7 +123,7 @@ so do the commands that touch only the workspace: the commands on issue items
 (`:new` … `:link`, `:list`, `:show`, `:search`, `:summary`), `:scan`,
 `:promote`, `:validate`, `:sync`, `:aggregate` and `:run-tests` without
 `--github`. With a token the commands on issue items also mirror every move to
-the item's GitHub report. `:incoming`, `:accept`, `:reject`, `:mirror` and
+the item's GitHub report. `:incoming`, `:accept`, `:reject`, `:forward`, `:mirror` and
 `:migrate-issues`, and every other command, require one and a valid
 `issue_tracking` block.
 
@@ -250,9 +250,10 @@ repository belongs to one quest at most. These commands need a GitHub token.
 
 | Command | Effect |
 | --- | --- |
-| `:incoming` | The open reports not yet taken in (`--quest`, `--output`). |
+| `:incoming` | The open reports not yet taken in (`--quest`, `--output`), with those forwarded to the quest (`tom-quest:<quest>`) and without those forwarded away. |
 | `:accept <owner>/<repo>#<n>` | The issue item in the owning quest and product (`--quest`, `--product`, `--severity`, `--by`); the report labelled `tom-issue:<id>`, its body line and an *Accepted as* comment. Accepting it again changes nothing. |
 | `:reject <owner>/<repo>#<n> --reason <text>` | The reason commented, `tom-rejected`, the report closed. |
+| `:forward <owner>/<repo>#<n> --quest <q>` | A report in the wrong quest forwarded: labelled `tom-quest:<q>` and commented (`--analysis <file>` attached); it leaves its quest's `:incoming` and appears in `<q>`'s, also from a repository `<q>` does not take in, and `:accept` takes it into `<q>`. |
 | `:mirror` | Every accepted report level with its item: `tom-status:<status>`, closed at `closed`, `duplicate`, `wontfix` or when archived, reopened on a reopen (`--quest`). |
 | `:migrate-issues` | The old issue repository's issues with a test entry into their quests, their tests' ids rewritten (`--dry-run`, `--issue <n> --quest <q>`); also run by the first issue command until `migrated:` is written. |
 
@@ -377,7 +378,7 @@ executors.
 | `allocateIssueId`, `issueDateCode`, `parseIssueId` | Issue ids: the quest key and the date code, a clash letter on a clash ignoring case. |
 | `QuestRecords` | The quests' keys, products and `issue_intake` (`quest.yaml`) and the keys retired quests reserve (`_ai/quest_repos/`). |
 | `IssueIntake` | The quests' incoming repositories (from `repos.yaml`, the products' projects and `issue_intake`) and the claims on them. |
-| `ReportDesk`, `GitHubReportMirror` | The reports: `:incoming`, `:accept`, `:reject`, unowned repositories, the labels `:init` creates; the mirror every flow move calls. |
+| `ReportDesk`, `GitHubReportMirror` | The reports: `:incoming`, `:accept`, `:reject`, `:forward`, unowned repositories, the labels `:init` creates; the mirror every flow move calls. |
 | `IssueMigration` | The one-time migration of the old layout's GitHub issues into the quests (`:migrate-issues`). |
 | `TestWorkflowService` | The tests repository's workflow, dispatched and followed by `:run-tests --github`. |
 | `IssueKitConfig` | Workspace configuration loaded from the `issuekit:` section of `buildkit_master.yaml` (`workspaceRootFor` finds the workspace); exposes `token`, `issueTracking`, `isValid`. |

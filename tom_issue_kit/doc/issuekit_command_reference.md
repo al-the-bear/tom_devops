@@ -29,6 +29,7 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [`:duplicate`](#duplicate)
    - [`:edit`](#edit)
    - [`:export`](#export)
+   - [`:forward`](#forward)
    - [`:incoming`](#incoming)
    - [`:init`](#init)
    - [`:link`](#link)
@@ -693,7 +694,35 @@ issuekit :export --quest tom_d4rt --state testing --output=json:testing.json
 issuekit :export --archived --output=md
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#export-summary) | [Examples](#export-examples) — [`:edit`](#edit) | [`:incoming`](#incoming)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :export: [Summary](#export-summary) | [Examples](#export-examples) — [`:edit`](#edit) | [`:forward`](#forward)
+
+---
+
+### :forward
+
+#### :forward options
+
+```text
+issuekit :forward <owner>/<repo>#<number> --quest <quest> [--analysis <file>]
+```
+
+| Option | Description |
+| --- | --- |
+| `--quest <quest>` | The quest the report goes to (required) |
+| `--analysis <file>` | A Markdown file attached to the forwarding comment (an evaluation's analysis) |
+
+#### :forward summary
+
+Forwards a report that arrived in the wrong quest: labels it `tom-quest:<quest>` (replacing an earlier `tom-quest:` label) and comments _Forwarded to quest &lt;quest&gt; for its evaluation_, with the analysis in a collapsed section when `--analysis` names one. The report then leaves the `:incoming` list of its repository's quest and appears in the target quest's — also when the target does not take that repository in — and `:accept` without `--quest` takes it into the target. Forwarding it again to the same quest changes nothing. An unknown quest, an accepted, rejected or closed report are refused. Needs a GitHub token (`GITHUB_TOKEN`, or `issuekit: github_auth` in `buildkit_master.yaml`).
+
+#### :forward examples
+
+```bash
+issuekit :forward al-the-bear/tom_uam#18 --quest tom_core
+issuekit :forward al-the-bear/tom_uam#18 --quest tom_core --analysis _ai/quests/tom_uam/issues/al-the-bear_tom_uam_18/analysis.md
+```
+
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :forward: [Summary](#forward-summary) | [Examples](#forward-examples) — [`:export`](#export) | [`:incoming`](#incoming)
 
 ---
 
@@ -721,7 +750,7 @@ issuekit :incoming
 issuekit :incoming --quest tom_uam --output=csv
 ```
 
-[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :incoming: [Summary](#incoming-summary) | [Examples](#incoming-examples) — [`:export`](#export) | [`:init`](#init)
+[TOC](#table-of-contents) | [Intro](#introduction) | [Commands](#commands) | :incoming: [Summary](#incoming-summary) | [Examples](#incoming-examples) — [`:forward`](#forward) | [`:init`](#init)
 
 ---
 
