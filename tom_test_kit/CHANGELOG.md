@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.27.1
+
+### Changed
+
+- Takes tom_build_base 2.74.0 and tom_aibuild_base 0.8.1.
+
 ## 1.27.0
 
 ### Added — test profiles with services

@@ -413,10 +413,11 @@ is the test-tracking model on top.
 
 ## Status
 
-- **Version:** 1.11.0 (`publish_to: none` — workspace-internal)
+- **Version:** 1.27.1 (`publish_to: none` — workspace-internal)
 - **SDK:** Dart `^3.10.4`
-- **Dart dependencies:** `tom_build_base ^2.31.0` (hosted), `tom_fuzz`,
-  `coverage`, `args`, `glob`, `path`, `utopia_tui`, `xml`, `yaml`.
+- **Dart dependencies:** `tom_build_base ^2.74.0` and `tom_aibuild_base ^0.8.1`
+  (hosted), `tom_fuzz`, `coverage`, `args`, `glob`, `path`, `utopia_tui`,
+  `xml`, `yaml`.
 - **Executable:** `testkit` (`bin/testkit.dart`); `tk` symlink on Unix.
 - **Commands:** 15 (`:baseline`, `:test`, `:runs`, `:status`, `:basediff`,
   `:lastdiff`, `:diff`, `:history`, `:flaky`, `:report`, `:crossreference`, `:fuzz`,
