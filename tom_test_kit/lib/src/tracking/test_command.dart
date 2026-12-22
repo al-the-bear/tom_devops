@@ -8,6 +8,7 @@ import '../model/test_entry.dart';
 import '../model/test_run.dart';
 import '../model/tracking_file.dart';
 import '../model/test_run_results.dart';
+import '../profiles/profile_run.dart';
 import '../runner/project_test_runner.dart';
 import 'run_recording.dart';
 import '../util/file_helpers.dart';
@@ -39,6 +40,8 @@ class TestCommand {
   ///   `coverage/lcov.info` in the project, and the covered / coverable line
   ///   count into the run's column header (shown by `:status` and
   ///   `:history`).
+  /// [profile] runs the tests as that test profile (services, environment,
+  ///   tags, time zones, PATH); `null` runs them plainly.
   ///
   /// Returns true when every test passed, false otherwise: a failing test
   /// (the run is recorded, and the command fails as `dart test` does), a run
@@ -58,6 +61,7 @@ class TestCommand {
     String? pubCachePath,
     ProjectTestRunner runner = const DartRunner(),
     bool coverage = false,
+    ProfileRun? profile,
   }) async {
     // Find the tracking file
     final filePath = trackingFilePath ?? findLatestTrackingFile(projectPath);
@@ -75,6 +79,7 @@ class TestCommand {
           pubCachePath: pubCachePath,
           runner: runner,
           coverage: coverage,
+          profile: profile,
         );
       }
       stderr.writeln(
@@ -126,13 +131,21 @@ class TestCommand {
       effectiveTestArgs.addAll(runner.selectArgs(filterNames));
     }
 
-    final results = await runner.run(
-      projectPath: projectPath,
-      testArgs: effectiveTestArgs,
-      verbose: verbose,
-      pubCachePath: pubCachePath,
-      coveragePath: coverage ? coverageReportPath(projectPath) : null,
-    );
+    final coveragePath = coverage ? coverageReportPath(projectPath) : null;
+    final results = profile == null
+        ? await runner.run(
+            projectPath: projectPath,
+            testArgs: effectiveTestArgs,
+            verbose: verbose,
+            pubCachePath: pubCachePath,
+            coveragePath: coveragePath,
+          )
+        : await profile.run(
+            runner,
+            testArgs: effectiveTestArgs,
+            pubCachePath: pubCachePath,
+            coveragePath: coveragePath,
+          );
 
     if (results == null) {
       stderr.writeln('[$projectPath] Failed to run ${runner.label}.');

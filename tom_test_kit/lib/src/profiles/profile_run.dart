@@ -1,0 +1,364 @@
+/// One run of a test profile (`testkit :test --profile <name>`): whether it
+/// can run here (its tokens, its `when:` callback, Docker for its services),
+/// its services started and removed, and its tests run with its
+/// environment, tags, PATH and time zones.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:glob/glob.dart';
+import 'package:path/path.dart' as p;
+import 'package:tom_aibuild_base/d4rt.dart' show EvalContext, ScriptEngine;
+import 'package:tom_aibuild_base/tom_aibuild_base.dart'
+    show ConfigProblem, TestProfile, testProfilesKey;
+import 'package:tom_build_base/tom_build_base.dart' show TomBuildConfig;
+import 'package:yaml/yaml.dart';
+
+import '../model/test_entry.dart';
+import '../model/test_run.dart';
+import '../model/test_run_results.dart';
+import '../parser/test_description_parser.dart';
+import '../runner/project_test_runner.dart';
+import 'docker_host.dart';
+import 'profile_services.dart';
+
+/// The test profiles of the project in [projectPath] and the problems of
+/// its `test-profiles:` section.
+({Map<String, TestProfile> profiles, List<ConfigProblem> problems})
+readTestProfiles(String projectPath) {
+  final file = File(p.join(projectPath, TomBuildConfig.projectFilename));
+  final problems = <ConfigProblem>[];
+  if (!file.existsSync()) return (profiles: const {}, problems: problems);
+  Object? doc;
+  try {
+    doc = loadYaml(file.readAsStringSync());
+  } on YamlException catch (e) {
+    problems.add(ConfigProblem(file.path, '', e.message));
+    return (profiles: const {}, problems: problems);
+  }
+  final profiles = TestProfile.read(
+    doc is Map ? doc[testProfilesKey] : null,
+    file: file.path,
+    problems: problems,
+  );
+  return (profiles: profiles, problems: problems);
+}
+
+/// Why a profile does not run here: a named skip, counted apart from pass
+/// and fail.
+class ProfileSkip {
+  const ProfileSkip(this.profile, this.reason);
+
+  final String profile;
+  final String reason;
+
+  @override
+  String toString() => 'profile $profile skipped: $reason';
+}
+
+/// A run of [profile] in [projectPath].
+class ProfileRun {
+  ProfileRun({
+    required this.profile,
+    required this.projectPath,
+    required this.projectKey,
+    this.keepServices = false,
+    this.verbose = false,
+    Map<String, String>? environment,
+    Future<DockerHost> Function()? docker,
+  }) : environment = environment ?? Platform.environment,
+       _docker = docker ?? DockerHost.probe;
+
+  final TestProfile profile;
+  final String projectPath;
+
+  /// The project's key in container names (its id, lower case).
+  final String projectKey;
+
+  /// `--services-keep`: leave the services up after the run, for debugging.
+  final bool keepServices;
+  final bool verbose;
+
+  /// The process's environment the profile adds to.
+  final Map<String, String> environment;
+  final Future<DockerHost> Function() _docker;
+
+  /// Why the profile cannot run here, or null when it can: a token it needs
+  /// is not set, its `when:` callback answers false, or it has services and
+  /// this host has no Docker. A `when:` that cannot be evaluated throws its
+  /// `ScriptException`.
+  Future<ProfileSkip?> skip() async {
+    for (final token in profile.needsToken) {
+      if ((environment[token] ?? '').isEmpty) {
+        return ProfileSkip(profile.name, 'needs the token $token (not set)');
+      }
+    }
+    final when = profile.when;
+    if (when != null &&
+        !await ScriptEngine.instance.condition(
+          when,
+          EvalContext(folder: p.absolute(projectPath), env: environment),
+        )) {
+      return ProfileSkip(profile.name, 'when: $when is false');
+    }
+    if (profile.services.isNotEmpty) {
+      final docker = await _docker();
+      if (docker.unavailable != null) {
+        return ProfileSkip(profile.name, docker.unavailable!);
+      }
+    }
+    return null;
+  }
+
+  /// Starts the services, runs [runner] once (once per zone with `zones:`)
+  /// with the profile's environment, tags and PATH, and removes the
+  /// services; null when a service did not start or become ready, or the
+  /// runner could not run (the reason is on stderr).
+  Future<TestRunResults?> run(
+    ProjectTestRunner runner, {
+    List<String> testArgs = const [],
+    String? pubCachePath,
+    String? coveragePath,
+  }) async {
+    final env = {...profile.env};
+    Directory? narrowed;
+    if (!profile.path.isEmpty) {
+      final path = _path();
+      narrowed = path.folder;
+      env['PATH'] = path.value;
+    }
+    ProfileServices? services;
+    final signals = <StreamSubscription<ProcessSignal>>[];
+    try {
+      if (profile.services.isNotEmpty) {
+        final docker = (await _docker()).command!;
+        services = ProfileServices(
+          docker: docker,
+          projectPath: p.absolute(projectPath),
+          projectKey: projectKey,
+          profile: profile.name,
+          log: (m) => print('  [${profile.name}] $m'),
+        );
+        await services.removeLeftovers(profile.services);
+        signals.addAll(_removeOnStop(services));
+        try {
+          await services.start(
+            profile.services,
+            environment: {...environment, ...env},
+          );
+        } on ServiceException catch (e) {
+          stderr.writeln('[$projectPath] profile ${profile.name}: $e');
+          return null;
+        }
+      }
+      final args = [...testArgs, ..._tagArgs(runner)];
+      final zones = profile.zones.isEmpty ? [null] : profile.zones;
+      final runs = <(String?, TestRunResults)>[];
+      for (final zone in zones) {
+        if (zone != null) print('  [${profile.name}] time zone $zone');
+        final results = await runner.run(
+          projectPath: projectPath,
+          testArgs: args,
+          verbose: verbose,
+          pubCachePath: pubCachePath,
+          coveragePath: zone == zones.first ? coveragePath : null,
+          environment: {...env, 'TZ': ?zone},
+        );
+        if (results == null) return null;
+        runs.add((zone, results));
+      }
+      final merged = profile.zones.isEmpty
+          ? runs.single.$2
+          : mergeZoneResults(runs.map((r) => (r.$1!, r.$2)).toList());
+      return profile.allSkippedFails ? failWhenAllSkipped(merged) : merged;
+    } finally {
+      for (final s in signals) {
+        await s.cancel();
+      }
+      if (services != null) {
+        if (keepServices) {
+          print(
+            '  [${profile.name}] --services-keep: the services stay up; '
+            'remove them with:',
+          );
+          for (final c in services.removeCommands()) {
+            print('    $c');
+          }
+        } else {
+          await services.stop();
+        }
+      }
+      if (narrowed != null && narrowed.existsSync()) {
+        narrowed.deleteSync(recursive: true);
+      }
+    }
+  }
+
+  /// `--tags` / `--exclude-tags` for a runner that is `dart test` /
+  /// `flutter test`; other runners have no tags, which is said once.
+  List<String> _tagArgs(ProjectTestRunner runner) {
+    if (profile.tags.isEmpty && profile.excludeTags.isEmpty) return const [];
+    final dart =
+        runner is DartRunner ||
+        (runner is CompositeRunner && runner.primary is DartRunner);
+    if (!dart) {
+      print(
+        '  [${profile.name}] tags apply to dart test / flutter test only; '
+        '${runner.label} runs every test',
+      );
+      return const [];
+    }
+    return [
+      if (profile.tags.isNotEmpty) ...['--tags', profile.tags.join(',')],
+      if (profile.excludeTags.isNotEmpty) ...[
+        '--exclude-tags',
+        profile.excludeTags.join(','),
+      ],
+    ];
+  }
+
+  /// The PATH of `path:`: its `prepend:` folders, then — with `exclude:` — a
+  /// folder linking every executable of the PATH whose name no exclude glob
+  /// matches, else the PATH itself.
+  ({String value, Directory? folder}) _path() {
+    final sep = Platform.isWindows ? ';' : ':';
+    final original = environment['PATH'] ?? '';
+    final prepend = [
+      for (final d in profile.path.prepend)
+        p.normalize(p.isAbsolute(d) ? d : p.join(p.absolute(projectPath), d)),
+    ];
+    if (profile.path.exclude.isEmpty) {
+      return (value: [...prepend, original].join(sep), folder: null);
+    }
+    final excluded = [for (final g in profile.path.exclude) Glob(g)];
+    final folder = Directory.systemTemp.createTempSync('testkit_path_');
+    for (final dir in original.split(sep)) {
+      if (dir.isEmpty || !Directory(dir).existsSync()) continue;
+      for (final entity in Directory(dir).listSync(followLinks: false)) {
+        final name = p.basename(entity.path);
+        if (excluded.any((g) => g.matches(name))) continue;
+        final link = Link(p.join(folder.path, name));
+        // The first of a name on the PATH wins, as the shell finds it.
+        if (link.existsSync() || File(link.path).existsSync()) continue;
+        try {
+          link.createSync(entity.path);
+        } on FileSystemException {
+          // A name that cannot be linked is not reachable; nothing to do.
+        }
+      }
+    }
+    return (value: [...prepend, folder.path].join(sep), folder: folder);
+  }
+
+  /// Removes the services when the process is stopped (Ctrl-C, SIGTERM),
+  /// then exits as the signal asks.
+  List<StreamSubscription<ProcessSignal>> _removeOnStop(
+    ProfileServices services,
+  ) {
+    if (Platform.isWindows) {
+      return [
+        ProcessSignal.sigint.watch().listen((_) async {
+          await services.stop();
+          exit(130);
+        }),
+      ];
+    }
+    return [
+      for (final (signal, code) in [
+        (ProcessSignal.sigint, 130),
+        (ProcessSignal.sigterm, 143),
+      ])
+        signal.watch().listen((_) async {
+          stderr.writeln('  [${profile.name}] stopped: removing the services');
+          await services.stop();
+          exit(code);
+        }),
+    ];
+  }
+}
+
+/// The runs of a time-zone matrix as one run: every test recorded per zone
+/// (`<zone> > <test>`), the counts summed, the first failing exit code.
+TestRunResults mergeZoneResults(List<(String, TestRunResults)> runs) {
+  final run = TestRun(
+    timestamp: runs.first.$2.run.timestamp,
+    coverage: runs.first.$2.run.coverage,
+  );
+  final entries = <TestEntry>[];
+  for (final (zone, r) in runs) {
+    for (final e in r.entries) {
+      final result = r.run.results[e.fullDescription];
+      if (result == null) continue;
+      final key = '$zone > ${e.fullDescription}';
+      entries.add(
+        TestDescriptionParser.parse(
+          key,
+          suite: e.suite,
+          groups: [
+            zone,
+            if (e.groups?.isNotEmpty ?? false) e.groups,
+          ].join(' > '),
+        ),
+      );
+      run.setResult(key, result);
+    }
+  }
+  final values = run.results.values;
+  final passed = values.where((x) => x == TestResult.ok).length;
+  final failed = values.where((x) => x == TestResult.fail).length;
+  final skipped = values.where((x) => x == TestResult.skip).length;
+  return TestRunResults(
+    entries: entries,
+    run: run,
+    totalTests: passed + failed + skipped,
+    passedTests: passed,
+    failedTests: failed,
+    skippedTests: skipped,
+    rawOutput: [
+      for (final (zone, r) in runs) ...['=== TZ=$zone', ...r.rawOutput],
+    ],
+    rawOutputName: lastTestRunTextName,
+    loadFailures: [for (final (_, r) in runs) ...r.loadFailures],
+    exitCode: runs
+        .map((r) => r.$2.exitCode)
+        .firstWhere((c) => c != 0, orElse: () => 0),
+    diagnostic: [
+      for (final (zone, r) in runs)
+        if (r.diagnostic != null) 'TZ=$zone:\n${r.diagnostic}',
+    ].join('\n').nullIfEmpty,
+  );
+}
+
+/// The name of the failing result `all-skipped: fail` adds.
+const allSkippedTest = 'every test of the profile skipped';
+
+/// [results] with a failing result added when every test of it skipped
+/// (`all-skipped: fail`: the services never answered).
+TestRunResults failWhenAllSkipped(TestRunResults results) {
+  if (results.totalTests == 0 || results.skippedTests != results.totalTests) {
+    return results;
+  }
+  final entry = TestDescriptionParser.parse(
+    allSkippedTest,
+    suite: 'buildkit.yaml',
+  );
+  results.run.setResult(allSkippedTest, TestResult.fail);
+  return TestRunResults(
+    entries: [...results.entries, entry],
+    run: results.run,
+    totalTests: results.totalTests + 1,
+    passedTests: results.passedTests,
+    failedTests: results.failedTests + 1,
+    skippedTests: results.skippedTests,
+    rawOutput: results.rawOutput,
+    rawOutputName: results.rawOutputName,
+    loadFailures: results.loadFailures,
+    exitCode: results.exitCode,
+    diagnostic: results.diagnostic,
+  );
+}
+
+extension on String {
+  String? get nullIfEmpty => isEmpty ? null : this;
+}

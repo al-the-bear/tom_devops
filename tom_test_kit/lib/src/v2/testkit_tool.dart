@@ -31,6 +31,19 @@ const baselineOptions = <OptionDefinition>[
         'Measure line coverage (dart test / flutter test): '
         'coverage/lcov.info, and the percentage in the run column',
   ),
+  OptionDefinition.multi(
+    name: 'profile',
+    description:
+        'Run the test profile <name> of buildkit.yaml test-profiles: its '
+        'services, environment, tags, time zones and PATH (repeatable)',
+    valueName: 'name',
+  ),
+  OptionDefinition.flag(
+    name: 'services-keep',
+    description:
+        'Leave a profile\'s services running after the tests (debugging); '
+        'the commands that remove them are printed',
+  ),
   OptionDefinition.option(
     name: 'test-args',
     description: 'Additional arguments passed to dart test',
@@ -72,6 +85,19 @@ const testOptions = <OptionDefinition>[
     description:
         'Measure line coverage (dart test / flutter test): '
         'coverage/lcov.info, and the percentage in the run column',
+  ),
+  OptionDefinition.multi(
+    name: 'profile',
+    description:
+        'Run the test profile <name> of buildkit.yaml test-profiles: its '
+        'services, environment, tags, time zones and PATH (repeatable)',
+    valueName: 'name',
+  ),
+  OptionDefinition.flag(
+    name: 'services-keep',
+    description:
+        'Leave a profile\'s services running after the tests (debugging); '
+        'the commands that remove them are printed',
   ),
   OptionDefinition.option(
     name: 'test-args',

@@ -20,7 +20,8 @@ Known failures (a passing test recorded as `--`, a test failing only under load,
 7. [Flutter Packages](#flutter-packages)
 8. [Line Coverage](#line-coverage)
 9. [Exit Code](#exit-code)
-10. [Other Languages](#other-languages)
+10. [Test Profiles](#test-profiles)
+11. [Other Languages](#other-languages)
 
 ---
 
@@ -300,6 +301,8 @@ with the failing test as `X`, and the command exits 1 (see
 | `-c, --comment=<text>` | Short label shown in the baseline column header |
 | `--file=<path>` | Output file path (overrides default `testlog/baseline_<ts>.csv`) |
 | `--coverage` | Measure line coverage: `coverage/lcov.info`, and the percentage in the column header ([Line Coverage](#line-coverage)) |
+| `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
+| `--services-keep` | Leave a profile's services running after the tests, for debugging; the commands that remove them are printed |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
 **Examples:**
@@ -344,6 +347,8 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 | `--baseline` | Create baseline if no tracking file exists |
 | `--no-update` | Run tests and print summary without updating baseline |
 | `--coverage` | Measure line coverage: `coverage/lcov.info`, and the percentage in the run's column header ([Line Coverage](#line-coverage)) |
+| `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
+| `--services-keep` | Leave a profile's services running after the tests, for debugging; the commands that remove them are printed |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
 **Test args:** Arguments are passed through to `dart test`. testkit always adds `--reporter json` internally. Forbidden args (will be rejected): `--reporter`, `--file-reporter`, `--pause-after-load`, `--debug`.
@@ -367,6 +372,7 @@ testkit :test -c "after refactor"            # Run with comment
 testkit :test --baseline                     # Create baseline if missing
 testkit :test --test-args="--name parser"    # Only run parser tests
 testkit :test --no-update                    # Run tests, show summary without updating
+testkit :test --profile nats                 # Run the nats profile with its NATS server
 ```
 
 ---
@@ -1109,6 +1115,76 @@ testkit version                  # Show version information
 
 - [CLI Tools Navigation Guide](../../../basics/tom_build_base/doc/cli_tools_navigation.md) — Standard navigation options
 - [Build Base User Guide](../../../basics/tom_build_base/doc/build_base_user_guide.md) — Configuration and project discovery
+
+## Test Profiles
+
+A test profile is a named test run with what it needs around it, declared in
+the `test-profiles:` section of the project's `buildkit.yaml` (typed by
+tom_aibuild_base, `doc/test_profiles.md`): services started before the tests
+and removed after them, environment, test tags, a time-zone matrix, a narrowed
+PATH, the tokens it needs. `testkit :test --profile <name>` (and `:baseline`)
+runs it; `--profile` repeats, one run per profile, in order. In a traversal a
+project that does not declare the profile runs nothing and says so, naming the
+profiles it has.
+
+```yaml
+test-profiles:
+  nats:
+    services:
+      - image: nats:2.10-alpine
+        args: [-js, -m, "8222"]
+        ports: {"4222": 14222, "8222": 18222}   # container port: host port (127.0.0.1)
+        ready: {http: "http://127.0.0.1:18222/healthz?js-enabled-only=true", timeout: 60s}
+    env: {TOM_NATS_TEST_URL: "nats://127.0.0.1:14222"}
+    tags: [nats]
+    all-skipped: fail
+  db:
+    services:
+      - compose: docker-compose.test.yaml       # its health checks are the readiness
+        ready: {timeout: 3m}
+    tags: [db]
+    all-skipped: fail
+```
+
+| Key | What the run does with it |
+| --- | --- |
+| `services` | `image:` a container (`args`, `ports`, `env`); `compose:` the services of a Compose file of the project (`services:` a subset), started with `docker compose up --wait`. Each is waited for (`ready:`), in order |
+| `ready` | `http:` a URL polled until it answers 2xx; `eval:` a D4rt eval callback polled until it answers true; `timeout:` how long they may take (default 60 s). A service that does not start or become ready fails the run with its last log lines |
+| `env` | Added to the tests' environment |
+| `tags`, `exclude-tags` | `--tags` / `--exclude-tags` for `dart test` / `flutter test`; another runner runs every test, which is said |
+| `zones` | The suite runs once per zone with `TZ` set; each test is recorded per zone (`UTC > <test>`) |
+| `path` | `prepend:` folders put before the PATH; `exclude:` executable names (globs, `git*`) made unreachable: the tests get a PATH of one folder linking every other executable of it |
+| `needs-token` | Environment variables holding tokens; without one the profile is skipped |
+| `all-skipped: fail` | A run in which every test skipped (the service never answered) fails: a failing result `every test of the profile skipped` is added |
+| `when` | A D4rt eval callback; the profile runs only when it answers true |
+
+**Services.** Containers are named per run
+(`tk-<project id>-<profile>-<service>-<n>-<run>`) and labelled
+`tom.testkit.profile=<project id>.<profile>`; a Compose file runs as the
+Compose project `tk-<project id>-<profile>`. They are removed after the tests,
+also when the run is stopped (Ctrl-C, SIGTERM), and what a crashed run left is
+removed by the next run of the same profile. `--services-keep` leaves them up
+and prints the commands that remove them. Docker is found on the PATH, else
+where Docker Desktop and Homebrew install it (a program started from a desktop
+launcher has no `/usr/local/bin` on its PATH).
+
+**Skipped profiles.** A profile that cannot run here is a named skip, never a
+failure: a token it needs is not set, its `when:` answers false, or it has
+services and this host has no Docker (the CLI not found, or its daemon not
+answering). The run says `profile <name> skipped: <reason>`, records nothing in
+the tracking file, and its run record holds an item `profile:<name>` skipped as
+cannot-run with the reason, counted apart from pass and fail.
+
+**Eval callbacks** (`when:`, `ready: eval:`) are one Dart expression with
+`project`, `env`, `tool(name)`, `exists(path)` and `succeeds(command, args)`
+in scope, e.g. `succeeds('docker', ['exec', 'db', 'pg_isready'])`. They run in
+the process's one D4rt interpreter, created at the first callback and kept for
+the rest of the process (tom_aibuild_base `doc/d4rt.md`).
+
+**The column** of a profile run is commented `profile <name>` unless
+`--comment` says otherwise.
+
+---
 
 ## Other Languages
 

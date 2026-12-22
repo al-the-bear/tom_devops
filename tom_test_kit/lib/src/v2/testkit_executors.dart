@@ -4,6 +4,10 @@
 /// to work with the v2 ToolRunner framework.
 library;
 
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:tom_build_base/tom_build_base.dart' show TomBuildConfig;
 import 'package:tom_build_base/tom_build_base_v2.dart';
 
 import '../coverage_gate/coverage_command.dart';
@@ -16,7 +20,9 @@ import '../tracking/flaky_command.dart';
 import '../tracking/fuzz_command.dart';
 import '../tracking/history_command.dart';
 import '../mutation/mutations_command.dart';
+import '../profiles/profile_run.dart';
 import '../runner/project_test_runner.dart';
+import '../tracking/run_recording.dart';
 import '../tracking/lastdiff_command.dart';
 import '../tracking/report_command.dart';
 import '../tracking/reset_command.dart';
@@ -66,6 +72,123 @@ String? _getString(Map<String, dynamic> opts, String name) {
   return opts[name] as String?;
 }
 
+/// The profiles `--profile` names (repeatable), in order.
+List<String> _profileNames(Map<String, dynamic> opts) =>
+    switch (opts['profile']) {
+      final List<Object?> l => [for (final x in l) '$x'],
+      final String s => [s],
+      _ => const [],
+    };
+
+/// Runs [run] once per profile `--profile` names in the project of
+/// [context], or once without a profile when none is named. A profile the
+/// project does not declare runs nothing (it is said, with the profiles it
+/// has); one that cannot run here (no Docker, a missing token, a false
+/// `when:`) is a named skip, recorded as cannot-run and counted apart from
+/// pass and fail; a `test-profiles:` section that breaks its rules fails.
+Future<ItemResult> _withProfiles(
+  CommandContext context,
+  CliArgs args,
+  Map<String, dynamic> opts,
+  String command,
+  Future<bool> Function(ProfileRun? profile) run, {
+  required String failure,
+}) async {
+  final names = _profileNames(opts);
+  if (names.isEmpty) {
+    return await run(null)
+        ? ItemResult.success(path: context.path, name: context.name)
+        : ItemResult.failure(
+            path: context.path,
+            name: context.name,
+            error: failure,
+          );
+  }
+  final (:profiles, :problems) = readTestProfiles(context.path);
+  if (problems.isNotEmpty) {
+    return ItemResult.failure(
+      path: context.path,
+      name: context.name,
+      error: [
+        'test-profiles: of buildkit.yaml breaks its rules:',
+        for (final problem in problems) '  ${problem.key}: ${problem.message}',
+      ].join('\n'),
+    );
+  }
+  final messages = <String>[];
+  var ok = true;
+  for (final name in names) {
+    final profile = profiles[name];
+    if (profile == null) {
+      messages.add(
+        'no test profile $name'
+        '${profiles.isEmpty ? '' : ' (its profiles: ${profiles.keys.join(', ')})'}',
+      );
+      continue;
+    }
+    final profileRun = ProfileRun(
+      profile: profile,
+      projectPath: context.path,
+      projectKey: _projectKey(context.path),
+      keepServices: _getFlag(opts, 'services-keep'),
+      verbose: args.verbose,
+    );
+    final ProfileSkip? skip;
+    try {
+      skip = await profileRun.skip();
+    } on Exception catch (e) {
+      messages.add('profile $name: $e');
+      ok = false;
+      continue;
+    }
+    if (skip != null) {
+      print('  Skipped: $skip');
+      TestRunRecording.addProfileSkip(
+        context.path,
+        name,
+        skip.reason,
+        command: command,
+      );
+      messages.add('$skip');
+      continue;
+    }
+    print('  Profile: $name');
+    if (!await run(profileRun)) {
+      ok = false;
+      messages.add('profile $name: $failure');
+    }
+  }
+  final message = messages.isEmpty ? null : messages.join('; ');
+  return ok
+      ? ItemResult.success(
+          path: context.path,
+          name: context.name,
+          message: message,
+        )
+      : ItemResult.failure(
+          path: context.path,
+          name: context.name,
+          error: message ?? failure,
+        );
+}
+
+/// The project's key in service names: its `project_id`, else its folder
+/// name, lower case.
+String _projectKey(String projectPath) {
+  final file = File(p.join(projectPath, TomBuildConfig.projectFilename));
+  final id = file.existsSync()
+      ? RegExp(
+          r'^project_id:\s*(\S+)',
+          multiLine: true,
+        ).firstMatch(file.readAsStringSync())?.group(1)
+      : null;
+  return (id ?? p.basename(p.normalize(p.absolute(projectPath)))).toLowerCase();
+}
+
+/// The column comment of a profile run: `--comment`, else `profile <name>`.
+String? _profileComment(String? comment, ProfileRun? profile) =>
+    comment ?? (profile == null ? null : 'profile ${profile.profile.name}');
+
 // =============================================================================
 // Baseline Executor
 // =============================================================================
@@ -89,23 +212,23 @@ class BaselineExecutor extends CommandExecutor {
       );
     }
 
-    final success = await BaselineCommand.run(
-      projectPath: context.path,
-      outputPath: _getString(cmdOpts, 'file'),
-      testArgs: _parseTestArgs(cmdOpts),
-      verbose: args.verbose,
-      comment: _getString(cmdOpts, 'comment'),
-      runner: ProjectTestRunner.resolve(context.path, context.natures),
-      coverage: _getFlag(cmdOpts, 'coverage'),
+    return _withProfiles(
+      context,
+      args,
+      cmdOpts,
+      ':baseline',
+      (profile) => BaselineCommand.run(
+        projectPath: context.path,
+        outputPath: _getString(cmdOpts, 'file'),
+        testArgs: _parseTestArgs(cmdOpts),
+        verbose: args.verbose,
+        comment: _profileComment(_getString(cmdOpts, 'comment'), profile),
+        runner: ProjectTestRunner.resolve(context.path, context.natures),
+        coverage: _getFlag(cmdOpts, 'coverage'),
+        profile: profile,
+      ),
+      failure: 'Baseline run failed',
     );
-
-    return success
-        ? ItemResult.success(path: context.path, name: context.name)
-        : ItemResult.failure(
-            path: context.path,
-            name: context.name,
-            error: 'Baseline run failed',
-          );
   }
 }
 
@@ -125,6 +248,9 @@ class TestExecutor extends CommandExecutor {
       if (_getFlag(cmdOpts, 'mismatched')) opts.add('--mismatched');
       if (_getFlag(cmdOpts, 'no-update')) opts.add('--no-update');
       if (_getFlag(cmdOpts, 'coverage')) opts.add('--coverage');
+      for (final name in _profileNames(cmdOpts)) {
+        opts.add('--profile $name');
+      }
       final testArgs = _parseTestArgs(cmdOpts);
       if (testArgs.isNotEmpty) opts.add('--test-args="${testArgs.join(' ')}"');
       return ItemResult.success(
@@ -138,27 +264,27 @@ class TestExecutor extends CommandExecutor {
       );
     }
 
-    final success = await TestCommand.run(
-      projectPath: context.path,
-      trackingFilePath: _getString(cmdOpts, 'file'),
-      testArgs: _parseTestArgs(cmdOpts),
-      verbose: args.verbose,
-      createBaseline: _getFlag(cmdOpts, 'baseline'),
-      comment: _getString(cmdOpts, 'comment'),
-      failedOnly: _getFlag(cmdOpts, 'failed'),
-      mismatchedOnly: _getFlag(cmdOpts, 'mismatched'),
-      noUpdate: _getFlag(cmdOpts, 'no-update'),
-      runner: ProjectTestRunner.resolve(context.path, context.natures),
-      coverage: _getFlag(cmdOpts, 'coverage'),
+    return _withProfiles(
+      context,
+      args,
+      cmdOpts,
+      ':test',
+      (profile) => TestCommand.run(
+        projectPath: context.path,
+        trackingFilePath: _getString(cmdOpts, 'file'),
+        testArgs: _parseTestArgs(cmdOpts),
+        verbose: args.verbose,
+        createBaseline: _getFlag(cmdOpts, 'baseline'),
+        comment: _profileComment(_getString(cmdOpts, 'comment'), profile),
+        failedOnly: _getFlag(cmdOpts, 'failed'),
+        mismatchedOnly: _getFlag(cmdOpts, 'mismatched'),
+        noUpdate: _getFlag(cmdOpts, 'no-update'),
+        runner: ProjectTestRunner.resolve(context.path, context.natures),
+        coverage: _getFlag(cmdOpts, 'coverage'),
+        profile: profile,
+      ),
+      failure: 'Test run failed',
     );
-
-    return success
-        ? ItemResult.success(path: context.path, name: context.name)
-        : ItemResult.failure(
-            path: context.path,
-            name: context.name,
-            error: 'Test run failed',
-          );
   }
 }
 

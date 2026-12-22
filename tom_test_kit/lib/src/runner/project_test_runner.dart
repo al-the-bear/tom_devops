@@ -226,13 +226,15 @@ sealed class ProjectTestRunner {
   /// and reads the results; null when the run could not happen (the reason
   /// is on stderr). With [coveragePath] the run's line coverage is measured
   /// into an lcov report there and kept on the run, where the runner can
-  /// (only `dart test` / `flutter test`).
+  /// (only `dart test` / `flutter test`). [environment] is added to the
+  /// process's for the tests (a test profile's variables, `TZ`, `PATH`).
   Future<TestRunResults?> run({
     required String projectPath,
     List<String> testArgs = const [],
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   });
 }
 
@@ -258,12 +260,14 @@ class DartRunner extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) => DartTestParser.runAndParse(
     projectPath: projectPath,
     additionalArgs: testArgs,
     verbose: verbose,
     pubCachePath: pubCachePath,
     coveragePath: coveragePath,
+    environment: environment,
   );
 }
 
@@ -374,6 +378,7 @@ class CommandRunner extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     if (coveragePath != null) {
       stderr.writeln(
@@ -398,7 +403,7 @@ class CommandRunner extends ProjectTestRunner {
       final built = await _shell(
         _resolveProjectCommands(build!, projectPath),
         projectPath,
-        const {},
+        environment,
         verbose,
       );
       if (built == null) return null;
@@ -422,6 +427,7 @@ class CommandRunner extends ProjectTestRunner {
         verbose,
         reportFile: reportFile,
         reportDir: reportDir,
+        environment: environment,
       );
       if (run == null) return null;
       runs.add((binary: null, output: run.output, exitCode: run.exitCode));
@@ -446,6 +452,7 @@ class CommandRunner extends ProjectTestRunner {
           reportDir: reportDir,
           binary: program,
           binaryName: name,
+          environment: environment,
         );
         if (run == null) return null;
         runs.add((binary: name, output: run.output, exitCode: run.exitCode));
@@ -575,8 +582,9 @@ class CommandRunner extends ProjectTestRunner {
     required String reportDir,
     String? binary,
     String? binaryName,
+    Map<String, String> environment = const {},
   }) async {
-    final Map<String, String> environment;
+    final Map<String, String> commandEnvironment;
     final String expanded;
     try {
       expanded = _expandPlaceholders(
@@ -585,7 +593,8 @@ class CommandRunner extends ProjectTestRunner {
         reportFile,
         reportDir,
       );
-      environment = {
+      commandEnvironment = {
+        ...environment,
         testkitReportVariable: reportFile,
         for (final MapEntry(:key, :value) in env.entries)
           key: _resolveProjectCommands(
@@ -600,7 +609,7 @@ class CommandRunner extends ProjectTestRunner {
       return null;
     }
     final full = [expanded, ...testArgs.map(_shellQuote)].join(' ');
-    return _shell(full, projectPath, environment, verbose);
+    return _shell(full, projectPath, commandEnvironment, verbose);
   }
 
   /// Runs [full] in a shell in [projectPath] with its output and errors on
@@ -707,6 +716,7 @@ class RunnerUnavailable extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     stderr.writeln('[$projectPath] $reason');
     return null;
@@ -1015,6 +1025,7 @@ class CompositeRunner extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     final base = primary == null
         ? null
@@ -1024,13 +1035,18 @@ class CompositeRunner extends ProjectTestRunner {
             verbose: verbose,
             pubCachePath: pubCachePath,
             coveragePath: coveragePath,
+            environment: environment,
           );
     if (primary != null && base == null) return null;
     final results = <(String, TestRunResults)>[];
     for (final tester in testers) {
       final runner = await tester.runnerIn(projectPath, verbose: verbose);
       if (runner == null) return null;
-      final r = await runner.run(projectPath: projectPath, verbose: verbose);
+      final r = await runner.run(
+        projectPath: projectPath,
+        verbose: verbose,
+        environment: environment,
+      );
       if (r == null) return null;
       // Each tester's output is kept beside the run's own.
       File(

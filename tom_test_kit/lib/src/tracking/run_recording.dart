@@ -42,16 +42,51 @@ class TestRunRecording {
   }) {
     _start ??= results.run.timestamp;
     _command ??= command;
-    final project = p.normalize(p.absolute(projectPath));
-    final root = findWorkspaceRootOrNull(project) ?? project;
-    final scopePath = p.equals(root, project)
-        ? '.'
-        : p.split(p.relative(project, from: root)).join('/');
+    final (:root, :scopePath) = _scope(projectPath);
     for (final entry in results.entries) {
       final result = results.run.results[entry.fullDescription];
       if (result == null || result == TestResult.absent) continue;
       _items.add(itemOf(entry, result, scopePath));
     }
+    _contribute(root);
+  }
+
+  /// Adds a test profile that did not run in [projectPath] (no Docker, a
+  /// missing token, a false `when:`): an item `profile:<name>`, skipped as
+  /// cannot-run with [reason], counted apart from pass and fail.
+  static void addProfileSkip(
+    String projectPath,
+    String profile,
+    String reason, {
+    required String command,
+  }) {
+    _start ??= DateTime.now();
+    _command ??= command;
+    final (:root, :scopePath) = _scope(projectPath);
+    _items.add(
+      ResultItem(
+        kind: ResultItemKind.test,
+        id: 'profile:$profile',
+        scope: ResultScope(ResultScopeKind.project, scopePath),
+        status: ResultStatus.skip,
+        subStatus: ResultSubStatus.cannotRun,
+        reason: reason,
+      ),
+    );
+    _contribute(root);
+  }
+
+  static ({String root, String scopePath}) _scope(String projectPath) {
+    final project = p.normalize(p.absolute(projectPath));
+    final root = findWorkspaceRootOrNull(project) ?? project;
+    final scopePath = p.equals(root, project)
+        ? '.'
+        : p.split(p.relative(project, from: root)).join('/');
+    return (root: root, scopePath: scopePath);
+  }
+
+  /// Hands the record of everything recorded so far to the run recorder.
+  static void _contribute(String root) {
     final failed = _items.any(
       (i) =>
           i.status == ResultStatus.fail &&

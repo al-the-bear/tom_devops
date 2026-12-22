@@ -71,7 +71,8 @@ handle for regression tracking.
 | 38 | [Coverage gate](#38-coverage-gate) | 13 | 13✅ | `coverage_gate/coverage_gate_test.dart` | `TK-CGT` |
 | 39 | [Custom testers](#39-custom-testers) | 4 | 4✅ | `runner/custom_tester_test.dart` | `TK-CT` |
 | 40 | [Run records](#40-run-records) | 2 | 2✅ | `tracking/run_recording_test.dart` | `TK-RRC` |
-| — | **Total** | **352** | **352✅** | | |
+| 41 | [Test profiles](#41-test-profiles) | 9 | 9✅ | `profiles/test_profiles_test.dart` | `TK-TPF` |
+| — | **Total** | **361** | **361✅** | | |
 
 ---
 
@@ -863,3 +864,21 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | --- | --- | --- | --- |
 | TK-RRC-1 | `:baseline` contributes a record: tool, command, root and scope, one `test` item per test (pass, expected failure, skip) | ✅ | `dart test --name 'TK-RRC-1'` |
 | TK-RRC-2 | `:baseline` then `:test` store both runs in `testlog/results/` | ✅ | `dart test --name 'TK-RRC-2'` |
+
+## 41. Test profiles
+
+**Test file:** `test/profiles/test_profiles_test.dart` — **ID prefix `TK-TPF`**
+
+`testkit :test --profile <name>` on `test-profiles:` of `buildkit.yaml`. TK-TPF-9 needs Docker: on a host without it, it is skipped with the reason.
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-TPF-1 | the profile's `env:` reaches the tests; `zones:` runs them per zone, each test recorded per zone; the column says the profile | ✅ | `dart test --name 'TK-TPF-1'` |
+| TK-TPF-2 | `TZ` is set per zone | ✅ | `dart test --name 'TK-TPF-2'` |
+| TK-TPF-3 | `path:` `exclude:` makes executables unreachable, `prepend:` puts folders first | ✅ | `dart test --name 'TK-TPF-3'` |
+| TK-TPF-4 | a missing token and a false `when:` skip the profile by name, recorded as cannot-run; nothing runs | ✅ | `dart test --name 'TK-TPF-4'` |
+| TK-TPF-5 | a host without Docker skips a profile with services, naming why | ✅ | `dart test --name 'TK-TPF-5'` |
+| TK-TPF-6 | `all-skipped: fail` fails a run in which every test skipped | ✅ | `dart test --name 'TK-TPF-6'` |
+| TK-TPF-7 | an unknown profile names the project's profiles; a broken section fails; the dry run names the profile | ✅ | `dart test --name 'TK-TPF-7'` |
+| TK-TPF-8 | `http:` readiness is a 2xx answer | ✅ | `dart test --name 'TK-TPF-8'` |
+| TK-TPF-9 | services from an image and a Compose file start, become ready (http, eval) and are removed; an earlier run's leftovers are removed (Docker) | ✅ | `dart test --name 'TK-TPF-9'` |

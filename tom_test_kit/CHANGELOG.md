@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.27.0
+
+### Added — test profiles with services
+
+- `testkit :test --profile <name>` (and `:baseline`; repeatable) runs a test
+  profile of the `test-profiles:` section of `buildkit.yaml` (typed in
+  tom_aibuild_base 0.8.0): services from a Docker image (args, ports,
+  environment) or a Docker Compose file, each waited for (an HTTP URL, a
+  D4rt eval callback, the Compose health checks) within its timeout and
+  removed after the tests, also on Ctrl-C or SIGTERM; leftovers of a crashed
+  run are removed by the next run of the profile. `env:`, `tags:`,
+  `exclude-tags:`, `zones:` (the suite once per time zone, each test
+  recorded per zone), `path:` (a narrowed PATH), `needs-token:`,
+  `all-skipped: fail` and a `when:` callback (TK-TPF-1..9).
+- `--services-keep` leaves the services up and prints how to remove them.
+- A profile that cannot run here (no Docker, a missing token, a false
+  `when:`) is a named skip: said, recorded as an item `profile:<name>`
+  skipped as cannot-run, counted apart from pass and fail, never a failure.
+- Docker is found on the PATH or where Docker Desktop and Homebrew install
+  it.
+- The runners take an environment for the tests (`ProjectTestRunner.run`
+  `environment:`).
+- Eval callbacks run in the process's one D4rt interpreter
+  (`package:tom_aibuild_base/d4rt.dart`).
+
 ## 1.26.0
 
 ### Added — testkit owns every project's test run
