@@ -998,6 +998,34 @@ const builtInRunnerTemplates = <RunnerTemplate>[
     applies: _libtapProject,
     source: 'built-in',
   ),
+  // The fallbacks: what buildkit's `:test` ran for such a project, its exit
+  // code the one result.
+  RunnerTemplate(
+    name: 'npm-test',
+    // A test script testkit cannot read test by test (a stage runner, a
+    // script of its own); npm install first when node_modules is missing.
+    command: 'npm test',
+    build:
+        'node -e "process.exit(require(\'fs\').existsSync(\'node_modules\') ? 0 : 1)" '
+        '|| npm install',
+    format: ReportFormat.exitCode,
+    applies: AppliesWhen(
+      natures: {'typescript', 'javascript'},
+      scripts: {'test': r'\S'},
+    ),
+    source: 'built-in',
+  ),
+  RunnerTemplate(
+    name: 'make-test',
+    // A make project with a test target and none of the frameworks above.
+    command: 'make test',
+    format: ReportFormat.exitCode,
+    applies: AppliesWhen(
+      natures: {'c', 'cpp'},
+      contains: {'Makefile': r'^test\s*:'},
+    ),
+    source: 'built-in',
+  ),
 ];
 
 /// A `CMakeLists.txt` that enables CTest.

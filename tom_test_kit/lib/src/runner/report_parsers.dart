@@ -52,6 +52,11 @@ enum ReportFormat {
   /// Unity's text output: `file:line:test:PASS` / `FAIL: ...` / `IGNORE`.
   unity('unity'),
 
+  /// No report: the command's exit code is one result, named after the
+  /// command (`npm test`), for a runner whose tests testkit cannot read one
+  /// by one. 0 passes, anything else fails.
+  exitCode('exit-code'),
+
   /// TAP (Test Anything Protocol, versions 12 to 14): `node --test
   /// --test-reporter=tap`, bats `--tap`, ava `--tap`, prove, tape, libtap.
   /// Read from the report file when the runner wrote one, else from its

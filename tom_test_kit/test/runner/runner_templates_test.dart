@@ -5,7 +5,7 @@
 /// project's, the workspace's, then the built-in templates in order; and a
 /// template's `filter:` lets `--failed` / `--mismatched` select tests by name.
 ///
-/// Test IDs: TK-RT-1..13.
+/// Test IDs: TK-RT-1..15.
 library;
 
 import 'dart:convert';
@@ -92,6 +92,8 @@ void main() {
       'check',
       'unity',
       'libtap',
+      'npm-test',
+      'make-test',
     ]);
     final filtered = {
       for (final t in builtInRunnerTemplates)
@@ -116,6 +118,8 @@ void main() {
         'check',
         'unity',
         'libtap',
+        'npm-test',
+        'make-test',
       },
     );
     // Every built-in is detected, except the doctest variants a project
@@ -259,8 +263,8 @@ testkit:
     expect(own.format, ReportFormat.junit, reason: 'kept from the workspace');
   });
 
-  test('TK-RT-6: a dependency in package.json, and the TypeScript without '
-      'jest message [2026-11-18]', () {
+  test('TK-RT-6: a dependency in package.json, and the message of a '
+      'TypeScript project without tests [2026-11-18]', () {
     write('buildkit_master.yaml', '''
 testkit:
   runners:
@@ -272,7 +276,10 @@ testkit:
 ''');
     final ts = [TypeScriptFolder(folder)];
     final none = ProjectTestRunner.resolve(project, ts);
-    expect((none as RunnerUnavailable).reason, contains('without jest'));
+    expect(
+      (none as RunnerUnavailable).reason,
+      contains('no tests testkit can run'),
+    );
     write('pkg/package.json', '{"devDependencies": {"vitest": "^2.0.0"}}');
     final vitest = runner(ts);
     expect(vitest.origin, 'runner vitest, buildkit_master.yaml');
@@ -613,5 +620,51 @@ testkit:
       expect(args('npm-test-jest', ['adds']), ['-t', r'(adds)$']);
       expect(args('node-tsx', ['adds']), ['--test-name-pattern', r'(adds)$']);
     });
+  });
+
+  test('TK-RT-14: a TypeScript project whose test script testkit cannot read '
+      'test by test runs npm test (npm install first when node_modules is '
+      'missing); its exit code is one result [2026-12-22]', () async {
+    write(
+      'pkg/package.json',
+      '{"scripts": {"test": "node -e \\"process.exit(require(\'fs\').existsSync(\'fail\') ? 1 : 0)\\""}}',
+    );
+    Directory(p.join(project, 'node_modules')).createSync();
+    final ts = [TypeScriptFolder(folder)];
+    final npm = runner(ts);
+    expect(npm.origin, 'runner npm-test, built-in');
+    expect(npm.format, ReportFormat.exitCode);
+    expect(npm.build, contains('npm install'));
+    final ok = (await npm.run(projectPath: project))!;
+    expect(ok.run.results, {'npm test': TestResult.ok});
+    write('pkg/fail', '');
+    final failed = (await npm.run(projectPath: project))!;
+    expect(failed.run.results, {'npm test': TestResult.fail});
+    expect(failed.exitCode, isNot(0));
+    // A script jest runs is still read test by test.
+    write('pkg/package.json', '{"scripts": {"test": "jest"}}');
+    expect(runner(ts).origin, 'runner npm-test-jest, built-in');
+  });
+
+  test('TK-RT-15: a make project with a test target and no framework runs '
+      'make test, its exit code one result; without one it has no tests '
+      '[2026-12-22]', () async {
+    final c = [
+      CFolder(
+        folder,
+        buildSystem: NativeBuildSystem.make,
+        projectFile: 'Makefile',
+      ),
+    ];
+    write('pkg/Makefile', 'all:\n\ttrue\n');
+    expect(
+      (ProjectTestRunner.resolve(project, c) as RunnerUnavailable).reason,
+      contains('no tests testkit can run'),
+    );
+    write('pkg/Makefile', 'test:\n\ttrue\n');
+    final make = runner(c);
+    expect(make.origin, 'runner make-test, built-in');
+    final results = (await make.run(projectPath: project))!;
+    expect(results.run.results, {'make test': TestResult.ok});
   });
 }

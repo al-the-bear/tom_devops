@@ -28,10 +28,13 @@
 ///    (`testkit: runners:` in `buildkit.yaml`), the workspace's
 ///    (`testkit: runners:` in `buildkit_master.yaml`), then testkit's
 ///    built-ins ([builtInRunnerTemplates]: jest, node --test, pytest, Maven,
-///    Gradle, go test, cargo test).
+///    Gradle, go test, cargo test, ...; last the fallbacks `npm-test` and
+///    `make-test`, whose exit code is one result).
 ///
-/// A C or C++ project, and a TypeScript project without jest, has no
-/// built-in template: it needs 1, 3 or a template of its own.
+/// A project with none of these (a TypeScript project without a test script
+/// or a runner testkit reads, a C or C++ project without CTest, a test
+/// target or a framework) has no tests testkit can run: it needs 1, 3 or a
+/// template of its own.
 library;
 
 import 'dart:convert';
@@ -517,6 +520,13 @@ class CommandRunner extends ProjectTestRunner {
               parseTapOutput(f.readAsLinesSync(), collector);
             }
           }
+        case ReportFormat.exitCode:
+          collector.add(
+            ReportedTest(
+              name: command,
+              result: exitCode == 0 ? TestResult.ok : TestResult.fail,
+            ),
+          );
         case ReportFormat.cppunit:
           if (files.isEmpty) {
             eachOutput((lines, c) => parseCppunitXml(lines.join('\n'), c));
@@ -1222,14 +1232,18 @@ ProjectTestRunner _noTemplate(List<RunFolder> natures) {
     switch (nature) {
       case TypeScriptFolder():
         return const RunnerUnavailable(
-          'testkit has no runner template for a TypeScript project without '
-          'jest. $add',
+          'this TypeScript project has no tests testkit can run: no test '
+          'script in package.json and none of the runners testkit reads '
+          '(jest, vitest, mocha, ava, jasmine, node --test through tsx or '
+          'ts-node). $add',
         );
       case CppFolder() || CFolder():
         return RunnerUnavailable(
-          'testkit has no runner template for a '
-          '${nature is CppFolder ? 'C++' : 'C'} project (e.g. ctest '
-          '--output-junit {report} with report: junit). $add',
+          'this ${nature is CppFolder ? 'C++' : 'C'} project has no tests '
+          'testkit can run: no CTest (enable_testing in CMakeLists.txt), no '
+          'test target in its Makefile and none of the frameworks testkit '
+          'reads (e.g. ctest --output-junit {report} with report: junit). '
+          '$add',
         );
       default:
         break;

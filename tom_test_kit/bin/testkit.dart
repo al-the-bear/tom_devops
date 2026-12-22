@@ -9,6 +9,7 @@ import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:utopia_tui/utopia_tui.dart';
 import 'package:tom_test_kit/src/v2/testkit_executors.dart';
 import 'package:tom_test_kit/src/v2/testkit_tool.dart';
+import 'package:tom_test_kit/src/version.versioner.dart';
 import 'package:tom_test_kit/src/tui/app/test_kit_tui_app.dart';
 import 'package:tom_test_kit/src/tui/tui_command_registry.dart';
 import 'package:tom_test_kit/src/tui/commands/baseline_tui_command.dart';
@@ -39,9 +40,15 @@ void main(List<String> args) async {
 /// Run the standard (non-TUI) CLI flow through the v2 [ToolRunner].
 Future<void> _runCli(List<String> normalizedArgs) async {
   // Create runner with all executors
+  // Every run is recorded in the one result format; :test and :baseline
+  // contribute their tests as the record's items (TestRunRecording).
   final runner = ToolRunner(
     tool: testkitTool,
     executors: createTestkitExecutors(),
+    recorder: RunRecorder(
+      tool: 'testkit',
+      toolVersion: TestKitVersionInfo.versionShort,
+    ),
   );
 
   // Run to completion — the shared run → summary → exit-code tail lives in

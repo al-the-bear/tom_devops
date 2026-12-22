@@ -9,6 +9,7 @@ import '../model/test_run.dart';
 import '../model/tracking_file.dart';
 import '../model/test_run_results.dart';
 import '../runner/project_test_runner.dart';
+import 'run_recording.dart';
 import '../util/file_helpers.dart';
 import 'baseline_command.dart';
 
@@ -144,6 +145,8 @@ class TestCommand {
       results.rawOutput,
       fileName: results.rawOutputName,
     );
+    // The run's tests in the one result format (testlog/results/).
+    TestRunRecording.add(projectPath, results, command: ':test');
 
     // A run in which no test ran records nothing: a column of absent results
     // would read as every test having vanished rather than as a run that

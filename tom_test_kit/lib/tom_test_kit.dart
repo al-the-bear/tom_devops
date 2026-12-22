@@ -34,6 +34,7 @@ export 'src/tracking/history_command.dart';
 export 'src/tracking/lastdiff_command.dart';
 export 'src/tracking/report_command.dart';
 export 'src/tracking/reset_command.dart';
+export 'src/tracking/run_recording.dart';
 export 'src/tracking/runs_command.dart';
 export 'src/tracking/status_command.dart';
 export 'src/tracking/test_command.dart';

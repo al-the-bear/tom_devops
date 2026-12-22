@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.26.0
+
+### Added — testkit owns every project's test run
+
+- `buildkit :test` is gone; testkit runs the tests of every language it ran.
+  Two built-in fallback templates cover what no other runner reads:
+  `npm-test` (`npm test`, installing `node_modules` first when missing) for
+  a TypeScript or JavaScript project whose `test` script runs another
+  runner, and `make-test` (`make test`) for a C or C++ project whose
+  `Makefile` has a `test` target (TK-RT-14, TK-RT-15).
+- The report format `exit-code`: the command's exit code is one result,
+  named after the command.
+- `:test` and `:baseline` write their run in the build tools' one result
+  format (tom_build_base's run record, one `test` item per test) to
+  `testlog/results/` (`TestRunRecording`, TK-RRC-1..2); testkit's runs are
+  recorded with the run recorder like every other tool's.
+- A project testkit cannot run says that it has no tests testkit can run,
+  naming what it looked for.
+
 ## 1.25.0
 
 ### Added — custom testers

@@ -161,6 +161,11 @@ to `doc/` that is **fully gitignored**. Test artifacts are never versioned;
 
 - **Baseline CSV:** `testlog/baseline_<MMDD_HHMM>.csv`
 - **Raw JSON output:** `testlog/last_testrun.json` (overwritten each run)
+- **Run record:** every `:test` and `:baseline` run is also written in the
+  build tools' one result format (tom_build_base's run record, kind `test`,
+  one item per test with its file, groups, result and expectation) to
+  `testlog/results/` of the folder testkit ran in; the build tools' result
+  history reads it with the records of every other tool.
 
 When multiple baseline files exist, testkit automatically uses the most recent one (sorted alphabetically by filename, which orders by timestamp). You can override this with `--baseline-file=<path>`.
 
@@ -1209,11 +1214,15 @@ workspace's own:
 | `check` | a make project including `check.h` | `make`, then `{binary}` with `CK_XML_LOG_FILE_NAME={report}` | `check` | no |
 | `unity` | a make project including `unity.h` | `make`, then `{binary}` | `unity` on the output | no |
 | `libtap` | a make project including `tap.h` | `make`, then `{binary}` | `tap` on the output | no |
+| `npm-test` | TypeScript or JavaScript with a `test` script of another runner | `npm install` when `node_modules` is missing, then `npm test` | `exit-code`: one result named `npm test` | no |
+| `make-test` | C / C++ whose `Makefile` has a `test` target | `make test` | `exit-code`: one result named `make test` | no |
 
-A TypeScript project with none of these runners, and a C or C++ project
-built otherwise (a make project with none of these frameworks, CMake without
-CTest), has no built-in template: such a project needs a `test:` step, a
-`testkit:` section or a template of its own, and testkit says so.
+`npm-test` and `make-test` are the fallbacks: a project whose tests none of
+the runners above read still has its test command run and recorded, as one
+result. A TypeScript or JavaScript project without a `test` script and a C or
+C++ project without CTest, a `test` target or one of these frameworks has no
+built-in template: such a project needs a `test:` step, a `testkit:` section
+or a template of its own, and testkit says so.
 
 Notes on the JavaScript / TypeScript runners (checked with vitest 5.1, mocha
 12.0, ava 8.4, jasmine 7.0 with jasmine-reporters 2.5, jest 30.5, node 22):
@@ -1440,7 +1449,7 @@ testkit:
 | Key | Meaning |
 | --- | --- |
 | `command` | The shell command, run in the project; `{report}` is the report file's path, `{python}` the project's Python (its environment, see above), `{gradle}` the nearest Gradle wrapper, else `gradle`, `{go-tool:<name>}` the module's Go tool (`go tool <name>`) when `go.mod` declares it, else `<name>`, `{cargo-workspace}` `--workspace` for a Cargo workspace, else nothing, `{report-dir}` an empty folder for report files (`testlog/reports/`), `{binary}` / `{binary-name}` the test program's path and name (with `binaries:`), `{script:<name>}` the path of a script testkit bundles (`unittest`, `jasmine-junit`, `gradle-testkit`, `nextest-testkit`), written to `testlog/` first. |
-| `report` | `testkit`, `junit`, `go-json`, `libtest`, `libtest-json` (libtest's JSON events on the output), `jest-json`, `mocha-json`, `testng` (TestNG's `testng-results.xml`), `cppunit` (CppUnit's `XmlOutputter` report, from the file or the output), `check` (Check's XML log), `unity` (Unity's output) or `tap` (default `testkit`). A `tap` report is read from the report file when the command wrote one (`{report}` or `report-path:`), else from its output. |
+| `report` | `testkit`, `junit`, `go-json`, `libtest`, `libtest-json` (libtest's JSON events on the output), `jest-json`, `mocha-json`, `testng` (TestNG's `testng-results.xml`), `cppunit` (CppUnit's `XmlOutputter` report, from the file or the output), `check` (Check's XML log), `unity` (Unity's output), `exit-code` (no report: the command's exit code is one result, named after the command) or `tap` (default `testkit`). A `tap` report is read from the report file when the command wrote one (`{report}` or `report-path:`), else from its output. |
 | `report-path` | Where the report lands, relative to the project (a glob for several files), when not at `{report}`. |
 | `binaries` | Test programs, a glob or a list of them: the command runs once for each executable file they match (no script, outside `testlog/`), with `{binary}` its path, `{binary-name}` its name and `{report}` a report file of its own in `testlog/reports/`; without `report-path:` every file there is read. |
 | `build` | A command run once before the tests, which builds them; a failing build stops the run with its output. |
