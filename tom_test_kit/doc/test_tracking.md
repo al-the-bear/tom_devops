@@ -1124,6 +1124,43 @@ The runner of a project is the first that applies:
 | 3 | `test:` step of `buildkit.yaml` | the step's command(s) | testkit line protocol in `$TESTKIT_REPORT` |
 | 4 | a [runner template](#runner-templates) whose `applies:` holds | the template's `command:` | the template's `report:` |
 
+### Custom testers
+
+A project's tests may also come from external test programs: a conformance
+runner, a golden-file check, a program of the project's own. Each is a
+**custom tester** under `testkit: testers:` in `buildkit.yaml`. It runs after
+the project's runner (above; a project without one runs only its testers), and
+its tests are recorded in the same run, in the same tracking file and format
+as the project's own: `:test`, `:lastdiff`, `:flaky` and the rest treat them
+alike.
+
+```yaml
+tools:
+  conformance: {entry: tool/conformance.dart}
+testkit:
+  testers:
+    - name: conformance
+      tool: conformance        # a program of tools:, compiled AOT by buildkit's cache
+      args: ["{report}"]
+    - name: golden
+      command: sh tool/golden.sh   # or a shell command, run in the project folder
+      report: tap                  # any report format above; default testkit
+```
+
+- A tester names a program of the project's `tools:` (`tool:`, with `args:`),
+  compiled AOT on first use into the workspace folder's
+  `.dart_tool/buildkit/tools/` as `buildkit :tool` does, or a shell `command:`.
+- It reports in a format testkit reads (`report:`, default testkit's line
+  protocol: one JSON object per line in the file `$TESTKIT_REPORT` names;
+  `{report}` in its command or arguments is that path), at `report-path:` when
+  it writes elsewhere.
+- A test a tester reports under a name the run already has is recorded as
+  `<tester> > <name>`. A run with testers runs every test (`--failed` selects
+  none by name).
+- The project's runner keeps its own output in `testlog/` (`last_testrun.json`
+  for `dart test`); each tester's output is kept as
+  `testlog/last_tester_<name>.txt`.
+
 testkit's built-in templates, tried in this order after the project's and the
 workspace's own:
 

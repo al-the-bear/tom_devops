@@ -40,6 +40,14 @@ import 'dart:io';
 import 'package:glob/glob.dart';
 import 'package:glob/list_local_fs.dart';
 import 'package:path/path.dart' as p;
+import 'package:tom_aibuild_base/tom_aibuild_base.dart'
+    show
+        ConfigProblem,
+        ProjectTool,
+        ToolCache,
+        ToolCacheException,
+        toolCacheFolder,
+        toolsKey;
 import 'package:tom_build_base/tom_build_base.dart'
     show ProcessRunResult, ProcessRunner, TomBuildConfig;
 import 'package:tom_build_base/tom_build_base_v2.dart';
@@ -47,7 +55,9 @@ import 'package:yaml/yaml.dart';
 
 import '../model/test_entry.dart';
 import '../model/test_run_results.dart';
+import '../model/test_run.dart';
 import '../parser/dart_test_parser.dart';
+import '../parser/test_description_parser.dart';
 import '../util/file_helpers.dart';
 import 'bundled_scripts.dart';
 import 'report_parsers.dart';
@@ -122,7 +132,23 @@ sealed class ProjectTestRunner {
   static ProjectTestRunner resolve(
     String projectPath,
     List<RunFolder> natures,
-  ) => _withProjectCommands(_resolve(projectPath, natures), projectPath);
+  ) {
+    final runner = _withProjectCommands(
+      _resolve(projectPath, natures),
+      projectPath,
+    );
+    final section = TomBuildConfig.readToolSection(
+      dir: projectPath,
+      toolKey: 'testkit',
+    );
+    if (section is! Map || section['testers'] == null) return runner;
+    final testers = TesterSpec.readAll(section['testers']);
+    if (testers.error != null) return RunnerUnavailable(testers.error!);
+    return CompositeRunner(
+      runner is RunnerUnavailable ? null : runner,
+      testers.testers,
+    );
+  }
 
   static ProjectTestRunner _resolve(
     String projectPath,
@@ -807,6 +833,276 @@ String _resolveProjectCommands(String command, String projectPath) {
   return result.replaceAllMapped(
     _goToolPlaceholder,
     (m) => projectGoToolCommand(projectPath, m.group(1)!),
+  );
+}
+
+/// A custom tester (`testkit: testers:` of `buildkit.yaml`): an external
+/// test program run after the project's runner, its results recorded in the
+/// same run. It is a program of the project's `tools:` ([tool], compiled AOT
+/// by the build tools' cache) or a shell [command], and reports in
+/// [format] (default testkit's line protocol in `$TESTKIT_REPORT`).
+class TesterSpec {
+  const TesterSpec({
+    required this.name,
+    this.tool,
+    this.command,
+    this.args = const [],
+    this.format = ReportFormat.testkit,
+    this.reportPath,
+  });
+
+  final String name;
+
+  /// A program of the project's `tools:`.
+  final String? tool;
+
+  /// A shell command, run in the project folder.
+  final String? command;
+
+  /// With [tool], its arguments (`{report}`: the report's path).
+  final List<String> args;
+  final ReportFormat format;
+
+  /// Where a file report lands, relative to the project (a glob); null: the
+  /// file `$TESTKIT_REPORT` names.
+  final String? reportPath;
+
+  /// The `testers:` list [raw]; an `error` says what is wrong with it.
+  static ({List<TesterSpec> testers, String? error}) readAll(Object? raw) {
+    const where = 'testkit: testers: of buildkit.yaml';
+    if (raw is! List) return (testers: const [], error: '$where: not a list');
+    final out = <TesterSpec>[];
+    final names = <String>{};
+    for (var i = 0; i < raw.length; i++) {
+      final e = raw[i];
+      final at = '$where[$i]';
+      if (e is! Map) return (testers: const [], error: '$at: not a mapping');
+      const known = {
+        'name',
+        'tool',
+        'command',
+        'args',
+        'report',
+        'report-path',
+      };
+      final unknown = e.keys.where((k) => !known.contains(k)).toList();
+      final name = e['name'];
+      final tool = e['tool'];
+      final command = e['command'];
+      final args = e['args'] ?? const <Object?>[];
+      final format = ReportFormat.byConfigName('${e['report'] ?? 'testkit'}');
+      final error = unknown.isNotEmpty
+          ? 'unknown key ${unknown.first}'
+          : name is! String || name.isEmpty
+          ? 'a tester has a name'
+          : !names.add(name)
+          ? 'the name $name is taken twice'
+          : (tool == null) == (command == null)
+          ? 'a tester names either tool: or command:'
+          : args is! List
+          ? 'args: is no list'
+          : args.isNotEmpty && tool == null
+          ? 'args: goes with tool:'
+          : format == null
+          ? 'unknown report ${e['report']}'
+          : null;
+      if (error != null) return (testers: const [], error: '$at: $error');
+      out.add(
+        TesterSpec(
+          name: name as String,
+          tool: tool?.toString(),
+          command: command?.toString(),
+          args: [for (final a in args as List) '$a'],
+          format: format!,
+          reportPath: e['report-path']?.toString(),
+        ),
+      );
+    }
+    return (testers: out, error: null);
+  }
+
+  /// The runner of this tester in [projectPath]: a [tool] is compiled (or
+  /// taken from the cache) first; null when it cannot be (the reason is on
+  /// stderr).
+  Future<CommandRunner?> runnerIn(
+    String projectPath, {
+    bool verbose = false,
+  }) async {
+    var shell = command;
+    if (tool != null) {
+      final config = _readBuildkitYaml(projectPath);
+      final problems = <ConfigProblem>[];
+      final tools = ProjectTool.read(
+        config?[toolsKey],
+        file: p.join(projectPath, TomBuildConfig.projectFilename),
+        problems: problems,
+      );
+      final program = tools[tool];
+      if (program == null) {
+        stderr.writeln(
+          '[$projectPath] tester $name: no program $tool in the tools: of '
+          'buildkit.yaml',
+        );
+        return null;
+      }
+      final workspace =
+          findWorkspaceRootOrNull(p.absolute(projectPath)) ??
+          p.absolute(projectPath);
+      final projectId =
+          config?['project_id']?.toString() ??
+          p.basename(p.normalize(p.absolute(projectPath)));
+      try {
+        final compiled = await ToolCache(p.join(workspace, toolCacheFolder))
+            .ensure(
+              projectDir: p.normalize(p.absolute(projectPath)),
+              projectId: projectId,
+              tool: program,
+              log: verbose ? (m) => stderr.writeln('[$projectPath] $m') : null,
+            );
+        shell = [
+          _shellQuote(compiled.binary),
+          for (final a in args) a == '{report}' ? a : _shellQuote(a),
+        ].join(' ');
+      } on ToolCacheException catch (e) {
+        stderr.writeln('[$projectPath] tester $name: $e');
+        return null;
+      }
+    }
+    return CommandRunner(
+      command: shell!,
+      format: format,
+      reportPath: reportPath,
+      origin: 'tester $name, buildkit.yaml testkit: testers:',
+    );
+  }
+}
+
+/// The project's runner (none when it has only testers) and its custom
+/// testers: each runs after it, and their tests join its run, a test whose
+/// name another already has qualified by the tester's name
+/// (`<tester> > <name>`).
+class CompositeRunner extends ProjectTestRunner {
+  const CompositeRunner(this.primary, this.testers);
+
+  /// The project's own runner; null when it has none.
+  final ProjectTestRunner? primary;
+  final List<TesterSpec> testers;
+
+  @override
+  String get label => [
+    ?primary?.label,
+    for (final t in testers) 'tester ${t.name}',
+  ].join(' + ');
+
+  /// The testers run every test, so a run selects none by name.
+  @override
+  bool get selectsTestsByName => false;
+
+  @override
+  Future<TestRunResults?> run({
+    required String projectPath,
+    List<String> testArgs = const [],
+    bool verbose = false,
+    String? pubCachePath,
+    String? coveragePath,
+  }) async {
+    final base = primary == null
+        ? null
+        : await primary!.run(
+            projectPath: projectPath,
+            testArgs: testArgs,
+            verbose: verbose,
+            pubCachePath: pubCachePath,
+            coveragePath: coveragePath,
+          );
+    if (primary != null && base == null) return null;
+    final results = <(String, TestRunResults)>[];
+    for (final tester in testers) {
+      final runner = await tester.runnerIn(projectPath, verbose: verbose);
+      if (runner == null) return null;
+      final r = await runner.run(projectPath: projectPath, verbose: verbose);
+      if (r == null) return null;
+      // Each tester's output is kept beside the run's own.
+      File(
+          p.join(
+            projectPath,
+            trackingDirName,
+            'last_tester_${tester.name}.txt',
+          ),
+        )
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('${r.rawOutput.join('\n')}\n');
+      results.add((tester.name, r));
+    }
+    return mergeTesterResults(base, results);
+  }
+}
+
+/// [base] (the project's own run, or none) with the testers' [extra] runs
+/// added: one run, its counts summed, a test whose key [base] or an earlier
+/// tester already has qualified by its tester's name; [base]'s raw output
+/// stays its own (the testers' is kept apart), the first failing exit code
+/// is the run's.
+TestRunResults mergeTesterResults(
+  TestRunResults? base,
+  List<(String, TestRunResults)> extra,
+) {
+  final run = TestRun(
+    timestamp: base?.run.timestamp ?? DateTime.now(),
+    coverage: base?.run.coverage,
+  );
+  final entries = <TestEntry>[];
+  if (base != null) {
+    entries.addAll(base.entries);
+    run.results.addAll(base.run.results);
+  }
+  for (final (name, r) in extra) {
+    for (final e in r.entries) {
+      final result = r.run.results[e.fullDescription];
+      if (result == null) continue;
+      if (run.results.containsKey(e.fullDescription)) {
+        final key = '$name > ${e.fullDescription}';
+        entries.add(
+          TestDescriptionParser.parse(key, suite: e.suite, groups: e.groups),
+        );
+        run.setResult(key, result);
+      } else {
+        entries.add(e);
+        run.setResult(e.fullDescription, result);
+      }
+    }
+  }
+  final values = run.results.values;
+  final passed = values.where((x) => x == TestResult.ok).length;
+  final failed = values.where((x) => x == TestResult.fail).length;
+  final skipped = values.where((x) => x == TestResult.skip).length;
+  final all = [?base, for (final (_, r) in extra) r];
+  final diagnostics = [
+    for (final (name, r) in extra)
+      if (r.diagnostic != null) 'tester $name:\n${r.diagnostic}',
+    if (base?.diagnostic != null) base!.diagnostic!,
+  ];
+  return TestRunResults(
+    entries: entries,
+    run: run,
+    totalTests: passed + failed + skipped,
+    passedTests: passed,
+    failedTests: failed,
+    skippedTests: skipped,
+    rawOutput:
+        base?.rawOutput ??
+        [
+          for (final (name, r) in extra) ...[
+            '=== tester $name',
+            ...r.rawOutput,
+          ],
+        ],
+    rawOutputName: base?.rawOutputName ?? lastTestRunTextName,
+    loadFailures: [for (final r in all) ...r.loadFailures],
+    exitCode: all
+        .map((r) => r.exitCode)
+        .firstWhere((c) => c != 0, orElse: () => 0),
+    diagnostic: diagnostics.isEmpty ? null : diagnostics.join('\n'),
   );
 }
 

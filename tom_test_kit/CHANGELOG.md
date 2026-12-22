@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.25.0
+
+### Added — custom testers
+
+- `testkit: testers:` in `buildkit.yaml`: external test programs run after
+  the project's runner, their tests recorded in the same run and format.
+  A tester names a program of the project's `tools:` (compiled AOT by the
+  build tools' cache, tom_aibuild_base 0.7.0) or a shell command, and its
+  report format (default testkit's line protocol). `CompositeRunner`,
+  `TesterSpec`, `mergeTesterResults` (TK-CT-1..4).
+
 ## 1.24.0
 
 ### Added — the coverage gate

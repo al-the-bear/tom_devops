@@ -577,6 +577,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.22"
+  tom_aibuild_base:
+    dependency: "direct main"
+    description:
+      name: tom_aibuild_base
+      sha256: "8b1017cb1058015a02bff407f356c7c5337db0b2d38d06eba9b2e9502a243133"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.0"
   tom_build_base:
     dependency: "direct main"
     description:
@@ -585,6 +593,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.72.0"
+  tom_d4rt:
+    dependency: transitive
+    description:
+      name: tom_d4rt
+      sha256: f2bfea276c52af1ce25e7d43a25425518ed9fe93ceaca1416b956f8a92049c48
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.295.0"
   tom_dcli:
     dependency: transitive
     description:
@@ -601,6 +617,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.2.0"
+  tom_query:
+    dependency: transitive
+    description:
+      name: tom_query
+      sha256: "0b4a1f8123922076f80899b63b3f8e6655d79a5556bbc86730d92aa3556cb0cb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.2.0"
+  tom_todo_model:
+    dependency: transitive
+    description:
+      name: tom_todo_model
+      sha256: "1596b3e131cc7e26499c7286b32f79b41a9183743191e10416ef14efd8cdac99"
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.9.0"
   typed_data:
     dependency: transitive
     description:

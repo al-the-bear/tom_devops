@@ -69,7 +69,8 @@ handle for regression tracking.
 | 36 | [Go and Rust runners](#36-go-and-rust-runners) | 6 | 6✅ | `runner/go_rust_runners_test.dart` | `TK-GR` |
 | 37 | [C and C++ runners](#37-c-and-c-runners) | 7 | 7✅ | `runner/c_cpp_runners_test.dart` | `TK-CC` |
 | 38 | [Coverage gate](#38-coverage-gate) | 13 | 13✅ | `coverage_gate/coverage_gate_test.dart` | `TK-CGT` |
-| — | **Total** | **344** | **344✅** | | |
+| 39 | [Custom testers](#39-custom-testers) | 4 | 4✅ | `runner/custom_tester_test.dart` | `TK-CT` |
+| — | **Total** | **348** | **348✅** | | |
 
 ---
 
@@ -835,3 +836,16 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | TK-CGT-11 | no report, and settings of the wrong shape, are failures | ✅ | `dart test --name 'TK-CGT-11'` |
 | TK-CGT-12 | `dart test`: per file, the generated file left out, below 80 % failing and naming the file | ✅ | `dart test --name 'TK-CGT-12'` |
 | TK-CGT-13 | the same with `flutter test` | ✅ | `dart test --name 'TK-CGT-13'` |
+
+## 39. Custom testers
+
+**Test file:** `test/runner/custom_tester_test.dart` — **ID prefix `TK-CT`**
+
+`testkit: testers:`: external test programs run after the project's runner, their results in the same run; TK-CT-3 compiles a `tools:` program AOT through the build tools' cache.
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-CT-1 | testers follow the project's runner; a project without one runs only its testers; a bad entry is refused with the reason | ✅ | `dart test --name 'TK-CT-1'` |
+| TK-CT-2 | `:baseline` records the project's tests and a command tester's in one run; a name both report is qualified by the tester; each output kept on its own | ✅ | `dart test --name 'TK-CT-2'` |
+| TK-CT-3 | a `tool:` tester is the project's own program, compiled AOT by the cache; its failing test fails `:test` | ✅ | `dart test --name 'TK-CT-3'` |
+| TK-CT-4 | merging: counts summed, the first failing exit code, the base's raw output kept, diagnostics named by tester | ✅ | `dart test --name 'TK-CT-4'` |
