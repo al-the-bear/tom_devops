@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.27.2
+
+### Changed
+
+- Takes tom_aibuild_base 0.8.2 (on tom_todo_model 8).
+
 ## 1.27.1
 
 ### Changed

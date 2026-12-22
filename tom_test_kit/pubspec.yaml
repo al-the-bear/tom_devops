@@ -1,6 +1,6 @@
 name: tom_test_kit
 description: Test result tracking tool for Dart, Flutter, Go, Rust, Python, Java, JavaScript, TypeScript, C and C++ projects.
-version: 1.27.1
+version: 1.27.2
 publish_to: none
 
 environment:
@@ -13,7 +13,7 @@ dependencies:
   tom_build_base: ^2.74.0
   # The projects' own programs (tools:) and their AOT compile cache, which
   # the custom testers (testkit: testers:) run.
-  tom_aibuild_base: ^0.8.1
+  tom_aibuild_base: ^0.8.2
   tom_fuzz: ^0.2.0
   coverage: ^1.16.0
   utopia_tui: ^2.0.0
