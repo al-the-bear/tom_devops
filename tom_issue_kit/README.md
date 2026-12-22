@@ -433,10 +433,10 @@ GitHub trackers through `tom_github_api`.
 
 ## Status
 
-- **Version:** 1.0.0 (`publish_to: none` — workspace-internal)
+- **Version:** 3.4.0 (`publish_to: none` — workspace-internal)
 - **SDK:** Dart `^3.10.4`
-- **Dependencies:** `tom_build_base: ^2.55.0` (hosted), `tom_github_api`
-  (workspace), `path`.
+- **Dependencies:** `tom_build_base: ^2.74.0`, `tom_github_api: ^1.7.0` and
+  `tom_todo_model: ^7.1.0` (hosted), `path`, `yaml`.
 - **Binary:** `issuekit`.
 - **Commands:** 24 (`:new … :run-tests`) across issue management, discovery,
   test management and workflow integration.

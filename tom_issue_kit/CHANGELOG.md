@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.4.0
+
+### Added — `:forward`, a report forwarded to another quest
+
+- `issuekit :forward <owner>/<repo>#<n> --quest <q> [--analysis <file>]`
+  labels the report `tom-quest:<q>` (replacing an earlier one) and comments
+  it, the analysis attached. `:incoming` leaves a report forwarded away out
+  of its quest's list and lists one forwarded to the quest, also from a
+  repository the quest does not take in; `:accept` takes a forwarded report
+  into the quest it was forwarded to (IK-RPT-13).
+
+### Changed
+
+- Takes tom_build_base 2.74.0, and tom_github_api hosted (`^1.7.0`) instead
+  of by path.
+
 ## 3.3.0
 
 ### Changed — `:validate` warns about lower-case letters anywhere in a test ID
