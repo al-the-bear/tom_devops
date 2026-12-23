@@ -6,7 +6,9 @@ import 'package:tom_build_base/tom_build_base.dart' show consoleLiteral;
 import '../model/expected_to_fail.dart';
 import '../model/test_run.dart';
 import '../model/tracking_file.dart';
+import '../profiles/profile_run.dart';
 import '../runner/project_test_runner.dart';
+import 'run_recording.dart';
 import '../util/file_helpers.dart';
 import 'test_command.dart';
 
@@ -26,6 +28,8 @@ class BaselineCommand {
   /// [pubCachePath] overrides where the pub-cache pre-flight looks; tests
   /// pass their own so they never depend on the host's cache.
   /// [coverage] measures the run's line coverage (see [TestCommand.run]).
+  /// [profile] runs the tests as that test profile (services, environment,
+  /// tags, time zones, PATH).
   ///
   /// Returns true when the baseline was written and every test passed. A run
   /// with a failing test writes its baseline and returns false (the `testkit`
@@ -40,16 +44,25 @@ class BaselineCommand {
     String? pubCachePath,
     ProjectTestRunner runner = const DartRunner(),
     bool coverage = false,
+    ProfileRun? profile,
   }) async {
-    final results = await runner.run(
-      projectPath: projectPath,
-      testArgs: testArgs,
-      verbose: verbose,
-      pubCachePath: pubCachePath,
-      coveragePath: coverage
-          ? TestCommand.coverageReportPath(projectPath)
-          : null,
-    );
+    final coveragePath = coverage
+        ? TestCommand.coverageReportPath(projectPath)
+        : null;
+    final results = profile == null
+        ? await runner.run(
+            projectPath: projectPath,
+            testArgs: testArgs,
+            verbose: verbose,
+            pubCachePath: pubCachePath,
+            coveragePath: coveragePath,
+          )
+        : await profile.run(
+            runner,
+            testArgs: testArgs,
+            pubCachePath: pubCachePath,
+            coveragePath: coveragePath,
+          );
 
     if (results == null) {
       stderr.writeln('[$projectPath] Failed to run ${runner.label}.');
@@ -62,6 +75,8 @@ class BaselineCommand {
       results.rawOutput,
       fileName: results.rawOutputName,
     );
+    // The run's tests in the one result format (testlog/results/).
+    TestRunRecording.add(projectPath, results, command: ':baseline');
 
     // A baseline is the reference every later run is compared with. One that
     // is empty, or missing a file that did not load, would pass that loss on

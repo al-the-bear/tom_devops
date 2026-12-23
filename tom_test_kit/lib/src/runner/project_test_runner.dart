@@ -28,10 +28,13 @@
 ///    (`testkit: runners:` in `buildkit.yaml`), the workspace's
 ///    (`testkit: runners:` in `buildkit_master.yaml`), then testkit's
 ///    built-ins ([builtInRunnerTemplates]: jest, node --test, pytest, Maven,
-///    Gradle, go test, cargo test).
+///    Gradle, go test, cargo test, ...; last the fallbacks `npm-test` and
+///    `make-test`, whose exit code is one result).
 ///
-/// A C or C++ project, and a TypeScript project without jest, has no
-/// built-in template: it needs 1, 3 or a template of its own.
+/// A project with none of these (a TypeScript project without a test script
+/// or a runner testkit reads, a C or C++ project without CTest, a test
+/// target or a framework) has no tests testkit can run: it needs 1, 3 or a
+/// template of its own.
 library;
 
 import 'dart:convert';
@@ -223,13 +226,15 @@ sealed class ProjectTestRunner {
   /// and reads the results; null when the run could not happen (the reason
   /// is on stderr). With [coveragePath] the run's line coverage is measured
   /// into an lcov report there and kept on the run, where the runner can
-  /// (only `dart test` / `flutter test`).
+  /// (only `dart test` / `flutter test`). [environment] is added to the
+  /// process's for the tests (a test profile's variables, `TZ`, `PATH`).
   Future<TestRunResults?> run({
     required String projectPath,
     List<String> testArgs = const [],
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   });
 }
 
@@ -255,12 +260,14 @@ class DartRunner extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) => DartTestParser.runAndParse(
     projectPath: projectPath,
     additionalArgs: testArgs,
     verbose: verbose,
     pubCachePath: pubCachePath,
     coveragePath: coveragePath,
+    environment: environment,
   );
 }
 
@@ -371,6 +378,7 @@ class CommandRunner extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     if (coveragePath != null) {
       stderr.writeln(
@@ -395,7 +403,7 @@ class CommandRunner extends ProjectTestRunner {
       final built = await _shell(
         _resolveProjectCommands(build!, projectPath),
         projectPath,
-        const {},
+        environment,
         verbose,
       );
       if (built == null) return null;
@@ -419,6 +427,7 @@ class CommandRunner extends ProjectTestRunner {
         verbose,
         reportFile: reportFile,
         reportDir: reportDir,
+        environment: environment,
       );
       if (run == null) return null;
       runs.add((binary: null, output: run.output, exitCode: run.exitCode));
@@ -443,6 +452,7 @@ class CommandRunner extends ProjectTestRunner {
           reportDir: reportDir,
           binary: program,
           binaryName: name,
+          environment: environment,
         );
         if (run == null) return null;
         runs.add((binary: name, output: run.output, exitCode: run.exitCode));
@@ -517,6 +527,13 @@ class CommandRunner extends ProjectTestRunner {
               parseTapOutput(f.readAsLinesSync(), collector);
             }
           }
+        case ReportFormat.exitCode:
+          collector.add(
+            ReportedTest(
+              name: command,
+              result: exitCode == 0 ? TestResult.ok : TestResult.fail,
+            ),
+          );
         case ReportFormat.cppunit:
           if (files.isEmpty) {
             eachOutput((lines, c) => parseCppunitXml(lines.join('\n'), c));
@@ -565,8 +582,9 @@ class CommandRunner extends ProjectTestRunner {
     required String reportDir,
     String? binary,
     String? binaryName,
+    Map<String, String> environment = const {},
   }) async {
-    final Map<String, String> environment;
+    final Map<String, String> commandEnvironment;
     final String expanded;
     try {
       expanded = _expandPlaceholders(
@@ -575,7 +593,8 @@ class CommandRunner extends ProjectTestRunner {
         reportFile,
         reportDir,
       );
-      environment = {
+      commandEnvironment = {
+        ...environment,
         testkitReportVariable: reportFile,
         for (final MapEntry(:key, :value) in env.entries)
           key: _resolveProjectCommands(
@@ -590,7 +609,7 @@ class CommandRunner extends ProjectTestRunner {
       return null;
     }
     final full = [expanded, ...testArgs.map(_shellQuote)].join(' ');
-    return _shell(full, projectPath, environment, verbose);
+    return _shell(full, projectPath, commandEnvironment, verbose);
   }
 
   /// Runs [full] in a shell in [projectPath] with its output and errors on
@@ -697,6 +716,7 @@ class RunnerUnavailable extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     stderr.writeln('[$projectPath] $reason');
     return null;
@@ -1005,6 +1025,7 @@ class CompositeRunner extends ProjectTestRunner {
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     final base = primary == null
         ? null
@@ -1014,13 +1035,18 @@ class CompositeRunner extends ProjectTestRunner {
             verbose: verbose,
             pubCachePath: pubCachePath,
             coveragePath: coveragePath,
+            environment: environment,
           );
     if (primary != null && base == null) return null;
     final results = <(String, TestRunResults)>[];
     for (final tester in testers) {
       final runner = await tester.runnerIn(projectPath, verbose: verbose);
       if (runner == null) return null;
-      final r = await runner.run(projectPath: projectPath, verbose: verbose);
+      final r = await runner.run(
+        projectPath: projectPath,
+        verbose: verbose,
+        environment: environment,
+      );
       if (r == null) return null;
       // Each tester's output is kept beside the run's own.
       File(
@@ -1222,14 +1248,18 @@ ProjectTestRunner _noTemplate(List<RunFolder> natures) {
     switch (nature) {
       case TypeScriptFolder():
         return const RunnerUnavailable(
-          'testkit has no runner template for a TypeScript project without '
-          'jest. $add',
+          'this TypeScript project has no tests testkit can run: no test '
+          'script in package.json and none of the runners testkit reads '
+          '(jest, vitest, mocha, ava, jasmine, node --test through tsx or '
+          'ts-node). $add',
         );
       case CppFolder() || CFolder():
         return RunnerUnavailable(
-          'testkit has no runner template for a '
-          '${nature is CppFolder ? 'C++' : 'C'} project (e.g. ctest '
-          '--output-junit {report} with report: junit). $add',
+          'this ${nature is CppFolder ? 'C++' : 'C'} project has no tests '
+          'testkit can run: no CTest (enable_testing in CMakeLists.txt), no '
+          'test target in its Makefile and none of the frameworks testkit '
+          'reads (e.g. ctest --output-junit {report} with report: junit). '
+          '$add',
         );
       default:
         break;

@@ -18,10 +18,9 @@ dependencies:
   # reference, and source overrides are not allowed.)
   tom_build_base: ">=2.19.1"
   # The real buildkit tool, so example 07 can introspect its actual
-  # ToolDefinition (commands, options) without running any build. It is
-  # publish_to: none, so it is necessarily consumed by path.
-  tom_build_kit:
-    path: ../../../basics/tom_build_kit
+  # ToolDefinition (commands, options) without running any build; hosted from
+  # pub.dev like tom_build_base.
+  tom_build_kit: ^1.69.1
 
 dev_dependencies:
   lints: ^6.0.0
