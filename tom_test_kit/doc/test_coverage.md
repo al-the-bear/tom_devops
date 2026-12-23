@@ -62,7 +62,7 @@ handle for regression tracking.
 | 29 | [Project test runner](#29-project-test-runner) | 14 | 14✅ | `runner/project_test_runner_test.dart` | `TK-PTR` |
 | 30 | [Report readers](#30-report-readers) | 14 | 14✅ | `runner/report_parsers_test.dart` | `TK-RPT` |
 | 31 | [Result collector](#31-result-collector) | 4 | 4✅ | `runner/result_collector_test.dart` | `TK-RCL` |
-| 32 | [Runner templates](#32-runner-templates) | 13 | 13✅ | `runner/runner_templates_test.dart` | `TK-RT` |
+| 32 | [Runner templates](#32-runner-templates) | 15 | 15✅ | `runner/runner_templates_test.dart` | `TK-RT` |
 | 33 | [`:test --baseline` from the command line](#33-test---baseline-from-the-command-line) | 5 | 5✅ | `v2/test_baseline_flag_test.dart` | `TK-BLF` |
 | 34 | [Python runners](#34-python-runners) | 9 | 9✅ | `runner/python_runners_test.dart` | `TK-PY` |
 | 35 | [JVM runners](#35-jvm-runners) | 6 | 6✅ | `runner/jvm_runners_test.dart` | `TK-JVM` |
@@ -70,7 +70,9 @@ handle for regression tracking.
 | 37 | [C and C++ runners](#37-c-and-c-runners) | 7 | 7✅ | `runner/c_cpp_runners_test.dart` | `TK-CC` |
 | 38 | [Coverage gate](#38-coverage-gate) | 13 | 13✅ | `coverage_gate/coverage_gate_test.dart` | `TK-CGT` |
 | 39 | [Custom testers](#39-custom-testers) | 4 | 4✅ | `runner/custom_tester_test.dart` | `TK-CT` |
-| — | **Total** | **348** | **348✅** | | |
+| 40 | [Run records](#40-run-records) | 2 | 2✅ | `tracking/run_recording_test.dart` | `TK-RRC` |
+| 41 | [Test profiles](#41-test-profiles) | 9 | 9✅ | `profiles/test_profiles_test.dart` | `TK-TPF` |
+| — | **Total** | **361** | **361✅** | | |
 
 ---
 
@@ -719,7 +721,7 @@ Runner templates: the built-ins, the workspace's and a project's `testkit: runne
 | TK-RT-3 | `runner:` picks a template; the section changes it; an unknown name is refused | ✅ | `dart test --name 'TK-RT-3'` |
 | TK-RT-4 | the workspace adds a template (detected first) and changes a built-in in its place | ✅ | `dart test --name 'TK-RT-4'` |
 | TK-RT-5 | a project's own templates come first and change the workspace's; `contains:` | ✅ | `dart test --name 'TK-RT-5'` |
-| TK-RT-6 | `dependency:` in `package.json`; TypeScript without jest | ✅ | `dart test --name 'TK-RT-6'` |
+| TK-RT-6 | `dependency:` in `package.json`; TypeScript without tests testkit can run | ✅ | `dart test --name 'TK-RT-6'` |
 | TK-RT-7 | a template that is not well-formed is refused with the reason | ✅ | `dart test --name 'TK-RT-7'` |
 | TK-RT-8 | `--failed` hands the template's filter the failed test's name, without the suite the tracking file put before it | ✅ | `dart test --name 'TK-RT-8'` |
 | TK-RT-9 | nothing to re-run runs nothing; a template without a filter runs every test | ✅ | `dart test --name 'TK-RT-9'` |
@@ -727,6 +729,8 @@ Runner templates: the built-ins, the workspace's and a project's `testkit: runne
 | TK-RT-11 | each JavaScript / TypeScript runner is picked from `package.json` (scripts, dependencies, nature) | ✅ | `dart test --name 'TK-RT-11'` |
 | TK-RT-12 | each of them records per-test results from its recorded report (`test/fixtures/reports/js/`) | ✅ | `dart test --name 'TK-RT-12'` |
 | TK-RT-13 | their name filters (`tail`, `each`) | ✅ | `dart test --name 'TK-RT-13'` |
+| TK-RT-14 | `npm-test`: a `test` script of another runner is run and recorded by its exit code; a jest script still picks `npm-test-jest` | ✅ | `dart test --name 'TK-RT-14'` |
+| TK-RT-15 | `make-test`: a Makefile with a `test` target is run and recorded by its exit code; without one, no runner | ✅ | `dart test --name 'TK-RT-15'` |
 
 ---
 
@@ -849,3 +853,32 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | TK-CT-2 | `:baseline` records the project's tests and a command tester's in one run; a name both report is qualified by the tester; each output kept on its own | ✅ | `dart test --name 'TK-CT-2'` |
 | TK-CT-3 | a `tool:` tester is the project's own program, compiled AOT by the cache; its failing test fails `:test` | ✅ | `dart test --name 'TK-CT-3'` |
 | TK-CT-4 | merging: counts summed, the first failing exit code, the base's raw output kept, diagnostics named by tester | ✅ | `dart test --name 'TK-CT-4'` |
+
+## 40. Run records
+
+**Test file:** `test/tracking/run_recording_test.dart` — **ID prefix `TK-RRC`**
+
+`:test` and `:baseline` write their run in the build tools' one result format (`testlog/results/`).
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-RRC-1 | `:baseline` contributes a record: tool, command, root and scope, one `test` item per test (pass, expected failure, skip) | ✅ | `dart test --name 'TK-RRC-1'` |
+| TK-RRC-2 | `:baseline` then `:test` store both runs in `testlog/results/` | ✅ | `dart test --name 'TK-RRC-2'` |
+
+## 41. Test profiles
+
+**Test file:** `test/profiles/test_profiles_test.dart` — **ID prefix `TK-TPF`**
+
+`testkit :test --profile <name>` on `test-profiles:` of `buildkit.yaml`. TK-TPF-9 needs Docker: on a host without it, it is skipped with the reason.
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-TPF-1 | the profile's `env:` reaches the tests; `zones:` runs them per zone, each test recorded per zone; the column says the profile | ✅ | `dart test --name 'TK-TPF-1'` |
+| TK-TPF-2 | `TZ` is set per zone | ✅ | `dart test --name 'TK-TPF-2'` |
+| TK-TPF-3 | `path:` `exclude:` makes executables unreachable, `prepend:` puts folders first | ✅ | `dart test --name 'TK-TPF-3'` |
+| TK-TPF-4 | a missing token and a false `when:` skip the profile by name, recorded as cannot-run; nothing runs | ✅ | `dart test --name 'TK-TPF-4'` |
+| TK-TPF-5 | a host without Docker skips a profile with services, naming why | ✅ | `dart test --name 'TK-TPF-5'` |
+| TK-TPF-6 | `all-skipped: fail` fails a run in which every test skipped | ✅ | `dart test --name 'TK-TPF-6'` |
+| TK-TPF-7 | an unknown profile names the project's profiles; a broken section fails; the dry run names the profile | ✅ | `dart test --name 'TK-TPF-7'` |
+| TK-TPF-8 | `http:` readiness is a 2xx answer | ✅ | `dart test --name 'TK-TPF-8'` |
+| TK-TPF-9 | services from an image and a Compose file start, become ready (http, eval) and are removed; an earlier run's leftovers are removed (Docker) | ✅ | `dart test --name 'TK-TPF-9'` |

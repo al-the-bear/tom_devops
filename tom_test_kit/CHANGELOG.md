@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.27.2
+
+### Changed
+
+- Takes tom_aibuild_base 0.8.2 (on tom_todo_model 8).
+
+## 1.27.1
+
+### Changed
+
+- Takes tom_build_base 2.74.0 and tom_aibuild_base 0.8.1.
+
+## 1.27.0
+
+### Added — test profiles with services
+
+- `testkit :test --profile <name>` (and `:baseline`; repeatable) runs a test
+  profile of the `test-profiles:` section of `buildkit.yaml` (typed in
+  tom_aibuild_base 0.8.0): services from a Docker image (args, ports,
+  environment) or a Docker Compose file, each waited for (an HTTP URL, a
+  D4rt eval callback, the Compose health checks) within its timeout and
+  removed after the tests, also on Ctrl-C or SIGTERM; leftovers of a crashed
+  run are removed by the next run of the profile. `env:`, `tags:`,
+  `exclude-tags:`, `zones:` (the suite once per time zone, each test
+  recorded per zone), `path:` (a narrowed PATH), `needs-token:`,
+  `all-skipped: fail` and a `when:` callback (TK-TPF-1..9).
+- `--services-keep` leaves the services up and prints how to remove them.
+- A profile that cannot run here (no Docker, a missing token, a false
+  `when:`) is a named skip: said, recorded as an item `profile:<name>`
+  skipped as cannot-run, counted apart from pass and fail, never a failure.
+- Docker is found on the PATH or where Docker Desktop and Homebrew install
+  it.
+- The runners take an environment for the tests (`ProjectTestRunner.run`
+  `environment:`).
+- Eval callbacks run in the process's one D4rt interpreter
+  (`package:tom_aibuild_base/d4rt.dart`).
+
+## 1.26.0
+
+### Added — testkit owns every project's test run
+
+- `buildkit :test` is gone; testkit runs the tests of every language it ran.
+  Two built-in fallback templates cover what no other runner reads:
+  `npm-test` (`npm test`, installing `node_modules` first when missing) for
+  a TypeScript or JavaScript project whose `test` script runs another
+  runner, and `make-test` (`make test`) for a C or C++ project whose
+  `Makefile` has a `test` target (TK-RT-14, TK-RT-15).
+- The report format `exit-code`: the command's exit code is one result,
+  named after the command.
+- `:test` and `:baseline` write their run in the build tools' one result
+  format (tom_build_base's run record, one `test` item per test) to
+  `testlog/results/` (`TestRunRecording`, TK-RRC-1..2); testkit's runs are
+  recorded with the run recorder like every other tool's.
+- A project testkit cannot run says that it has no tests testkit can run,
+  naming what it looked for.
+
 ## 1.25.0
 
 ### Added — custom testers

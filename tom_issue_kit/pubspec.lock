@@ -21,10 +21,10 @@ packages:
     dependency: transitive
     description:
       name: archive
-      sha256: "2fda90592c0afd219c5e285618a98da835cd10df38372666093d25dfe457a2d0"
+      sha256: "57670d6054bd89d25a1ad52c56ffb8e126e2bef28302e0d36c9a1368a7e74cce"
       url: "https://pub.dev"
     source: hosted
-    version: "4.7.1"
+    version: "4.8.0"
   args:
     dependency: transitive
     description:
@@ -597,10 +597,10 @@ packages:
     dependency: "direct main"
     description:
       name: tom_build_base
-      sha256: "7baec2ad8f4002f6bd9112baf6ad69c9fdb9c9797ec36a29734e1f0233c0063c"
+      sha256: "19177f27734d958a5c393c0c9b4a10c1491cc0164edd01bcd5bb69d034728186"
       url: "https://pub.dev"
     source: hosted
-    version: "2.72.0"
+    version: "2.75.0"
   tom_dcli:
     dependency: transitive
     description:
@@ -612,9 +612,10 @@ packages:
   tom_github_api:
     dependency: "direct main"
     description:
-      path: "../../basics/tom_github_api"
-      relative: true
-    source: path
+      name: tom_github_api
+      sha256: "95550eaf3475a46c7291b084f3d3467e94154e118fe91c2ff7b586bcef192d6b"
+      url: "https://pub.dev"
+    source: hosted
     version: "1.7.0"
   tom_query:
     dependency: transitive
@@ -628,10 +629,10 @@ packages:
     dependency: "direct main"
     description:
       name: tom_todo_model
-      sha256: "1596b3e131cc7e26499c7286b32f79b41a9183743191e10416ef14efd8cdac99"
+      sha256: "4f4d7a31aeb765e866881d4964e16f443c4284c3eef78116bb33d397f9563c44"
       url: "https://pub.dev"
     source: hosted
-    version: "7.9.0"
+    version: "8.0.0"
   typed_data:
     dependency: transitive
     description:

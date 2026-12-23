@@ -197,6 +197,7 @@ void main() {
       'cppunit',
       'check',
       'unity',
+      'exit-code',
       'tap',
     ]);
     expect(ReportFormat.byConfigName('junit'), ReportFormat.junit);

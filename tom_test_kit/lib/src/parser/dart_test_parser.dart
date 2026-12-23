@@ -117,13 +117,15 @@ class DartTestParser {
   /// [additionalArgs] are extra arguments to pass after `test`.
   /// [verbose] enables diagnostic output.
   /// [coveragePath] makes the run write an lcov report there; its line
-  /// coverage is kept on the run ([TestRun.coverage]).
+  /// coverage is kept on the run ([TestRun.coverage]). [environment] is
+  /// added to the process's.
   static Future<TestRunResults?> runAndParse({
     required String projectPath,
     List<String> additionalArgs = const [],
     bool verbose = false,
     String? pubCachePath,
     String? coveragePath,
+    Map<String, String> environment = const {},
   }) async {
     // scd8_aicx: a locked package the pub cache cannot supply is not a
     // resolution error — the lock is satisfiable, so `dart pub get` reports
@@ -183,6 +185,7 @@ class DartTestParser {
         executable,
         args,
         workingDirectory: projectPath,
+        environment: environment.isEmpty ? null : environment,
         runInShell: runner.runInShell,
       );
     } on ProcessException catch (e) {
