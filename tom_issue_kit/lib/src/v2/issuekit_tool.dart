@@ -438,6 +438,13 @@ const validateOptions = <OptionDefinition>[
         'Fix what can be fixed: comment out a regular id beside its '
         'promoted test, rename a near id (GEN-055a) to the id it means',
   ),
+  OptionDefinition.flag(
+    name: 'no-quests',
+    description:
+        'Check only the projects scanned: their test ids, and that their '
+        'issue-linked tests resolve; not the quests\' issue files, keys and '
+        'incoming repositories',
+  ),
 ];
 
 /// Options for :link command.
@@ -931,7 +938,11 @@ const validateCommand = CommandDefinition(
   options: validateOptions,
   worksWithNatures: testedNatures,
   supportsProjectTraversal: true,
-  examples: ['issuekit :validate', 'issuekit :validate --project tom_d4rt'],
+  examples: [
+    'issuekit :validate',
+    'issuekit :validate --project tom_d4rt',
+    'issuekit :validate --scan . --no-quests',
+  ],
 );
 
 // Workflow Integration Commands

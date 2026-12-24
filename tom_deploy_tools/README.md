@@ -34,7 +34,7 @@ The design intent (captured in the [`tom_deploy` quest](../../../_ai/quests/tom_
 is a clean split between **model** and **front end**:
 
 | Package | Role |
-| ------- | ---- |
+| --- | --- |
 | [`tom_deploy`](../tom_deploy/) | The deployment **model** — platform-agnostic types describing *what* to deploy (server app, web client, full-stack), *where* (AWS, Azure, GCP, Firebase), and the orchestration that executes a deployment. |
 | **`tom_deploy_tools`** (this package) | The command-line **front end** that drives `tom_deploy`: it parses deployment configuration, selects the target platform, and runs the model's orchestration from a terminal or a CI/CD pipeline. |
 
@@ -91,11 +91,10 @@ Until the CLI and its model are implemented, the framework's deployment knowledg
 lives in the workspace-root **cloud guidelines** under `_agent_guidelines/cloud/`:
 
 | Concern | Current home |
-| ------- | ------------ |
+| --- | --- |
 | Cloud deployment patterns (AWS / Azure / GCP / Firebase) | `_agent_guidelines/cloud/cloud_deployment.md` |
 | Production & dev Docker images | `_agent_guidelines/cloud/docker_image_creation.md` |
 | Running server apps locally with Docker | `_agent_guidelines/cloud/docker_local.md` |
-| Deployment model objectives & scope | `_ai/quests/tom_deploy/overview.tom_deploy.md` |
 
 ---
 
@@ -123,7 +122,7 @@ command lands here.
 `tom_deploy_tools` sits above the deployment model it drives. Today the arrows are
 dotted (intended), not solid (wired):
 
-```
+```text
                    you / CI pipeline
                           │ runs
                           ▼
@@ -147,7 +146,7 @@ dotted (intended), not solid (wired):
 Don't duplicate — follow the link:
 
 | Package | Relationship |
-| ------- | ------------ |
+| --- | --- |
 | [`tom_deploy`](../tom_deploy/) | The deployment model this CLI is the front end for. |
 | [`tom_provisioning`](../../cloud/tom_provisioning/) | Automated cloud provisioning that would drive deployments programmatically. |
 | [Tom DevOps map](../README.md) | The repository-level index for the whole devops toolchain. |
