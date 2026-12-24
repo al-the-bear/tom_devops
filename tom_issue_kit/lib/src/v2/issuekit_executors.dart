@@ -620,6 +620,9 @@ class ValidateExecutor extends CommandExecutor {
     List<ItemResult> results,
     CliArgs args,
   ) async {
+    if (args.optionsFor('validate')['no-quests'] == true) {
+      return _scannedOnly(args);
+    }
     final List<IssueFinding> findings;
     final notes = <String>[];
     try {
@@ -684,6 +687,38 @@ class ValidateExecutor extends CommandExecutor {
     final text =
         'Issues: ${findings.length} finding(s):\n${findings.join('\n')}'
         '$extra';
+    return ItemResult(
+      path: '_ai',
+      name: 'issues',
+      success: false,
+      message: text,
+      error: text,
+    );
+  }
+
+  /// `--no-quests`: only the scanned projects — their issue-linked tests
+  /// resolve, their module parts are each in one project; the quests' issue
+  /// files, keys and incoming repositories are not read. Without linked
+  /// tests nothing of `_ai` is read.
+  ItemResult? _scannedOnly(CliArgs args) {
+    if (_linked.isEmpty) return null;
+    final List<IssueFinding> findings;
+    try {
+      findings = _testFindings(issues(args));
+    } on QuestIssueException catch (e) {
+      return ItemResult.failure(path: '_ai', name: 'issues', error: e.message);
+    }
+    if (findings.isEmpty) {
+      return ItemResult.success(
+        path: '_ai',
+        name: 'issues',
+        message:
+            'Issues: the scanned projects\' issue-linked test ids resolve '
+            '(--no-quests: the quests\' issue files were not checked)',
+      );
+    }
+    final text =
+        'Issues: ${findings.length} finding(s):\n${findings.join('\n')}';
     return ItemResult(
       path: '_ai',
       name: 'issues',
