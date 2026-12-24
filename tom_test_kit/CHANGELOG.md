@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.28.0
+
+### Changed
+
+- Takes tom_aibuild_base 0.21.0 (was held on 0.8.x by its `^0.8.2`
+  constraint) and tom_build_base 2.77.0: the project walk no longer follows
+  directory symlinks. The SDK floor is 3.11.4, as tom_aibuild_base's.
+
 ## 1.27.2
 
 ### Changed
