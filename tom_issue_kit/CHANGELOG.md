@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.5.0
+
+### Fixed
+
+- `:validate`'s quest phase finishes in seconds: the project listing the
+  incoming repositories need (tom_build_base 2.77.0) no longer follows
+  directory symlinks — a DMG staging folder's `Applications` link took it
+  through the machine's applications for 25 minutes without output.
+  Tests IK-VQP-1, 2 (a fixture quest tree with such a link and a loop,
+  bounded).
+
+### Added
+
+- `:validate --no-quests`: checks only the projects scanned (their test
+  ids, their issue-linked tests resolving), not the quests' issue files,
+  keys and incoming repositories; without issue-linked tests it reads
+  nothing of `_ai` (IK-VQP-3).
+
 ## 3.4.0
 
 ### Added — `:forward`, a report forwarded to another quest

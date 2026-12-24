@@ -30,7 +30,7 @@ The design intent (captured in the `tom_deploy` quest) is a clean split between
 **model** and **front end**:
 
 | Package | Role |
-| ------- | ---- |
+| --- | --- |
 | **`tom_deploy`** (this package) | The deployment **model** — platform-agnostic types describing *what* to deploy (server app, web client, full-stack), *where* (AWS, Azure, GCP, Firebase), and the orchestration that executes a deployment. Meant to be consumable programmatically so other tools (e.g. `tom_provisioning`) can drive deployments. |
 | [`tom_deploy_tools`](../tom_deploy_tools/) | The command-line **front end** that drives `tom_deploy`: parses deployment configuration, selects the target platform, and runs the model's orchestration. |
 
@@ -65,11 +65,10 @@ Until the model is implemented here, the framework's deployment knowledge lives
 in the workspace-root **cloud guidelines** under `_agent_guidelines/cloud/`:
 
 | Concern | Current home |
-| ------- | ------------ |
+| --- | --- |
 | Cloud deployment patterns (AWS / Azure / GCP / Firebase) | `_agent_guidelines/cloud/cloud_deployment.md` |
 | Production & dev Docker images | `_agent_guidelines/cloud/docker_image_creation.md` |
 | Running server apps locally with Docker | `_agent_guidelines/cloud/docker_local.md` |
-| Deployment model objectives & scope | `_ai/quests/tom_deploy/overview.tom_deploy.md` |
 
 When a deployment concept currently captured only as a guideline becomes a
 reusable type, that type is the candidate to land in `tom_deploy`.
@@ -98,7 +97,7 @@ When populated, `tom_deploy` is expected to be depended on by the tools that
 need to model or trigger a deployment:
 
 | Package | Why it would consume `tom_deploy` |
-| ------- | --------------------------------- |
+| --- | --- |
 | [`tom_deploy_tools`](../tom_deploy_tools/) | The CLI front end that parses config and runs the model's orchestration. |
 | [`tom_provisioning`](../../cloud/tom_provisioning/) | Programmatic deployment from a running application / provisioning flow. |
 
@@ -132,7 +131,7 @@ meaning. It will be removed when the first real deployment type lands here.
 `tom_deploy` sits beside its CLI front end and below the tools that would trigger
 deployments. Today the arrows are dotted (intended), not solid (wired):
 
-```
+```text
         tom_deploy_tools (CLI)        tom_provisioning
                  ╎                            ╎
                  └──────────────┬─────────────┘
@@ -154,7 +153,7 @@ deployments. Today the arrows are dotted (intended), not solid (wired):
 Don't duplicate — follow the link:
 
 | Package | Relationship |
-| ------- | ------------ |
+| --- | --- |
 | [`tom_deploy_tools`](../tom_deploy_tools/) | The command-line front end that drives `tom_deploy` deployments. |
 | [`tom_provisioning`](../../cloud/tom_provisioning/) | Automated cloud provisioning that would drive deployments programmatically. |
 | [Tom DevOps map](../README.md) | The repository-level index for the whole devops toolchain. |
