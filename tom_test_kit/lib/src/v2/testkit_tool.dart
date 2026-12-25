@@ -44,6 +44,14 @@ const baselineOptions = <OptionDefinition>[
         'Leave a profile\'s services running after the tests (debugging); '
         'the commands that remove them are printed',
   ),
+  OptionDefinition.multi(
+    name: 'family',
+    description:
+        'The project families that run (conformance, golden, examples): only '
+        'those, without the project\'s own tests; `none`: no family. Default: '
+        'the project\'s tests and every family it declares',
+    valueName: 'name',
+  ),
   OptionDefinition.option(
     name: 'test-args',
     description: 'Additional arguments passed to dart test',
@@ -98,6 +106,14 @@ const testOptions = <OptionDefinition>[
     description:
         'Leave a profile\'s services running after the tests (debugging); '
         'the commands that remove them are printed',
+  ),
+  OptionDefinition.multi(
+    name: 'family',
+    description:
+        'The project families that run (conformance, golden, examples): only '
+        'those, without the project\'s own tests; `none`: no family. Default: '
+        'the project\'s tests and every family it declares',
+    valueName: 'name',
   ),
   OptionDefinition.option(
     name: 'test-args',
@@ -325,6 +341,41 @@ const expectedFailOptions = <OptionDefinition>[
     valueName: 'id',
   ),
 ];
+
+/// Options for :parity command.
+const parityOptions = <OptionDefinition>[
+  OptionDefinition.option(
+    name: 'file',
+    description:
+        'The corpus file to flip an expectation in (relative to the corpus)',
+    valueName: 'path',
+  ),
+  OptionDefinition.option(
+    name: 'from',
+    description: 'A regular expression matching exactly once in the file',
+    valueName: 'regex',
+  ),
+  OptionDefinition.option(
+    name: 'to',
+    description: 'Its replacement',
+    valueName: 'text',
+  ),
+];
+
+/// The parity gate of a `conformance:` corpus.
+const parityCommand = CommandDefinition(
+  name: 'parity',
+  description:
+      'Prove a corpus file is read: flip one expectation (--from, --to) and '
+      'require every runner the parity table names for it to fail; the '
+      'corpus is restored',
+  options: parityOptions,
+  worksWithNatures: testedNatures,
+  supportsProjectTraversal: true,
+  examples: [
+    'testkit :parity --file cursor_cases.json --from \'"limit": 2\' --to \'"limit": 3\'',
+  ],
+);
 
 /// The expected-to-fail convention: tests a change makes false.
 const expectedFailCommand = CommandDefinition(
@@ -578,6 +629,7 @@ final testkitTool = ToolDefinition(
     reportCommand,
     crossreferenceCommand,
     expectedFailCommand,
+    parityCommand,
     // Coverage
     coverageCommand,
     // Fuzzing and mutation testing
@@ -594,6 +646,14 @@ Tracking File:
   Raw output: testlog/last_testrun.json (dart test), last_testrun.txt
   (other runners), last_testrun_report.* (the report file)
   (testlog/ is gitignored; doc/ holds hand-authored docs only.)
+
+Test families (buildkit.yaml):
+  conformance: (corpus, a runner per language, parity), golden: (a writer
+  per language, compared), examples: (command, expected output) join :test
+  as tests `conformance > <language>`, `golden > <language>`,
+  `example > <name>` (--family narrows them). A test profile with
+  memcheck:, companion-app: or platform: runs that family instead of the
+  project's tests (:test --profile <name>).
 
 Result Format:
   OK/OK (pass), X/OK (regression), X/X (known fail),

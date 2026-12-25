@@ -11,6 +11,7 @@ import 'package:tom_build_base/tom_build_base.dart' show TomBuildConfig;
 import 'package:tom_build_base/tom_build_base_v2.dart';
 
 import '../coverage_gate/coverage_command.dart';
+import '../families/project_families.dart' show parityGate, readProjectFamilies;
 import '../tracking/basediff_command.dart';
 import '../tracking/baseline_command.dart';
 import '../tracking/crossref_command.dart';
@@ -70,6 +71,21 @@ bool _getFlag(Map<String, dynamic> opts, String name) {
 /// Get string option from the resolved options.
 String? _getString(Map<String, dynamic> opts, String name) {
   return opts[name] as String?;
+}
+
+/// The families `--family` names (repeatable, comma-separated); null when
+/// it names none (every family the project declares runs).
+List<String>? _families(Map<String, dynamic> opts) {
+  final names = [
+    for (final v in switch (opts['family']) {
+      final List<Object?> l => l,
+      final String s => [s],
+      _ => const <Object?>[],
+    })
+      for (final part in '$v'.split(','))
+        if (part.trim().isNotEmpty) part.trim(),
+  ];
+  return names.isEmpty ? null : names;
 }
 
 /// The profiles `--profile` names (repeatable), in order.
@@ -201,7 +217,11 @@ class BaselineExecutor extends CommandExecutor {
     if (args.dryRun) {
       final outputPath =
           _getString(cmdOpts, 'file') ?? 'testlog/baseline_<timestamp>.csv';
-      final runner = ProjectTestRunner.resolve(context.path, context.natures);
+      final runner = ProjectTestRunner.resolve(
+        context.path,
+        context.natures,
+        families: _families(cmdOpts),
+      );
       return ItemResult.success(
         path: context.path,
         name: context.name,
@@ -223,7 +243,11 @@ class BaselineExecutor extends CommandExecutor {
         testArgs: _parseTestArgs(cmdOpts),
         verbose: args.verbose,
         comment: _profileComment(_getString(cmdOpts, 'comment'), profile),
-        runner: ProjectTestRunner.resolve(context.path, context.natures),
+        runner: ProjectTestRunner.resolve(
+          context.path,
+          context.natures,
+          families: _families(cmdOpts),
+        ),
         coverage: _getFlag(cmdOpts, 'coverage'),
         profile: profile,
       ),
@@ -258,7 +282,7 @@ class TestExecutor extends CommandExecutor {
         name: context.name,
         message:
             '[DRY RUN] Would run '
-            '${ProjectTestRunner.resolve(context.path, context.natures).label}'
+            '${ProjectTestRunner.resolve(context.path, context.natures, families: _families(cmdOpts)).label}'
             ' and update tracking'
             '${opts.isNotEmpty ? ' (${opts.join(', ')})' : ''}',
       );
@@ -279,7 +303,11 @@ class TestExecutor extends CommandExecutor {
         failedOnly: _getFlag(cmdOpts, 'failed'),
         mismatchedOnly: _getFlag(cmdOpts, 'mismatched'),
         noUpdate: _getFlag(cmdOpts, 'no-update'),
-        runner: ProjectTestRunner.resolve(context.path, context.natures),
+        runner: ProjectTestRunner.resolve(
+          context.path,
+          context.natures,
+          families: _families(cmdOpts),
+        ),
         coverage: _getFlag(cmdOpts, 'coverage'),
         profile: profile,
       ),
@@ -531,6 +559,62 @@ class CrossReferenceExecutor extends CommandExecutor {
             name: context.name,
             error: 'Crossreference command failed',
           );
+  }
+}
+
+/// Executor for :parity: the parity gate of the project's `conformance:`
+/// corpus; a project without one is passed over.
+class ParityExecutor extends CommandExecutor {
+  @override
+  Future<ItemResult> execute(CommandContext context, CliArgs args) async {
+    final cmdOpts = _optionsFor(args, 'parity');
+    final file = _getString(cmdOpts, 'file');
+    final from = _getString(cmdOpts, 'from');
+    final to = _getString(cmdOpts, 'to');
+    ItemResult fail(String error) => ItemResult.failure(
+      path: context.path,
+      name: context.name,
+      error: error,
+    );
+    if (file == null || from == null || to == null) {
+      return fail(
+        'usage: testkit :parity --file <corpus file> --from <regex> --to <text>',
+      );
+    }
+    final (:conformance, :golden, :examples, :problems) = readProjectFamilies(
+      context.path,
+    );
+    if (problems.isNotEmpty) {
+      return fail(problems.map((x) => '${x.key}: ${x.message}').join('\n'));
+    }
+    if (conformance == null) {
+      return ItemResult.success(
+        path: context.path,
+        name: context.name,
+        message: 'no conformance: section',
+      );
+    }
+    final gate = await parityGate(
+      context.path,
+      conformance,
+      file: file,
+      from: from,
+      to: to,
+    );
+    if (gate.error != null) return fail(gate.error!);
+    final refused = [
+      if (gate.green.isNotEmpty)
+        '${gate.green.join(', ')} stayed green: they do not read $file',
+      if (gate.skipped.isNotEmpty)
+        '${gate.skipped.join(', ')} skipped (its program is missing): nothing '
+            'proven for them',
+    ];
+    if (refused.isNotEmpty) return fail('parity: ${refused.join('; ')}');
+    return ItemResult.success(
+      path: context.path,
+      name: context.name,
+      message: 'parity: ${gate.red.join(', ')} read $file',
+    );
   }
 }
 
@@ -840,6 +924,7 @@ Map<String, CommandExecutor> createTestkitExecutors() {
     'xref': CrossReferenceExecutor(),
     'expected-fail': ExpectedFailExecutor(),
     'xfail': ExpectedFailExecutor(),
+    'parity': ParityExecutor(),
     // Maintenance commands
     'coverage': CoverageExecutor(),
     'fuzz': FuzzExecutor(),

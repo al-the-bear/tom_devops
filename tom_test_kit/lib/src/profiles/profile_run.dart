@@ -20,6 +20,7 @@ import '../model/test_run.dart';
 import '../model/test_run_results.dart';
 import '../parser/test_description_parser.dart';
 import '../runner/project_test_runner.dart';
+import '../families/profile_families.dart';
 import 'docker_host.dart';
 import 'profile_services.dart';
 
@@ -102,7 +103,7 @@ class ProfileRun {
         )) {
       return ProfileSkip(profile.name, 'when: $when is false');
     }
-    if (profile.services.isNotEmpty) {
+    if (profile.services.isNotEmpty || profile.platform != null) {
       final docker = await _docker();
       if (docker.unavailable != null) {
         return ProfileSkip(profile.name, docker.unavailable!);
@@ -128,6 +129,18 @@ class ProfileRun {
       narrowed = path.folder;
       env['PATH'] = path.value;
     }
+    // A profile with a family (memcheck, companion app, platform) runs it
+    // instead of the project's tests.
+    final family = profile.runsFamily
+        ? profileFamilyRunner(
+            profile,
+            projectKey: projectKey,
+            docker: profile.platform == null
+                ? 'docker'
+                : (await _docker()).command ?? 'docker',
+          )
+        : null;
+    final effective = family ?? runner;
     ProfileServices? services;
     final signals = <StreamSubscription<ProcessSignal>>[];
     try {
@@ -152,12 +165,14 @@ class ProfileRun {
           return null;
         }
       }
-      final args = [...testArgs, ..._tagArgs(runner)];
+      final args = family != null
+          ? testArgs
+          : [...testArgs, ..._tagArgs(runner)];
       final zones = profile.zones.isEmpty ? [null] : profile.zones;
       final runs = <(String?, TestRunResults)>[];
       for (final zone in zones) {
         if (zone != null) print('  [${profile.name}] time zone $zone');
-        final results = await runner.run(
+        final results = await effective.run(
           projectPath: projectPath,
           testArgs: args,
           verbose: verbose,

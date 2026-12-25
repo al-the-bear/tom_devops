@@ -56,6 +56,7 @@ import 'package:tom_build_base/tom_build_base.dart'
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:yaml/yaml.dart';
 
+import '../families/project_families.dart' show projectFamilyRunners;
 import '../model/test_entry.dart';
 import '../model/test_run_results.dart';
 import '../model/test_run.dart';
@@ -132,10 +133,24 @@ sealed class ProjectTestRunner {
 
   /// The runner for the project at [projectPath] with [natures], or a
   /// [RunnerUnavailable] saying why there is none.
+  ///
+  /// The project families (`conformance:`, `golden:`, `examples:`) join the
+  /// run: every family the project declares when [families] is null, none
+  /// with `['none']`, else only the families named (without the project's
+  /// own runner and testers).
   static ProjectTestRunner resolve(
     String projectPath,
-    List<RunFolder> natures,
-  ) {
+    List<RunFolder> natures, {
+    List<String>? families,
+  }) {
+    final onlyFamilies =
+        families != null &&
+        !(families.length == 1 && families.single == 'none');
+    final found = families != null && !onlyFamilies
+        ? (runners: const <FamilyRunner>[], error: null)
+        : projectFamilyRunners(projectPath, only: families);
+    if (found.error != null) return RunnerUnavailable(found.error!);
+    if (onlyFamilies) return CompositeRunner(null, const [], found.runners);
     final runner = _withProjectCommands(
       _resolve(projectPath, natures),
       projectPath,
@@ -144,12 +159,16 @@ sealed class ProjectTestRunner {
       dir: projectPath,
       toolKey: 'testkit',
     );
-    if (section is! Map || section['testers'] == null) return runner;
-    final testers = TesterSpec.readAll(section['testers']);
+    final hasTesters = section is Map && section['testers'] != null;
+    if (!hasTesters && found.runners.isEmpty) return runner;
+    final testers = hasTesters
+        ? TesterSpec.readAll(section['testers'])
+        : (testers: const <TesterSpec>[], error: null);
     if (testers.error != null) return RunnerUnavailable(testers.error!);
     return CompositeRunner(
       runner is RunnerUnavailable ? null : runner,
       testers.testers,
+      found.runners,
     );
   }
 
@@ -997,21 +1016,54 @@ class TesterSpec {
   }
 }
 
+/// A test family run as tests: a project family (`conformance:`,
+/// `golden:`, `examples:`) beside the project's tests, or a profile's
+/// (`memcheck:`, `companion-app:`, `platform:`) instead of them. Its items
+/// are recorded as tests `<family> > <item>`.
+class FamilyRunner extends ProjectTestRunner {
+  const FamilyRunner(this.family, this._run);
+
+  final String family;
+  final Future<TestRunResults?> Function(
+    String projectPath,
+    Map<String, String> environment,
+    bool verbose,
+  )
+  _run;
+
+  @override
+  String get label => 'family $family';
+
+  @override
+  Future<TestRunResults?> run({
+    required String projectPath,
+    List<String> testArgs = const [],
+    bool verbose = false,
+    String? pubCachePath,
+    String? coveragePath,
+    Map<String, String> environment = const {},
+  }) => _run(projectPath, environment, verbose);
+}
+
 /// The project's runner (none when it has only testers) and its custom
 /// testers: each runs after it, and their tests join its run, a test whose
 /// name another already has qualified by the tester's name
 /// (`<tester> > <name>`).
 class CompositeRunner extends ProjectTestRunner {
-  const CompositeRunner(this.primary, this.testers);
+  const CompositeRunner(this.primary, this.testers, [this.families = const []]);
 
   /// The project's own runner; null when it has none.
   final ProjectTestRunner? primary;
   final List<TesterSpec> testers;
 
+  /// The project families that join the run, after the testers.
+  final List<FamilyRunner> families;
+
   @override
   String get label => [
     ?primary?.label,
     for (final t in testers) 'tester ${t.name}',
+    for (final f in families) f.label,
   ].join(' + ');
 
   /// The testers run every test, so a run selects none by name.
@@ -1059,6 +1111,15 @@ class CompositeRunner extends ProjectTestRunner {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('${r.rawOutput.join('\n')}\n');
       results.add((tester.name, r));
+    }
+    for (final family in families) {
+      final r = await family.run(
+        projectPath: projectPath,
+        verbose: verbose,
+        environment: environment,
+      );
+      if (r == null) return null;
+      results.add((family.family, r));
     }
     return mergeTesterResults(base, results);
   }
