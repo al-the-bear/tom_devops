@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.29.0
+
+### Added
+
+- The test families (build_tom 04_wst9): `conformance:`, `golden:` and
+  `examples:` of `buildkit.yaml` join `:test` and `:baseline` as tests
+  (`conformance > <language>`: the runner over the corpus; `golden >
+  <language>`: the log byte-identical to the reference writer's or to its
+  committed version; `example > <name>`: exit code and expected output,
+  placeholders matched); `--family <name>` runs only those (`none`: no
+  family). `:parity --file --from --to` flips one expectation of a corpus
+  file and requires every runner the parity table names to fail (a skipped
+  runner proves nothing); the corpus is restored.
+- Test profiles with `memcheck:` (the sanitizer build clean with the same
+  output, then `leaks --atExit`, valgrind or LeakSanitizer),
+  `companion-app:` (build, start until ready, stages before and after with
+  D4rt `skip:` callbacks on the process's one interpreter, each driven file
+  under an idle watchdog and a wall-clock limit, every reported test
+  recorded) and `platform:` (a Linux container or Windows under Wine: the
+  image built, `prepare:` here, the workspace at `/src`, the run's folder at
+  `/check`, the path closure in `closure.txt`) run that family instead of
+  the project's tests. Family logs in `testlog/families/`. TK-FAM-1..12.
+
+### Changed
+
+- Takes tom_aibuild_base 0.27.0 (the family sections).
+
 ## 1.28.0
 
 ### Changed

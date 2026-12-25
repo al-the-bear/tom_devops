@@ -1,0 +1,482 @@
+/// The test families on fixture projects: `conformance:` (a runner per
+/// language over the corpus, a skip for a missing program, the parity
+/// gate), `golden:` (logs against the reference writer's, against the
+/// committed log), `examples:` (output with placeholders, the exit code),
+/// `--family`, and the profile families `memcheck:` (a C program and its
+/// sanitizer build, leaks), `companion-app:` (start, stages skipped by a
+/// D4rt callback on one warm interpreter, driven files, the idle watchdog)
+/// and `platform:` (the container command, closure, Wine's amd64).
+///
+/// Test IDs: TK-FAM-1..12.
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+import 'package:tom_aibuild_base/d4rt.dart' show ScriptEngine;
+import 'package:tom_aibuild_base/tom_aibuild_base.dart'
+    show PlatformTarget, TestProfile;
+import 'package:tom_build_base/tom_build_base_v2.dart';
+import 'package:tom_test_kit/src/families/profile_families.dart';
+import 'package:tom_test_kit/src/v2/testkit_executors.dart';
+import 'package:tom_test_kit/src/v2/testkit_tool.dart';
+import 'package:tom_test_kit/tom_test_kit.dart';
+
+const _tk =
+    r'''tk() { printf '{"test":"%s","result":"%s"}\n' "$1" "$2" >> "$TESTKIT_REPORT"; }''';
+
+/// A drive script: prints the package:test JSON events of one passing test
+/// named after the file (`slow` files sleep silently first).
+const _drive = r'''
+case "$1" in *slow*) sleep 5;; esac
+name="$(basename "$1" .dart)"
+echo '{"protocolVersion":"0.1.1","runnerVersion":"1","pid":1,"type":"start","time":0}'
+echo '{"suite":{"id":0,"platform":"vm","path":"'"$1"'"},"type":"suite","time":0}'
+echo '{"test":{"id":1,"name":"'"$name"' works","suiteID":0,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":1,"column":1,"url":null},"type":"testStart","time":1}'
+echo '{"testID":1,"result":"success","skipped":false,"hidden":false,"type":"testDone","time":2}'
+echo '{"success":true,"type":"done","time":3}'
+''';
+
+CliArgs _parse(List<String> argv) =>
+    CliArgParser(toolDefinition: testkitTool).parse(argv);
+
+void main() {
+  late Directory project;
+
+  setUp(() {
+    project = Directory(
+      Directory.systemTemp.createTempSync('tk_fam_').resolveSymbolicLinksSync(),
+    );
+    TestRunRecording.reset();
+    RunRecorder.takeContributed();
+  });
+  tearDown(() => project.deleteSync(recursive: true));
+
+  void write(String rel, String text) => File(p.join(project.path, rel))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(text);
+
+  CommandContext context() {
+    final folder = FsFolder(path: project.path);
+    return CommandContext(
+      fsFolder: folder,
+      natures: [
+        CFolder(
+          folder,
+          buildSystem: NativeBuildSystem.make,
+          projectFile: 'Makefile',
+        ),
+      ],
+      executionRoot: project.path,
+    );
+  }
+
+  Future<ItemResult> run(List<String> argv) =>
+      TestExecutor().execute(context(), _parse([':test', ...argv]));
+
+  /// The tracking file's result per test of the last column.
+  Map<String, String> results() {
+    final file = Directory(p.join(project.path, 'testlog'))
+        .listSync()
+        .whereType<File>()
+        .singleWhere((f) => p.basename(f.path).startsWith('baseline_'));
+    final lines = file.readAsLinesSync();
+    return {
+      for (final l in lines.skip(1))
+        if (l.trim().isNotEmpty)
+          [
+            l.split(',')[1],
+            l.split(',')[2],
+          ].where((c) => c.isNotEmpty).join(' > '): l
+              .split(',')
+              .last
+              .split('/')
+              .first,
+    };
+  }
+
+  void conformanceProject() {
+    write('run_tests.sh', '$_tk\ntk own ok\n');
+    write('corpus/cases.json', '{"want": 1}\n');
+    write('corpus/other.json', '{"other": 1}\n');
+    write('corpus/all.json', '{"all": 1}\n');
+    const grep = r'''grep -q '"want": 1' "$1/cases.json"
+''';
+    write('runner_a.sh', grep);
+    write('b/check.sh', grep);
+    write('buildkit.yaml', '''
+test: sh run_tests.sh
+conformance:
+  corpus: corpus
+  runners:
+    a: sh runner_a.sh {corpus}
+    b: {dir: b, command: "sh check.sh {corpus}"}
+    c: {command: "true", needs: [no-such-program-tk-fam]}
+  parity:
+    other.json: [a]
+    cases.json: [a, b]
+''');
+  }
+
+  test('TK-FAM-1: conformance runners join :test beside the project\'s '
+      'tests; a runner without its program is skipped [2026-12-25]', () async {
+    conformanceProject();
+    final r = await run(['--baseline']);
+    expect(r.success, isTrue, reason: r.error);
+    expect(results(), {
+      'own': 'OK',
+      'conformance > a': 'OK',
+      'conformance > b': 'OK',
+      'conformance > c': '-',
+    });
+    write('corpus/cases.json', '{"want": 2}\n');
+    final failed = await run([]);
+    expect(failed.success, isFalse);
+    expect(results()['conformance > b'], 'X');
+  });
+
+  test('TK-FAM-2: the parity gate requires every runner the table names to '
+      'fail and restores the corpus [2026-12-25]', () async {
+    conformanceProject();
+    Future<ItemResult> parity(String file, String from, String to) =>
+        ParityExecutor().execute(
+          context(),
+          _parse([':parity', '--file', file, '--from', from, '--to', to]),
+        );
+    final ok = await parity('cases.json', '"want": 1', '"want": 9');
+    expect(ok.success, isTrue, reason: ok.error);
+    expect(ok.message, contains('a, b read cases.json'));
+    expect(
+      File(p.join(project.path, 'corpus/cases.json')).readAsStringSync(),
+      '{"want": 1}\n',
+    );
+    final green = await parity('other.json', '"other": 1', '"other": 2');
+    expect(green.success, isFalse);
+    expect(green.error, contains('a stayed green'));
+    final skipped = await parity('all.json', '"all": 1', '"all": 2');
+    expect(skipped.success, isFalse);
+    expect(skipped.error, contains('c skipped'));
+    final twice = await parity('cases.json', '1|want', 'x');
+    expect(twice.error, contains('matches 2 time(s)'));
+  });
+
+  test('TK-FAM-3: golden logs are compared byte for byte with the '
+      'reference writer\'s [2026-12-25]', () async {
+    write('buildkit.yaml', '''
+golden:
+  reference: dart
+  writers:
+    dart: {command: "printf 'a\\\\nb\\\\n' > golden/dart.log", output: golden/dart.log}
+    python: {command: "printf 'a\\\\nb\\\\n' > golden/python.log", output: golden/python.log}
+    go: {command: "printf 'a\\\\nc\\\\n' > golden/go.log", output: golden/go.log}
+    rust: {command: "true", output: golden/rust.log}
+''');
+    Directory(p.join(project.path, 'golden')).createSync();
+    final r = await run(['--baseline']);
+    expect(r.success, isFalse);
+    expect(results(), {
+      'golden > dart': 'OK',
+      'golden > python': 'OK',
+      'golden > go': 'X',
+      'golden > rust': 'X',
+    });
+    final log = File(
+      p.join(project.path, 'testlog/families/golden_go.log'),
+    ).existsSync();
+    expect(log, isTrue);
+  });
+
+  test('TK-FAM-4: without a reference a golden log is compared with its '
+      'committed version [2026-12-25]', () async {
+    Future<void> git(List<String> a) async {
+      final r = await Process.run('git', a, workingDirectory: project.path);
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+    }
+
+    write('golden/x.log', 'one\n');
+    write('buildkit.yaml', '''
+golden:
+  writers:
+    x: {command: "cat seed > golden/x.log", output: golden/x.log}
+''');
+    write('seed', 'one\n');
+    await git(['init', '-q']);
+    await git(['add', '.']);
+    await git([
+      '-c',
+      'user.email=t@e',
+      '-c',
+      'user.name=T',
+      'commit',
+      '-qm',
+      'i',
+    ]);
+    expect((await run(['--baseline'])).success, isTrue);
+    expect(results(), {'golden > x': 'OK'});
+    write('seed', 'two\n');
+    expect((await run([])).success, isFalse);
+    expect(results(), {'golden > x': 'X'});
+  });
+
+  test('TK-FAM-5: examples compare their output with the expected output, '
+      'placeholders matched, and their exit code [2026-12-25]', () async {
+    write('expected.txt', 'version {{v}}\nhello\n');
+    write('buildkit.yaml', r'''
+examples:
+  expect: expected.txt
+  placeholders: {v: '\d+\.\d+\.\d+'}
+  run:
+    good: "echo version 1.2.3; echo hello"
+    wrong: "echo version x; echo hello"
+    code: {command: "echo version 1.0.0; echo hello; exit 2", exit: 2}
+    missing: {command: "echo", expect: nope.txt}
+''');
+    expect((await run(['--baseline'])).success, isFalse);
+    expect(results(), {
+      'example > good': 'OK',
+      'example > wrong': 'X',
+      'example > code': 'OK',
+      'example > missing': 'X',
+    });
+  });
+
+  test('TK-FAM-6: --family runs only the families named; none runs the '
+      'project\'s tests alone [2026-12-25]', () async {
+    conformanceProject();
+    expect(
+      (await run(['--baseline', '--family', 'conformance'])).success,
+      isTrue,
+    );
+    expect(results().keys, isNot(contains('own')));
+    expect(results().keys, contains('conformance > a'));
+    project
+        .listSync()
+        .whereType<Directory>()
+        .where((d) => p.basename(d.path) == 'testlog')
+        .single
+        .deleteSync(recursive: true);
+    expect((await run(['--baseline', '--family', 'none'])).success, isTrue);
+    expect(results(), {'own': 'OK'});
+    final bad = await run(['--family', 'golden']);
+    expect(bad.success, isFalse);
+  });
+
+  group('memcheck', () {
+    final cc = Process.runSync('which', ['cc']).exitCode == 0;
+
+    test('TK-FAM-7: a clean program passes its sanitizer build and the leak '
+        'check; a leaking one fails the leak check [2026-12-25]', () async {
+      if (!cc) {
+        markTestSkipped('no C compiler');
+        return;
+      }
+      write(
+        'c/main.c',
+        '#include <stdio.h>\nint main(void){puts("hi");return 0;}\n',
+      );
+      write(
+        'c/leak.c',
+        '#include <stdlib.h>\n#include <stdio.h>\nint main(void){void *p=malloc(64);p=0;puts("hi");return 0;}\n',
+      );
+      write('buildkit.yaml', '''
+test-profiles:
+  mem:
+    memcheck:
+      clean:
+        dir: c
+        build:
+          - mkdir -p build
+          - cc -g -o build/sample main.c
+          - cc -g -fsanitize=address,undefined -fno-omit-frame-pointer -o build/sample_asan main.c
+        program: build/sample
+        sanitized: build/sample_asan
+      leaky:
+        dir: c
+        build: [mkdir -p build, cc -g -o build/leak leak.c]
+        program: build/leak
+''');
+      final r = await run(['--baseline', '--profile', 'mem']);
+      final res = results();
+      expect(res['memcheck > clean > sanitizers'], 'OK', reason: r.error);
+      final checker =
+          Platform.isMacOS ||
+          Process.runSync('which', ['valgrind']).exitCode == 0;
+      if (checker) {
+        expect(res['memcheck > clean > leaks'], 'OK');
+        expect(res['memcheck > leaky > leaks'], 'X');
+        expect(r.success, isFalse);
+      } else {
+        expect(res['memcheck > clean > leaks'], '-');
+      }
+    });
+  });
+
+  test('TK-FAM-8: a companion app is built and started; stages skipped by a '
+      'D4rt callback share one interpreter; each driven test is recorded; '
+      'the idle watchdog kills a silent file [2026-12-25]', () async {
+    write('app/server.sh', 'echo booting; sleep 1; echo READY; sleep 60\n');
+    write('drive.sh', _drive);
+    write('test/a_test.dart', '');
+    write('test/b_test.dart', '');
+    write('test/slow_test.dart', '');
+    write('buildkit.yaml', '''
+test-profiles:
+  app:
+    companion-app:
+      app: app
+      build: [touch built]
+      start: sh server.sh
+      ready: READY
+      ready-timeout: 20s
+      drive: test/*_test.dart
+      drive-command: sh drive.sh {file}
+      idle-timeout: 2s
+      stages:
+        never: {command: "false", skip: "1 + 1 == 2"}
+        notes: {command: "echo {id} > {out}/before.txt"}
+        twice: {command: "false", skip: "exists('app/built')"}
+        report: {at: after, command: "ls {out} > {out}/after.txt"}
+''');
+    final r = await run(['--baseline', '--profile', 'app']);
+    expect(r.success, isFalse);
+    final res = results();
+    expect(res['companion-app > build'], 'OK');
+    expect(res['companion-app > start'], 'OK');
+    expect(res['companion-app > stage > never'], '-');
+    expect(res['companion-app > stage > twice'], '-');
+    expect(res['companion-app > stage > notes'], 'OK');
+    expect(res['companion-app > stage > report'], 'OK');
+    expect(res['a_test works'], 'OK');
+    expect(res['b_test works'], 'OK');
+    expect(res['companion-app > drive > test/slow_test.dart'], 'X');
+    expect(ScriptEngine.instance.interpreters, 1);
+  });
+
+  test('TK-FAM-9: a companion app that never becomes ready fails start and '
+      'drives nothing [2026-12-25]', () async {
+    write('app/server.sh', 'echo booting; sleep 30\n');
+    write('drive.sh', _drive);
+    write('test/a_test.dart', '');
+    write('buildkit.yaml', '''
+test-profiles:
+  app:
+    companion-app:
+      app: app
+      start: sh server.sh
+      ready: READY
+      ready-timeout: 1s
+      drive: test/*_test.dart
+      drive-command: sh drive.sh {file}
+''');
+    expect((await run(['--baseline', '--profile', 'app'])).success, isFalse);
+    expect(results(), {'companion-app > start': 'X'});
+  });
+
+  test('TK-FAM-10: a platform run builds its image and runs the command '
+      'with the workspace, the run folder and the mounts; Windows runs on '
+      'amd64 [2026-12-25]', () async {
+    write(
+      'docker.sh',
+      r'echo "$@" >> "$(dirname "$0")/docker_calls.txt"'
+          '\n',
+    );
+    final q = Directory(
+      p.join(project.parent.path, '${p.basename(project.path)}_q'),
+    )..createSync();
+    addTearDown(() => q.deleteSync(recursive: true));
+    write(
+      'pubspec.yaml',
+      'name: p\ndependencies:\n  q:\n    path: ../${p.basename(q.path)}\n',
+    );
+    File(p.join(q.path, 'pubspec.yaml')).writeAsStringSync('name: q\n');
+    Directory(p.join(project.path, 'docker/win')).createSync(recursive: true);
+    final docker = p.join(project.path, 'docker.sh');
+    Process.runSync('chmod', ['+x', docker]);
+    final linux = await runPlatform(
+      project.path,
+      'linux',
+      const PlatformTarget(
+        os: 'linux',
+        image: 'debian:bookworm-slim',
+        closure: true,
+        prepare: ['echo prepared > {out}/prep.txt'],
+        mounts: {'docker': '/platform'},
+        command: 'sh /platform/check.sh',
+      ),
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(linux.passedTests, 1);
+    final out = p.join(project.path, 'testlog/families/platform_linux');
+    expect(File(p.join(out, 'prep.txt')).readAsStringSync(), 'prepared\n');
+    expect(
+      File(p.join(out, 'closure.txt')).readAsLinesSync(),
+      ['.', '../${p.basename(q.path)}'],
+    );
+    final win = await runPlatform(
+      project.path,
+      'windows',
+      const PlatformTarget(
+        os: 'windows',
+        dockerfile: 'docker/win',
+        buildArgs: {'DART_VERSION': '{dart-version}'},
+        command: 'wine x.exe',
+      ),
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(win.passedTests, 1);
+    final calls = File(
+      p.join(project.path, 'docker_calls.txt'),
+    ).readAsLinesSync();
+    expect(calls[0], startsWith('run --rm -v '));
+    expect(
+      calls[0],
+      contains(
+        ':/check -v ${p.join(project.path, 'docker')}:/platform:ro debian:bookworm-slim sh -c sh /platform/check.sh',
+      ),
+    );
+    expect(
+      calls[1],
+      startsWith('build -q --platform linux/amd64 --build-arg DART_VERSION='),
+    );
+    expect(
+      calls[1],
+      endsWith('-t testkit-p-windows ${p.join(project.path, 'docker/win')}'),
+    );
+    expect(calls[2], startsWith('run --rm --platform linux/amd64 '));
+    expect(calls[2], contains('testkit-p-windows sh -c wine x.exe'));
+  });
+
+  test('TK-FAM-11: a failing container command fails the platform row '
+      '[2026-12-25]', () async {
+    write('docker.sh', 'exit 3\n');
+    Process.runSync('chmod', ['+x', p.join(project.path, 'docker.sh')]);
+    final r = await runPlatform(
+      project.path,
+      'linux',
+      const PlatformTarget(os: 'linux', image: 'x', command: 'y'),
+      projectKey: 'p',
+      docker: p.join(project.path, 'docker.sh'),
+    );
+    expect(r.failedTests, 1);
+  });
+
+  test('TK-FAM-12: a profile without a family runs the project\'s tests; one '
+      'with a family has a family runner [2026-12-25]', () {
+    expect(
+      profileFamilyRunner(const TestProfile(name: 'x'), projectKey: 'p'),
+      isNull,
+    );
+    final runner = profileFamilyRunner(
+      const TestProfile(
+        name: 'linux',
+        platform: PlatformTarget(os: 'linux', image: 'x', command: 'y'),
+      ),
+      projectKey: 'p',
+    );
+    expect(runner!.label, 'family platform');
+  });
+}

@@ -21,7 +21,8 @@ Known failures (a passing test recorded as `--`, a test failing only under load,
 8. [Line Coverage](#line-coverage)
 9. [Exit Code](#exit-code)
 10. [Test Profiles](#test-profiles)
-11. [Other Languages](#other-languages)
+11. [Test Families](#test-families)
+12. [Other Languages](#other-languages)
 
 ---
 
@@ -254,6 +255,7 @@ Comments, if provided via `-c`, appear in the column header. A run measured with
 | `:reset` | Delete all tracking files in testlog/ |
 | `:fuzz` | Run the package's fuzz campaigns (`fuzz/*_fuzz.dart`, tom_fuzz); exits 1 when a target failed |
 | `:mutations` | Catalogued mutation sweep (`tool/mutations.yaml`): killed / survived / invalid, report and `--min-killed` gate |
+| `:parity` | Prove a `conformance:` corpus file is read: flip one expectation, every runner the parity table names must fail ([Test Families](#test-families)) |
 | `:coverage` | Line coverage of a Dart or Flutter package per file and for the package, generated files left out; exits 1 below the threshold (80 % unless set), naming the files that pull it down |
 
 All commands support project traversal options for multi-project operation. Run `testkit help` for the overview and `testkit help <command>` or `testkit :<command> --help` (e.g. `testkit help report`) for per-command details.
@@ -302,6 +304,7 @@ with the failing test as `X`, and the command exits 1 (see
 | `--file=<path>` | Output file path (overrides default `testlog/baseline_<ts>.csv`) |
 | `--coverage` | Measure line coverage: `coverage/lcov.info`, and the percentage in the column header ([Line Coverage](#line-coverage)) |
 | `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
+| `--family=<name>` | Only these project families (`conformance`, `golden`, `examples`; repeatable), without the project's own tests; `none`: no family ([Test Families](#test-families)) |
 | `--services-keep` | Leave a profile's services running after the tests, for debugging; the commands that remove them are printed |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
@@ -348,6 +351,7 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 | `--no-update` | Run tests and print summary without updating baseline |
 | `--coverage` | Measure line coverage: `coverage/lcov.info`, and the percentage in the run's column header ([Line Coverage](#line-coverage)) |
 | `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
+| `--family=<name>` | Only these project families (`conformance`, `golden`, `examples`; repeatable), without the project's own tests; `none`: no family ([Test Families](#test-families)) |
 | `--services-keep` | Leave a profile's services running after the tests, for debugging; the commands that remove them are printed |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
@@ -1183,6 +1187,60 @@ the rest of the process (tom_aibuild_base `doc/d4rt.md`).
 
 **The column** of a profile run is commented `profile <name>` unless
 `--comment` says otherwise.
+
+---
+
+## Test Families
+
+The families of tests most projects do not have, declared in the project's
+`buildkit.yaml` (typed by tom_aibuild_base, `doc/test_families.md`). Every item
+is recorded as a test, so `:status`, the diffs, `:history` and `:flaky` cover
+them like any other test; each item's output is kept in
+`testlog/families/`.
+
+**Beside the project's tests.** `conformance:`, `golden:` and `examples:` join
+`testkit :test` and `:baseline` after the project's own runner and its testers:
+
+| Section | Recorded as | Passed when |
+| --- | --- | --- |
+| `conformance:` (corpus, a runner per language, parity table) | `conformance > <language>` | the runner exits 0 over the corpus |
+| `golden:` (a writer per language, the `reference`) | `golden > <language>` | the writer wrote its log and the log equals the reference writer's byte for byte (without a reference: its committed version) |
+| `examples:` (command, expected output, exit code, placeholders) | `example > <name>` | it exits with its code and prints its expected output (a `{{name}}` placeholder matches its regular expression) |
+
+A runner, writer or example names the programs it `needs:`; without one it is
+skipped with the reason. `--family <name>` (repeatable, comma-separated) runs
+only those families, without the project's own tests; `--family none` runs the
+project's tests alone.
+
+```bash
+testkit :test --family conformance           # the nine languages' runners only
+testkit :test --family none                  # the project's own tests only
+```
+
+**The parity gate.** `testkit :parity --file <corpus file> --from <regex> --to
+<text>` replaces the one match of `--from` in the corpus file (it must match
+exactly once), runs every runner the parity table names for that file (a file
+the table does not name: every runner) and requires every one of them to fail:
+a runner that stays green does not read the file, a skipped one proves nothing;
+both fail the gate. The corpus is restored whatever happens.
+
+```bash
+testkit :parity --file editor_cases.json --from '"expect": "2\.0"' --to '"expect": "2"'
+```
+
+**Instead of the project's tests.** A test profile with one of these keys runs
+that family when `testkit :test --profile <name>` names it:
+
+| Key | Recorded as | What runs |
+| --- | --- | --- |
+| `memcheck:` | `memcheck > <target> > sanitizers`, `memcheck > <target> > leaks` | Each target is built; its sanitizer build must exit 0 and print what the plain build prints; the leak checker (`leaks --atExit` on macOS, else valgrind, else LeakSanitizer on Linux) must find nothing |
+| `companion-app:` | `companion-app > build`, `> start`, `> stage > <name>`, each test the driven files report | The app is built and started (ready when its output matches `ready:`), the stages before run, each `drive:` file is run with the drive command under the idle watchdog (`idle-timeout:`) and the wall-clock limit (`timeout:`), the stages after run, the app is stopped |
+| `platform:` | `platform > <profile>` | The image is built (or taken), `prepare:` runs here, then the command runs in the container with the workspace at `/src`, the run's folder at `/check` and the `mounts:`; `os: windows` runs an amd64 container for Wine |
+
+A companion-app stage's `skip:` is a D4rt eval callback, evaluated on the
+process's one D4rt interpreter like `when:`: one warm interpreter serves every
+callback of the run. A platform profile on a host without Docker is skipped
+with the reason, like a profile with services.
 
 ---
 
