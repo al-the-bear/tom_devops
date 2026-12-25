@@ -257,6 +257,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.0"
+  http:
+    dependency: transitive
+    description:
+      name: http
+      sha256: "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.7.0"
   http_multi_server:
     dependency: transitive
     description:
@@ -297,6 +305,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.1"
+  json_schema:
+    dependency: transitive
+    description:
+      name: json_schema
+      sha256: "67a5c516a6eb0ba8adcdfcc7b9f84be10e72199cd64af06f2cc44faf43ae6af1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.2.3"
   lints:
     dependency: "direct dev"
     description:
@@ -417,6 +433,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.1"
+  quiver:
+    dependency: transitive
+    description:
+      name: quiver
+      sha256: ea0b925899e64ecdfbf9c7becb60d5b50e706ade44a85b2363be2a22d88117d2
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.2"
+  rfc_6901:
+    dependency: transitive
+    description:
+      name: rfc_6901
+      sha256: "6a43b1858dca2febaf93e15639aa6b0c49ccdfd7647775f15a499f872b018154"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.2.1"
   scope:
     dependency: transitive
     description:
@@ -580,11 +612,10 @@ packages:
   tom_aibuild_base:
     dependency: "direct main"
     description:
-      name: tom_aibuild_base
-      sha256: "70e4dd37f52305711a9fe9cf6736a1c7bd313ee87b82e1837b5ab5f4b562f0d7"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.21.0"
+      path: "../../basics/tom_aibuild_base"
+      relative: true
+    source: path
+    version: "0.27.0"
   tom_build_base:
     dependency: "direct main"
     description:
@@ -657,6 +688,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.9"
+  uri:
+    dependency: transitive
+    description:
+      name: uri
+      sha256: "889eea21e953187c6099802b7b4cf5219ba8f3518f604a1033064d45b1b8268a"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
   utopia_tui:
     dependency: "direct main"
     description:
