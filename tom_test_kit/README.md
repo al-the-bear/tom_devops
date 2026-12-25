@@ -143,7 +143,16 @@ three groups.
 | --- | --- |
 | `:baseline` | Run the suite and create a **new** baseline tracking file. |
 | `:test` | Run the suite and **append** a result column to the most recent baseline. |
+| `:parity` | The parity gate of a `conformance:` corpus: flip one expectation of a corpus file and require every runner the parity table names to fail; the corpus is restored. See [doc/test_tracking.md](doc/test_tracking.md#test-families). |
 | `:coverage` | Run a Dart or Flutter package's suite with coverage and report the line coverage per file and for the package, generated files (`*.g.dart`, `*.reflection.dart`, `*.reflection_segment.dart`, `*.b.dart`, `*.versioner.dart`) left out; exit 1 below the threshold (`testkit: coverage: threshold:` in `buildkit.yaml`, `--threshold`, else 80 %), naming the files below it; the last run in `testlog/coverage.json`. `--no-run` judges `coverage/lcov.info` as it is. See [doc/test_tracking.md](doc/test_tracking.md#the-coverage-gate-coverage). |
+
+**Test families** — `conformance:` (a corpus, a runner per language),
+`golden:` (a writer per language, compared byte for byte) and `examples:`
+(programs and their expected output) of `buildkit.yaml` join `:test` and
+`:baseline` as tests (`conformance > <language>`, `golden > <language>`,
+`example > <name>`; `--family` narrows them); a test profile with
+`memcheck:`, `companion-app:` or `platform:` runs that family instead of the
+project's tests. See [doc/test_tracking.md](doc/test_tracking.md#test-families).
 
 **Analysis commands** — read-only, operate on the tracking file:
 
@@ -413,16 +422,17 @@ is the test-tracking model on top.
 
 ## Status
 
-- **Version:** 1.27.2 (`publish_to: none` — workspace-internal)
-- **SDK:** Dart `^3.10.4`
-- **Dart dependencies:** `tom_build_base ^2.74.0` and `tom_aibuild_base ^0.8.2`
+- **Version:** 1.29.0 (`publish_to: none` — workspace-internal)
+- **SDK:** Dart `^3.11.4`
+- **Dart dependencies:** `tom_build_base ^2.77.0` and `tom_aibuild_base ^0.27.0`
   (hosted), `tom_fuzz`, `coverage`, `args`, `glob`, `path`, `utopia_tui`,
   `xml`, `yaml`.
 - **Executable:** `testkit` (`bin/testkit.dart`); `tk` symlink on Unix.
-- **Commands:** 15 (`:baseline`, `:test`, `:runs`, `:status`, `:basediff`,
-  `:lastdiff`, `:diff`, `:history`, `:flaky`, `:report`, `:crossreference`, `:fuzz`,
-  `:mutations`, `:coverage`, `:trim`, `:reset`) + `--tui` mode.
-- **Tests:** 32 test files (model, parser, runner, tracking, util, v2).
+- **Commands:** 18 (`:baseline`, `:test`, `:runs`, `:status`, `:basediff`,
+  `:lastdiff`, `:diff`, `:history`, `:flaky`, `:report`, `:crossreference`,
+  `:expected-fail`, `:parity`, `:fuzz`, `:mutations`, `:coverage`, `:trim`,
+  `:reset`) + `--tui` mode.
+- **Tests:** 43 test files (model, parser, runner, profiles, families, tracking, util, v2).
 
 ---
 
