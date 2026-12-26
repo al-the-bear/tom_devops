@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.2
+
+### Changed
+
+- On tom_aibuild_base 0.30 (was `^0.29.0`); SDK minimum ^3.14.0, what its
+  lock needs (the rule `locks.sdk`), with the initializing formal the new
+  language version asks for (`TuiCommandSink`).
+
 ## 1.29.1
 
 ### Changed
