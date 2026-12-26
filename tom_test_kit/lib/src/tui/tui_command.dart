@@ -82,9 +82,9 @@ class TuiCommandSink {
 
   /// Creates a new command sink.
   ///
-  /// [onEvent] is called whenever a new event is added, allowing the
+  /// [_onEvent] is called whenever a new event is added, allowing the
   /// TUI to trigger a redraw.
-  TuiCommandSink({void Function()? onEvent}) : _onEvent = onEvent;
+  TuiCommandSink({this._onEvent});
 
   /// All events received so far.
   List<TuiCommandEvent> get events => List.unmodifiable(_events);

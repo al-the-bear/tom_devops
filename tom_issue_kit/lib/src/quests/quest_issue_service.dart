@@ -120,11 +120,10 @@ class QuestIssueService {
   QuestIssueService({
     required this.aiRoot,
     DateTime Function()? clock,
-    QuestRecords? records,
+    this._records,
     FlowFacets? facets,
     this.mirror,
   }) : _clock = clock ?? DateTime.now,
-       _records = records,
        facets = facets ?? FlowFacets(aiRoot);
 
   /// The `_ai` folder.

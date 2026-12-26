@@ -13,10 +13,9 @@ import 'package:tom_github_api/tom_github_api.dart';
 /// Dispatches the test workflow on the tests repository.
 class TestWorkflowService {
   TestWorkflowService({
-    required GitHubApiClient client,
-    required String testsRepo,
-  }) : _client = client,
-       _testsRepo = testsRepo;
+    required this._client,
+    required this._testsRepo,
+  });
 
   final GitHubApiClient _client;
   final String _testsRepo;

@@ -1412,9 +1412,8 @@ class RunTestsExecutor extends CommandExecutor {
   RunTestsExecutor(
     this.service, {
     TestkitRunner? runTestkit,
-    String? workspaceRoot,
-  }) : _runTestkitWith = runTestkit ?? _runTestkit,
-       _workspaceRoot = workspaceRoot;
+    this._workspaceRoot,
+  }) : _runTestkitWith = runTestkit ?? _runTestkit;
 
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
