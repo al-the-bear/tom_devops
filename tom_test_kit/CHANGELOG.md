@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.1
+
+### Changed
+
+- On tom_aibuild_base 0.29.0 (was `^0.27.0`, which held it at 0.27.1): its
+  lock no longer stays behind the published model, which the frozen-lock
+  guard of tom_ai/devops (FL-2) reported.
+
 ## 1.29.0
 
 ### Added
