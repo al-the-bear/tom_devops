@@ -1249,7 +1249,9 @@ that family when `testkit :test --profile <name>` names it:
 file's name without `.dart`), `{out}` (the run's folder) and `{id}`. With
 `drive-report:` the command writes its package:test JSON report to that file
 (`--file-reporter json:{out}/{base}.result.json`) and testkit reads the
-results from there: the file's log keeps the readable reporter's output. Each
+results from there: the file's log keeps the readable reporter's output. What a
+stage prints is shown on the console as it ends (and kept in
+`{out}/stage_<name>.log`). Each
 file's output goes to `{out}/<base>.log.txt`; a file the idle watchdog or the
 wall-clock limit stops gets the line `== testkit: killed after <n>s without
 output ==` (or `... in all ==`) at the end of its log, and `{out}/drives.json`

@@ -11,6 +11,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -546,7 +547,8 @@ test-profiles:
 
   test('TK-FAM-14: drive-report: the results come from the file the drive '
       'command reports to; its output, readable, stays the log; a file that '
-      'wrote no report reported no test [2026-12-27]', () async {
+      'wrote no report reported no test; a stage\'s output is shown '
+      '[2026-12-27]', () async {
     write('drive.sh', _drive);
     write('test/a_test.dart', '');
     write('test/quiet_test.dart', '');
@@ -563,8 +565,21 @@ test-profiles:
       drive-report: "{out}/{base}.result.json"
       logs: testlog/rep_{id}
       run-id: r
+      stages:
+        header:
+          command: echo 'run {id}'
 ''');
-    final result = await run(['--baseline', '--profile', 'app']);
+    final printed = <String>[];
+    final result = await runZoned(
+      () => run(['--baseline', '--profile', 'app']),
+      zoneSpecification: ZoneSpecification(
+        print: (self, parent, zone, line) => printed.add(line),
+      ),
+    );
+    expect(
+      printed,
+      containsAllInOrder(['  [companion-app] stage header:', '    run r']),
+    );
     expect(result.success, isFalse);
     final res = results();
     expect(res['a_test works'], 'OK');

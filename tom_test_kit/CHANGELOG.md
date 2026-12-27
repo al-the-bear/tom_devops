@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.32.0
+
+### Changed
+
+- A companion-app stage's output is shown on the console as the stage ends
+  (it is still kept in `stage_<name>.log`): a header a stage prints, naming
+  what the run measures, is seen while the run goes on. TK-FAM-14.
+
 ## 1.31.0
 
 ### Added

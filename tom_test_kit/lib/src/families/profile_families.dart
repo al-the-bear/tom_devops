@@ -508,6 +508,15 @@ Future<FamilyItem> _stage(
   File(
     p.join(out, 'stage_${stage.name}.log'),
   ).writeAsStringSync('\$ $command\n${r.stdout}${r.stderr}');
+  // What a stage says is for the person watching the run (a header naming
+  // what the run measures, a summary): shown as the stage ends.
+  final said = '${r.stdout}${r.stderr}'.trimRight();
+  if (said.isNotEmpty) {
+    print('  [companion-app] stage ${stage.name}:');
+    for (final line in said.split('\n')) {
+      print('    $line');
+    }
+  }
   return r.ok
       ? FamilyItem(name, TestResult.ok)
       : FamilyItem(name, TestResult.fail, reason: r.describe('`$command`'));
