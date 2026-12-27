@@ -350,7 +350,7 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 | `-c, --comment=<text>` | Short label shown in the run column header |
 | `--file=<path>` | Tracking file to update (instead of most recent) |
 | `--baseline` | Create baseline if no tracking file exists |
-| `--no-update` | Run tests and print summary without updating baseline |
+| `--no-update` | Run tests and print summary without updating baseline; needs no baseline (it then compares with no expectations), except with `--failed` / `--mismatched` |
 | `--coverage` | Measure line coverage: `coverage/lcov.info`, and the percentage in the run's column header ([Line Coverage](#line-coverage)) |
 | `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
 | `--family=<name>` | Only these project families (`conformance`, `golden`, `examples`; repeatable), without the project's own tests; `none`: no family ([Test Families](#test-families)) |

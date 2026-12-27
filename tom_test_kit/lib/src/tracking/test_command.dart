@@ -82,23 +82,29 @@ class TestCommand {
           profile: profile,
         );
       }
-      stderr.writeln(
-        '[$projectPath] No tracking file found. '
-        'Run :baseline first, or use --baseline to create one.',
-      );
-      return false;
+      // A run that records nothing needs no tracking file, unless it selects
+      // its tests from one (--failed, --mismatched).
+      if (!noUpdate || failedOnly || mismatchedOnly) {
+        stderr.writeln(
+          '[$projectPath] No tracking file found. '
+          'Run :baseline first, or use --baseline to create one.',
+        );
+        return false;
+      }
     }
 
     // Load existing tracking file
-    final tracking = TrackingFile.load(filePath);
-    if (tracking == null) {
+    final tracking = filePath == null ? null : TrackingFile.load(filePath);
+    if (filePath != null && tracking == null) {
       stderr.writeln('[$projectPath] Failed to parse tracking file: $filePath');
       return false;
     }
 
     if (verbose) {
       print(
-        '  Using tracking file: ${p.relative(filePath, from: projectPath)}',
+        filePath == null
+            ? '  No tracking file: the run is compared with no expectations.'
+            : '  Using tracking file: ${p.relative(filePath, from: projectPath)}',
       );
     }
 
@@ -112,7 +118,7 @@ class TestCommand {
       );
     } else if (failedOnly || mismatchedOnly) {
       final filterNames = _getFilteredTestNames(
-        tracking,
+        tracking!,
         failedOnly: failedOnly,
         mismatchedOnly: mismatchedOnly,
       ).map(runner.selectionName).toList();
@@ -195,10 +201,10 @@ class TestCommand {
     }
 
     // Add new run
-    tracking.addRun(results.run, results.entries);
+    tracking!.addRun(results.run, results.entries);
 
     // Write updated tracking file
-    await tracking.write(filePath);
+    await tracking.write(filePath!);
 
     // Print summary
     final relativePath = p.relative(filePath, from: projectPath);
@@ -326,7 +332,7 @@ class TestCommand {
 
   /// Computes summary statistics comparing results against expectations.
   static _NoUpdateSummary _computeSummary({
-    required TrackingFile tracking,
+    required TrackingFile? tracking,
     required TestRunResults results,
   }) {
     var okCount = 0;
@@ -339,7 +345,7 @@ class TestCommand {
       final result = results.run.results[entry.fullDescription];
 
       // Get expectation from tracking file or new entry
-      final trackingEntry = tracking.entries[entry.fullDescription];
+      final trackingEntry = tracking?.entries[entry.fullDescription];
       final expectation = trackingEntry?.expectation ?? entry.expectation;
       final expectsFail = expectation == 'FAIL';
 

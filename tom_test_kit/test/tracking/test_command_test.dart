@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tom_test_kit/tom_test_kit.dart';
 
-/// Test IDs: TK-TST-1 through TK-TST-21
+/// Test IDs: TK-TST-1 through TK-TST-22
 ///
 /// Integration tests for TestCommand that create real Dart projects
 /// and run actual `dart test` commands.
@@ -585,6 +585,34 @@ dev_dependencies:
       expect(await BaselineCommand.run(projectPath: tempDir.path), isTrue);
 
       expect(await TestCommand.run(projectPath: tempDir.path), isTrue);
+    });
+
+    test('TK-TST-22: --no-update runs a project without a tracking file and '
+        'writes none; recording or selecting from one still needs it '
+        '[2026-12-27]', () async {
+      await createTestProject(
+        tempDir,
+        tests: [
+          TestSpec('TK-A: passes', shouldPass: true),
+          TestSpec('TK-B: passes too', shouldPass: true),
+        ],
+      );
+      expect(
+        await TestCommand.run(projectPath: tempDir.path, noUpdate: true),
+        isTrue,
+        reason: 'it ran, and every test passed',
+      );
+      expect(findLatestTrackingFile(tempDir.path), isNull);
+      expect(await TestCommand.run(projectPath: tempDir.path), isFalse);
+      expect(
+        await TestCommand.run(
+          projectPath: tempDir.path,
+          noUpdate: true,
+          failedOnly: true,
+        ),
+        isFalse,
+      );
+      expect(findLatestTrackingFile(tempDir.path), isNull);
     });
   });
 }

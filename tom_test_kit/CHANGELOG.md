@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.34.0
+
+### Fixed
+
+- `:test --no-update` runs in a project without a tracking file (it records
+  nothing, so it needs none; the run is compared with no expectations);
+  `--failed` and `--mismatched` still need one. A profile run such as
+  `testkit :test --profile guards --no-update` over several packages no longer
+  fails in the ones never baselined. TK-TST-22.
+
 ## 1.33.0
 
 ### Changed
