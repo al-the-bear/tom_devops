@@ -1283,10 +1283,41 @@ The runner of a project is the first that applies:
 
 | # | Source | Runner | Report |
 | --- | --- | --- | --- |
-| 1 | `testkit:` section of `buildkit.yaml` | its `runner:` (a template, changed by the section's other keys), else its `command:` | the template's, or its `report:` (default `testkit`), at `report-path:` or `{report}` |
+| 1 | `testkit:` section of `buildkit.yaml` | its `runner:` (a template, changed by the section's other keys), else its `command:`, else its [`each:`](#programs-run-one-by-one) | the template's, or its `report:` (default `testkit`), at `report-path:` or `{report}`; with `each:` each run's exit code |
 | 2 | Dart or Flutter project | `dart test` / `flutter test` | package:test JSON |
 | 3 | `test:` step of `buildkit.yaml` | the step's command(s) | testkit line protocol in `$TESTKIT_REPORT` |
 | 4 | a [runner template](#runner-templates) whose `applies:` holds | the template's `command:` | the template's `report:` |
+
+### Programs run one by one
+
+A project whose tests are programs run one by one — a script per test file, a
+class with a `main`, a sample compiled and run — declares them with `each:` in
+its `testkit:` section, in place of `runner:` and `command:`:
+
+```yaml
+testkit:
+  build: make --no-print-directory unit-bins     # first; a failing build runs no test
+  env: {PYTHONPATH: .}                            # for every run
+  each:
+    - files: tests/*_test.c                       # a glob or a list of globs
+      command: ./build/{file-name}                # once per matching file
+      name: '{file}'                              # the test's name (the default)
+    - command: make --no-print-directory test     # once, without files:
+      name: tests/conformance.c
+```
+
+- Each entry runs its `command:` once for every file its `files:` globs match
+  (files only, relative to the project, sorted, each once), or once without
+  `files:`; each run is one test, passed when it exits 0.
+- `{file}` is the file's path relative to the project and `{file-name}` its
+  name without the extension; in the command they are quoted for the shell.
+  `name:` takes the same placeholders and defaults to `{file}`; an entry
+  without `files:` needs one. Write a command or name holding `{file}` in
+  block style or quoted: YAML reads `{` in a flow mapping as a mapping.
+- A glob that matches no file fails the run, as a failing `build:` does.
+- `each:` beside `runner:`, `command:`, `report:`, `report-path:`, `filter:`
+  or `binaries:` is refused. The tests run in order and one at a time; a run
+  with `each:` runs every test (`--failed` selects none by name).
 
 ### Custom testers
 
@@ -1313,9 +1344,24 @@ testkit:
 
 - A tester names a program of the project's `tools:` (`tool:`, with `args:`),
   compiled AOT on first use into the workspace folder's
-  `.dart_tool/buildkit/tools/` as `buildkit :tool` does, or a shell `command:`.
-- It reports in a format testkit reads (`report:`, default testkit's line
-  protocol: one JSON object per line in the file `$TESTKIT_REPORT` names;
+  `.dart_tool/buildkit/tools/` as `buildkit :tool` does, a shell `command:`,
+  or programs run one by one: `each:` with its `build:` and `env:`, as in
+  [Programs run one by one](#programs-run-one-by-one), each run one test by
+  its exit code — the samples of a package whose own tests run with
+  `dart test`, `go test` or `cargo test`:
+
+  ```yaml
+  testkit:
+    testers:
+      - name: samples
+        each:
+          - files: example/[abc]_*.dart
+            command: dart run {file}
+  ```
+
+- A `tool:` or `command:` tester reports in a format testkit reads
+  (`report:`, default testkit's line protocol: one JSON object per line in the
+  file `$TESTKIT_REPORT` names;
   `{report}` in its command or arguments is that path), at `report-path:` when
   it writes elsewhere.
 - A test a tester reports under a name the run already has is recorded as

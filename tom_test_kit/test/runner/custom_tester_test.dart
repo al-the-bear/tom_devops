@@ -72,8 +72,8 @@ testkit:
         ProjectTestRunner.resolve(project.path, const []) as CompositeRunner;
     expect(only.primary, isNull);
     for (final (bad, reason) in [
-      ('- {name: x}', 'either tool: or command:'),
-      ('- {name: x, tool: a, command: b}', 'either tool: or command:'),
+      ('- {name: x}', 'either tool:, command: or each:'),
+      ('- {name: x, tool: a, command: b}', 'either tool:, command: or each:'),
       ('- {command: b}', 'a tester has a name'),
       ('- {name: x, command: b, report: xunit}', 'unknown report'),
       ('- {name: x, command: b, args: [a]}', 'args: goes with tool:'),

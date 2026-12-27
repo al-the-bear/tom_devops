@@ -13,6 +13,10 @@
 ///      filter: {args: [-k, '{names}'], join: ' or ', regex: false}
 ///    ```
 ///
+///    Or `each:` ([EachFileRunner]): after `build:`, each entry's command
+///    runs once per file its `files:` globs match (or once), one test per
+///    run by its exit code.
+///
 ///    With `runner:` the named template ([RunnerTemplate]) runs, and the
 ///    section's `command:`, `report:`, `report-path:` and `filter:` change
 ///    it. Without it `command:` is the runner; `report` defaults to
@@ -197,6 +201,9 @@ sealed class ProjectTestRunner {
       );
     } on FormatException catch (e) {
       return RunnerUnavailable(e.message);
+    }
+    if (section is Map && section.containsKey('each')) {
+      return EachFileRunner.fromSection(section);
     }
     if (section != null && _namesRunner(section)) {
       return _fromSection(section, templates);
@@ -744,6 +751,272 @@ class RunnerUnavailable extends ProjectTestRunner {
 
 /// [runner] with `{python}`, `{gradle}`, `{cargo-workspace}` and
 /// `{go-tool:<name>}` replaced by the project's commands, so messages and a dry run name the command that runs.
+/// In an `each:` entry's command and name: the file's path relative to the
+/// project (`tests/a_test.py`).
+const filePlaceholder = '{file}';
+
+/// In an `each:` entry's command and name: the file's name without its
+/// extension (`a_test`).
+const fileNamePlaceholder = '{file-name}';
+
+/// The keys a `testkit:` section with `each:` must not hold: `each:` is the
+/// runner, and its results are the runs' exit codes.
+const _keysBesideEach = [
+  'runner',
+  'command',
+  'report',
+  'report-path',
+  'filter',
+  'binaries',
+];
+
+/// One entry of `testkit: each:`: [command] run once for every file [files]
+/// match, or once without [files].
+class EachEntry {
+  /// Globs, relative to the project; empty: [command] runs once.
+  final List<String> files;
+
+  /// The shell command; [filePlaceholder] and [fileNamePlaceholder] are
+  /// replaced (the values shell-quoted).
+  final String command;
+
+  /// The test's name, with the same placeholders (`{file}` by default).
+  final String name;
+
+  const EachEntry({
+    required this.command,
+    this.files = const [],
+    this.name = filePlaceholder,
+  });
+
+  /// Reads one entry of the `each:` list; throws [FormatException] naming
+  /// what is wrong.
+  factory EachEntry.fromYaml(Object? yaml, int index) {
+    final where = 'each: entry ${index + 1}';
+    if (yaml is! Map) throw FormatException('$where must be a map');
+    for (final key in yaml.keys) {
+      if (key != 'files' && key != 'command' && key != 'name') {
+        throw FormatException('$where: unknown key $key');
+      }
+    }
+    final command = yaml['command'];
+    if (command is! String || command.trim().isEmpty) {
+      throw FormatException('$where needs a command:');
+    }
+    final rawFiles = yaml['files'];
+    final files = switch (rawFiles) {
+      null => const <String>[],
+      final String glob => [glob],
+      final List list when list.every((g) => g is String) => [
+        for (final g in list) g as String,
+      ],
+      _ => throw FormatException('$where: files: must be a glob or a list'),
+    };
+    final name = yaml['name'];
+    if (name != null && (name is! String || name.trim().isEmpty)) {
+      throw FormatException('$where: name: must be text');
+    }
+    if (files.isEmpty && name == null) {
+      throw FormatException(
+        '$where runs once without files:, so it needs '
+        'a name:',
+      );
+    }
+    return EachEntry(
+      command: command,
+      files: files,
+      name: name as String? ?? filePlaceholder,
+    );
+  }
+
+  /// [template] with the placeholders of [file] replaced; [quote] quotes the
+  /// values for the shell.
+  static String expand(String template, String? file, {required bool quote}) {
+    if (file == null) return template;
+    String value(String v) => quote ? _shellQuote(v) : v;
+    return template
+        .replaceAll(
+          fileNamePlaceholder,
+          value(p.basenameWithoutExtension(file)),
+        )
+        .replaceAll(filePlaceholder, value(file));
+  }
+}
+
+/// testkit's per-file runner (`testkit: each:` in `buildkit.yaml`): after
+/// [build], every entry runs its command once per file its globs match (or
+/// once), and each run is one test, passed when it exits 0.
+///
+/// It is the runner of a project whose tests are programs run one by one
+/// (a script per test file, a class with a `main`, a sample compiled and
+/// run), which no framework template reads.
+class EachFileRunner extends ProjectTestRunner {
+  /// The entries, in order.
+  final List<EachEntry> entries;
+
+  /// The command that builds the tests first; a failing build stops the run.
+  final String? build;
+
+  /// Environment variables for every run.
+  final Map<String, String> env;
+
+  const EachFileRunner(this.entries, {this.build, this.env = const {}});
+
+  /// The runner a `testkit:` section with `each:` declares, or a
+  /// [RunnerUnavailable] saying what is wrong with it.
+  static ProjectTestRunner fromSection(Map section) {
+    const where = 'the testkit: section of buildkit.yaml';
+    final beside = [
+      for (final key in _keysBesideEach)
+        if (section.containsKey(key)) key,
+    ];
+    if (beside.isNotEmpty) {
+      return RunnerUnavailable(
+        '$where: each: is the runner; ${beside.join(', ')} cannot stand '
+        'beside it',
+      );
+    }
+    final list = section['each'];
+    if (list is! List || list.isEmpty) {
+      return const RunnerUnavailable('$where: each: must be a non-empty list');
+    }
+    final build = section['build'];
+    if (build != null && (build is! String || build.trim().isEmpty)) {
+      return const RunnerUnavailable('$where: build: must be a command');
+    }
+    final env = section['env'];
+    if (env != null && env is! Map) {
+      return const RunnerUnavailable('$where: env: must be a map');
+    }
+    try {
+      return EachFileRunner(
+        [for (var i = 0; i < list.length; i++) EachEntry.fromYaml(list[i], i)],
+        build: build as String?,
+        env: {
+          if (env is Map)
+            for (final MapEntry(:key, :value) in env.entries) '$key': '$value',
+        },
+      );
+    } on FormatException catch (e) {
+      return RunnerUnavailable('$where: ${e.message}');
+    }
+  }
+
+  @override
+  String get label =>
+      'each: ${entries.map((e) => e.files.isEmpty ? e.name : e.files.join(', ')).join('; ')} '
+      '[buildkit.yaml testkit:]';
+
+  /// The files [entry] runs for: its globs expanded in [projectPath] (files
+  /// only, relative with `/`, sorted, each once); null when a glob matches
+  /// nothing (the reason is on stderr).
+  List<String>? _filesOf(EachEntry entry, String projectPath) {
+    final found = <String>{};
+    for (final pattern in entry.files) {
+      final matched = [
+        for (final f in Glob(
+          pattern,
+          context: p.posix,
+        ).listSync(root: projectPath, followLinks: false))
+          if (f is File)
+            p.posix.joinAll(p.split(p.relative(f.path, from: projectPath))),
+      ];
+      if (matched.isEmpty) {
+        stderr.writeln(
+          '[$projectPath] each: no file matches $pattern; no test ran.',
+        );
+        return null;
+      }
+      found.addAll(matched);
+    }
+    return found.toList()..sort();
+  }
+
+  @override
+  Future<TestRunResults?> run({
+    required String projectPath,
+    List<String> testArgs = const [],
+    bool verbose = false,
+    String? pubCachePath,
+    String? coveragePath,
+    Map<String, String> environment = const {},
+  }) async {
+    if (coveragePath != null) {
+      stderr.writeln(
+        '[$projectPath] No coverage: only `dart test` / `flutter test` runs '
+        'measure it; $label runs without.',
+      );
+    }
+    final runEnvironment = {
+      ...environment,
+      for (final MapEntry(:key, :value) in env.entries)
+        key: _resolveProjectCommands(value, projectPath),
+    };
+    if (build != null) {
+      final built = await CommandRunner._shell(
+        _resolveProjectCommands(build!, projectPath),
+        projectPath,
+        runEnvironment,
+        verbose,
+      );
+      if (built == null) return null;
+      if (built.exitCode != 0) {
+        stderr.writeln(
+          '[$projectPath] The build `$build` failed (exit code '
+          '${built.exitCode}); no test ran. Its last output:\n'
+          '${_tail(built.output).map((l) => '    $l').join('\n')}',
+        );
+        return null;
+      }
+    }
+    final collector = ResultCollector();
+    final output = <String>[];
+    var exitCode = 0;
+    for (final entry in entries) {
+      final List<String?> files;
+      if (entry.files.isEmpty) {
+        files = const [null];
+      } else {
+        final matched = _filesOf(entry, projectPath);
+        if (matched == null) return null;
+        files = matched;
+      }
+      for (final file in files) {
+        final name = EachEntry.expand(entry.name, file, quote: false);
+        final command = [
+          _resolveProjectCommands(
+            EachEntry.expand(entry.command, file, quote: true),
+            projectPath,
+          ),
+          ...testArgs.map(_shellQuote),
+        ].join(' ');
+        final ran = await CommandRunner._shell(
+          command,
+          projectPath,
+          runEnvironment,
+          verbose,
+        );
+        if (ran == null) return null;
+        output
+          ..add('=== $name')
+          ..addAll(ran.output);
+        collector.add(
+          ReportedTest(
+            name: name,
+            result: ran.exitCode == 0 ? TestResult.ok : TestResult.fail,
+          ),
+        );
+        if (exitCode == 0 && ran.exitCode != 0) exitCode = ran.exitCode;
+      }
+    }
+    return collector.build(
+      rawOutput: output,
+      rawOutputName: lastTestRunTextName,
+      exitCode: exitCode,
+    );
+  }
+}
+
 ProjectTestRunner _withProjectCommands(
   ProjectTestRunner runner,
   String projectPath,
@@ -888,6 +1161,7 @@ class TesterSpec {
     this.args = const [],
     this.format = ReportFormat.testkit,
     this.reportPath,
+    this.each,
   });
 
   final String name;
@@ -906,6 +1180,10 @@ class TesterSpec {
   /// file `$TESTKIT_REPORT` names.
   final String? reportPath;
 
+  /// Instead of [tool] or [command]: programs run one by one (`each:`, with
+  /// the tester's `build:` and `env:`), each run one test.
+  final EachFileRunner? each;
+
   /// The `testers:` list [raw]; an `error` says what is wrong with it.
   static ({List<TesterSpec> testers, String? error}) readAll(Object? raw) {
     const where = 'testkit: testers: of buildkit.yaml';
@@ -923,29 +1201,55 @@ class TesterSpec {
         'args',
         'report',
         'report-path',
+        'each',
+        'build',
+        'env',
       };
       final unknown = e.keys.where((k) => !known.contains(k)).toList();
       final name = e['name'];
       final tool = e['tool'];
       final command = e['command'];
+      final hasEach = e.containsKey('each');
       final args = e['args'] ?? const <Object?>[];
       final format = ReportFormat.byConfigName('${e['report'] ?? 'testkit'}');
+      final ways = [tool, command, if (hasEach) e['each']].nonNulls.length;
       final error = unknown.isNotEmpty
           ? 'unknown key ${unknown.first}'
           : name is! String || name.isEmpty
           ? 'a tester has a name'
           : !names.add(name)
           ? 'the name $name is taken twice'
-          : (tool == null) == (command == null)
-          ? 'a tester names either tool: or command:'
+          : ways != 1
+          ? 'a tester names either tool:, command: or each:'
           : args is! List
           ? 'args: is no list'
           : args.isNotEmpty && tool == null
           ? 'args: goes with tool:'
           : format == null
           ? 'unknown report ${e['report']}'
+          : !hasEach && (e.containsKey('build') || e.containsKey('env'))
+          ? 'build: and env: go with each:'
+          : hasEach && (e.containsKey('report') || e.containsKey('report-path'))
+          ? 'each: records exit codes; report: and report-path: do not go '
+                'with it'
           : null;
       if (error != null) return (testers: const [], error: '$at: $error');
+      EachFileRunner? each;
+      if (hasEach) {
+        final runner = EachFileRunner.fromSection({
+          'each': e['each'],
+          if (e['build'] != null) 'build': e['build'],
+          if (e['env'] != null) 'env': e['env'],
+        });
+        if (runner is RunnerUnavailable) {
+          return (
+            testers: const [],
+            error:
+                '$at: ${runner.reason.replaceFirst('the testkit: section of buildkit.yaml: ', '')}',
+          );
+        }
+        each = runner as EachFileRunner;
+      }
       out.add(
         TesterSpec(
           name: name as String,
@@ -954,6 +1258,7 @@ class TesterSpec {
           args: [for (final a in args as List) '$a'],
           format: format!,
           reportPath: e['report-path']?.toString(),
+          each: each,
         ),
       );
     }
@@ -963,10 +1268,11 @@ class TesterSpec {
   /// The runner of this tester in [projectPath]: a [tool] is compiled (or
   /// taken from the cache) first; null when it cannot be (the reason is on
   /// stderr).
-  Future<CommandRunner?> runnerIn(
+  Future<ProjectTestRunner?> runnerIn(
     String projectPath, {
     bool verbose = false,
   }) async {
+    if (each != null) return each;
     var shell = command;
     if (tool != null) {
       final config = _readBuildkitYaml(projectPath);

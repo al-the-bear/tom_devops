@@ -229,6 +229,20 @@ A non-Dart project's tests run with the first runner that applies:
      report-path: build/*.xml # when the report is not written to {report}
    ```
 
+   Or, for tests that are programs run one by one (a script per test file,
+   a class with a `main`, a sample compiled and run), the per-file runner
+   `each:` — one test per run, passed when it exits 0:
+
+   ```yaml
+   testkit:
+     build: javac -d build src/*.java tests/*.java   # first; a failure runs no test
+     each:
+       - files: tests/*Test.java                    # once per matching file
+         command: java -cp build {file-name}        # {file}: its path, {file-name}: its name
+       - command: java -cp build ConformanceRunner  # once, without files:
+         name: tests/ConformanceRunner.java
+   ```
+
 2. the `test:` step of its `buildkit.yaml` (the step `buildkit :test` runs): a
    script that writes testkit's line protocol to the file `$TESTKIT_REPORT`
    names, one JSON object per test:

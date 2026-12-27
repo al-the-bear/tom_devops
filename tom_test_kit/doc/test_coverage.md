@@ -72,7 +72,8 @@ handle for regression tracking.
 | 39 | [Custom testers](#39-custom-testers) | 4 | 4✅ | `runner/custom_tester_test.dart` | `TK-CT` |
 | 40 | [Run records](#40-run-records) | 2 | 2✅ | `tracking/run_recording_test.dart` | `TK-RRC` |
 | 41 | [Test profiles](#41-test-profiles) | 9 | 9✅ | `profiles/test_profiles_test.dart` | `TK-TPF` |
-| — | **Total** | **361** | **361✅** | | |
+| 42 | [Programs run one by one](#42-programs-run-one-by-one) | 5 | 5✅ | `runner/each_file_runner_test.dart` | `TK-EF` |
+| — | **Total** | **366** | **366✅** | | |
 
 ---
 
@@ -849,7 +850,7 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 
 | ID | Feature | Status | How to Test |
 | --- | --- | --- | --- |
-| TK-CT-1 | testers follow the project's runner; a project without one runs only its testers; a bad entry is refused with the reason | ✅ | `dart test --name 'TK-CT-1'` |
+| TK-CT-1 | testers follow the project's runner; a project without one runs only its testers; a bad entry (neither or two of `tool:`, `command:`, `each:`) is refused with the reason | ✅ | `dart test --name 'TK-CT-1'` |
 | TK-CT-2 | `:baseline` records the project's tests and a command tester's in one run; a name both report is qualified by the tester; each output kept on its own | ✅ | `dart test --name 'TK-CT-2'` |
 | TK-CT-3 | a `tool:` tester is the project's own program, compiled AOT by the cache; its failing test fails `:test` | ✅ | `dart test --name 'TK-CT-3'` |
 | TK-CT-4 | merging: counts summed, the first failing exit code, the base's raw output kept, diagnostics named by tester | ✅ | `dart test --name 'TK-CT-4'` |
@@ -882,3 +883,17 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | TK-TPF-7 | an unknown profile names the project's profiles; a broken section fails; the dry run names the profile | ✅ | `dart test --name 'TK-TPF-7'` |
 | TK-TPF-8 | `http:` readiness is a 2xx answer | ✅ | `dart test --name 'TK-TPF-8'` |
 | TK-TPF-9 | services from an image and a Compose file start, become ready (http, eval) and are removed; an earlier run's leftovers are removed (Docker) | ✅ | `dart test --name 'TK-TPF-9'` |
+
+## 42. Programs run one by one
+
+**Test file:** `test/runner/each_file_runner_test.dart` — **ID prefix `TK-EF`**
+
+`testkit: each:`: after `build:`, each entry runs its command once per file its globs match (or once), one test per run by its exit code.
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-EF-1 | `each:` is the runner and its entries are read; a bad section (beside `command:` or `runner:`, empty, no command, no files and no name, an unknown key, a bad glob, a list as `build:`) is refused, naming what is wrong | ✅ | `dart test --name 'TK-EF-1'` |
+| TK-EF-2 | the build runs first, then one test per file and one per entry without `files:`, named by `name:`, with `env:` and `{file-name}`; a failing file fails with its exit code, its output kept under its name | ✅ | `dart test --name 'TK-EF-2'` |
+| TK-EF-3 | a failing build and a glob that matches no file run no test | ✅ | `dart test --name 'TK-EF-3'` |
+| TK-EF-4 | `each:` wins over the `test:` step and a Dart project's `dart test` | ✅ | `dart test --name 'TK-EF-4'` |
+| TK-EF-5 | a tester with `each:` (and its `build:` and `env:`) runs after the project's runner, its runs recorded in the same run; a bad tester entry is refused | ✅ | `dart test --name 'TK-EF-5'` |

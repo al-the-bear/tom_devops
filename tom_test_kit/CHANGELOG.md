@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.35.0
+
+### Added
+
+- The per-file runner `testkit: each:` (EachFileRunner), for a project whose
+  tests are programs run one by one: after `build:`, each entry runs its
+  `command:` once for every file its `files:` globs match, or once without
+  `files:`, and records one test per run, passed when it exits 0, named by
+  `name:` (default `{file}`; `{file}` and `{file-name}` in the command and
+  the name). `env:` applies to every run; a glob that matches no file fails
+  the run like a failing build. It wins over the `test:` step and the
+  language default; beside `runner:`, `command:`, `report:`,
+  `report-path:`, `filter:` or `binaries:` it is refused. The schema key is
+  tom_aibuild_base 0.37.0's. TK-EF-1..4.
+- A custom tester may run programs one by one: `each:` (with `build:` and
+  `env:`) instead of `tool:` or `command:`, each run one test after the
+  project's own runner, e.g. a package's samples beside its `dart test`.
+  TK-EF-5.
+
 ## 1.34.0
 
 ### Fixed
