@@ -73,6 +73,17 @@ String? _getString(Map<String, dynamic> opts, String name) {
   return opts[name] as String?;
 }
 
+/// The files `--drive` names (repeatable, comma-separated).
+List<String> _driveNames(Map<String, dynamic> opts) => [
+  for (final v in switch (opts['drive']) {
+    final List<Object?> l => l,
+    final String s => [s],
+    _ => const <Object?>[],
+  })
+    for (final part in '$v'.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+];
+
 /// The families `--family` names (repeatable, comma-separated); null when
 /// it names none (every family the project declares runs).
 List<String>? _families(Map<String, dynamic> opts) {
@@ -148,6 +159,11 @@ Future<ItemResult> _withProfiles(
       projectKey: _projectKey(context.path),
       keepServices: _getFlag(opts, 'services-keep'),
       verbose: args.verbose,
+      drive: _driveNames(opts),
+      runId: switch (opts['run-id']) {
+        final String id when id.isNotEmpty => id,
+        _ => null,
+      },
     );
     final ProfileSkip? skip;
     try {

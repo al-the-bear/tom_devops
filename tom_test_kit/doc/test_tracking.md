@@ -306,6 +306,8 @@ with the failing test as `X`, and the command exits 1 (see
 | `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
 | `--family=<name>` | Only these project families (`conformance`, `golden`, `examples`; repeatable), without the project's own tests; `none`: no family ([Test Families](#test-families)) |
 | `--services-keep` | Leave a profile's services running after the tests, for debugging; the commands that remove them are printed |
+| `--drive=<file>` | Only these files of a companion-app profile's `drive:` (a path, a file name or a glob of either; repeatable) |
+| `--run-id=<id>` | The run id of a companion-app profile (its log folder's `{id}`), instead of its `run-id:`; two runs given the same id share the folder |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
 **Examples:**
@@ -353,6 +355,8 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 | `--profile=<name>` | Run the test profile `<name>` of `buildkit.yaml` (repeatable; [Test Profiles](#test-profiles)) |
 | `--family=<name>` | Only these project families (`conformance`, `golden`, `examples`; repeatable), without the project's own tests; `none`: no family ([Test Families](#test-families)) |
 | `--services-keep` | Leave a profile's services running after the tests, for debugging; the commands that remove them are printed |
+| `--drive=<file>` | Only these files of a companion-app profile's `drive:` (a path, a file name or a glob of either; repeatable) |
+| `--run-id=<id>` | The run id of a companion-app profile (its log folder's `{id}`), instead of its `run-id:`; two runs given the same id share the folder |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
 
 **Test args:** Arguments are passed through to `dart test`. testkit always adds `--reporter json` internally. Forbidden args (will be rejected): `--reporter`, `--file-reporter`, `--pause-after-load`, `--debug`.
@@ -1155,6 +1159,8 @@ test-profiles:
 | `services` | `image:` a container (`args`, `ports`, `env`); `compose:` the services of a Compose file of the project (`services:` a subset), started with `docker compose up --wait`. Each is waited for (`ready:`), in order |
 | `ready` | `http:` a URL polled until it answers 2xx; `eval:` a D4rt eval callback polled until it answers true; `timeout:` how long they may take (default 60 s). A service that does not start or become ready fails the run with its last log lines |
 | `env` | Added to the tests' environment |
+| `files` | Only these test files (paths or globs, relative to the project; sorted), given to `dart test` / `flutter test`; a pattern matching no file fails the run. Not with a family |
+| `concurrency` | `--concurrency=<n>` for `dart test` / `flutter test` (a whole number from 1) |
 | `tags`, `exclude-tags` | `--tags` / `--exclude-tags` for `dart test` / `flutter test`; another runner runs every test, which is said |
 | `zones` | The suite runs once per zone with `TZ` set; each test is recorded per zone (`UTC > <test>`) |
 | `path` | `prepend:` folders put before the PATH; `exclude:` executable names (globs, `git*`) made unreachable: the tests get a PATH of one folder linking every other executable of it |
@@ -1236,6 +1242,17 @@ that family when `testkit :test --profile <name>` names it:
 | `memcheck:` | `memcheck > <target> > sanitizers`, `memcheck > <target> > leaks` | Each target is built; its sanitizer build must exit 0 and print what the plain build prints; the leak checker (`leaks --atExit` on macOS, else valgrind, else LeakSanitizer on Linux) must find nothing |
 | `companion-app:` | `companion-app > build`, `> start`, `> stage > <name>`, each test the driven files report | The app is built and started (ready when its output matches `ready:`), the stages before run, each `drive:` file is run with the drive command under the idle watchdog (`idle-timeout:`) and the wall-clock limit (`timeout:`), the stages after run, the app is stopped |
 | `platform:` | `platform > <profile>` | The image is built (or taken), `prepare:` runs here, then the command runs in the container with the workspace at `/src`, the run's folder at `/check` and the `mounts:`; `os: windows` runs an amd64 container for Wine |
+
+**A companion-app run's folder.** Each run writes into `logs:` (default
+`testlog/families/companion_{profile}_{id}`), `{id}` being `run-id:` (default
+`{date}`) or `--run-id`. The drive command may name `{file}`, `{base}` (the
+file's name without `.dart`), `{out}` (the run's folder) and `{id}`. Each
+file's output goes to `{out}/<base>.log.txt`; a file the idle watchdog or the
+wall-clock limit stops gets the line `== testkit: killed after <n>s without
+output ==` (or `... in all ==`) at the end of its log, and `{out}/drives.json`
+records every driven file after it ends: `file`, `base`, `exitCode`, `killed`
+(`idle`, `wall` or null), `seconds`, `passed`, `skipped`, `failed`. `--drive`
+narrows the run to some of the files; one matching none fails it.
 
 A companion-app stage's `skip:` is a D4rt eval callback, evaluated on the
 process's one D4rt interpreter like `when:`: one warm interpreter serves every

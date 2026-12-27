@@ -5,7 +5,7 @@
 /// and — where this host has Docker — services from an image and a Compose
 /// file, waited for and removed.
 ///
-/// Test IDs: TK-TPF-1..9.
+/// Test IDs: TK-TPF-1..10.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -320,6 +320,45 @@ services:
     expect(await named(), isEmpty);
     expect(await httpAnswers('http://127.0.0.1:18299/healthz'), isFalse);
   }, skip: _dockerSkip());
+
+  test('TK-TPF-10: files: gives dart test / flutter test the listed files '
+      '(globs expanded, sorted) and concurrency: its --concurrency; a glob '
+      'matching no file fails the run [2026-12-27]', () async {
+    write('test/a_test.dart', '');
+    write('test/b_x_test.dart', '');
+    write('test/b_y_test.dart', '');
+    write('test/other_test.dart', '');
+    final capture = _CapturingRunner();
+    final results = await ProfileRun(
+      profile: const TestProfile(
+        name: 'guards',
+        files: ['test/b_*_test.dart', 'test/a_test.dart'],
+        concurrency: 1,
+        tags: ['g'],
+      ),
+      projectPath: project.path,
+      projectKey: 'p',
+    ).run(capture, testArgs: const ['--x']);
+    expect(results, isNotNull);
+    expect(capture.args, [
+      '--x',
+      '--tags',
+      'g',
+      '--concurrency=1',
+      'test/a_test.dart',
+      'test/b_x_test.dart',
+      'test/b_y_test.dart',
+    ]);
+    final missing = await ProfileRun(
+      profile: const TestProfile(
+        name: 'guards',
+        files: ['test/a_test.dart', 'test/gone_test.dart'],
+      ),
+      projectPath: project.path,
+      projectKey: 'p',
+    ).run(_CapturingRunner());
+    expect(missing, isNull);
+  });
 }
 
 /// The named skip of TK-TPF-9 on a host without Docker.
@@ -341,4 +380,32 @@ String? _dockerSkip() {
     '{{.ServerVersion}}',
   ]);
   return info.exitCode == 0 ? null : 'the docker daemon does not answer';
+}
+
+/// A `dart test` runner that records the arguments it is given and reports
+/// no test.
+class _CapturingRunner extends DartRunner {
+  _CapturingRunner();
+
+  List<String>? args;
+
+  @override
+  Future<TestRunResults?> run({
+    required String projectPath,
+    List<String> testArgs = const [],
+    bool verbose = false,
+    String? pubCachePath,
+    String? coveragePath,
+    Map<String, String> environment = const {},
+  }) async {
+    args = testArgs;
+    return TestRunResults(
+      entries: const [],
+      run: TestRun(timestamp: DateTime(2026, 12, 27)),
+      totalTests: 0,
+      passedTests: 0,
+      failedTests: 0,
+      skippedTests: 0,
+    );
+  }
 }

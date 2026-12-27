@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:glob/glob.dart';
+import 'package:glob/list_local_fs.dart';
 import 'package:path/path.dart' as p;
 import 'package:tom_aibuild_base/d4rt.dart' show EvalContext, ScriptEngine;
 import 'package:tom_aibuild_base/tom_aibuild_base.dart'
@@ -66,6 +67,8 @@ class ProfileRun {
     required this.projectKey,
     this.keepServices = false,
     this.verbose = false,
+    this.drive = const [],
+    this.runId,
     Map<String, String>? environment,
     Future<DockerHost> Function()? docker,
   }) : environment = environment ?? Platform.environment,
@@ -80,6 +83,15 @@ class ProfileRun {
   /// `--services-keep`: leave the services up after the run, for debugging.
   final bool keepServices;
   final bool verbose;
+
+  /// `--drive`: narrows a companion-app profile to the driven files these
+  /// name (a path relative to the project, a file name, or a glob of
+  /// either); empty: every file of the profile.
+  final List<String> drive;
+
+  /// `--run-id`: the id of a companion-app run instead of its `run-id:`, so
+  /// two runs (one per twin) share one log folder name.
+  final String? runId;
 
   /// The process's environment the profile adds to.
   final Map<String, String> environment;
@@ -138,8 +150,16 @@ class ProfileRun {
             docker: profile.platform == null
                 ? 'docker'
                 : (await _docker()).command ?? 'docker',
+            drive: drive,
+            runId: runId,
           )
         : null;
+    if (profile.companionApp == null && (drive.isNotEmpty || runId != null)) {
+      print(
+        '  [${profile.name}] --drive and --run-id narrow a companion-app '
+        'profile; this one runs as it is',
+      );
+    }
     final effective = family ?? runner;
     ProfileServices? services;
     final signals = <StreamSubscription<ProcessSignal>>[];
@@ -165,9 +185,19 @@ class ProfileRun {
           return null;
         }
       }
-      final args = family != null
-          ? testArgs
-          : [...testArgs, ..._tagArgs(runner)];
+      final List<String> args;
+      if (family != null) {
+        args = testArgs;
+      } else {
+        final files = _fileArgs(runner);
+        if (files == null) return null;
+        args = [
+          ...testArgs,
+          ..._tagArgs(runner),
+          ..._concurrencyArgs(runner),
+          ...files,
+        ];
+      }
       final zones = profile.zones.isEmpty ? [null] : profile.zones;
       final runs = <(String?, TestRunResults)>[];
       for (final zone in zones) {
@@ -214,10 +244,7 @@ class ProfileRun {
   /// `flutter test`; other runners have no tags, which is said once.
   List<String> _tagArgs(ProjectTestRunner runner) {
     if (profile.tags.isEmpty && profile.excludeTags.isEmpty) return const [];
-    final dart =
-        runner is DartRunner ||
-        (runner is CompositeRunner && runner.primary is DartRunner);
-    if (!dart) {
+    if (!_isDart(runner)) {
       print(
         '  [${profile.name}] tags apply to dart test / flutter test only; '
         '${runner.label} runs every test',
@@ -232,6 +259,53 @@ class ProfileRun {
       ],
     ];
   }
+
+  /// The test files of `files:` (each glob expanded in the project, sorted,
+  /// relative paths) for a runner that is `dart test` / `flutter test`; null
+  /// when a glob matches no file (the run fails, naming it), empty without
+  /// `files:`. Other runners take no files, which is said once.
+  List<String>? _fileArgs(ProjectTestRunner runner) {
+    if (profile.files.isEmpty) return const [];
+    if (!_isDart(runner)) {
+      print(
+        '  [${profile.name}] files apply to dart test / flutter test only; '
+        '${runner.label} runs every test',
+      );
+      return const [];
+    }
+    final files = <String>{};
+    final unmatched = <String>[];
+    for (final pattern in profile.files) {
+      final matched = [
+        for (final f in Glob(
+          pattern,
+          context: p.posix,
+        ).listSync(root: projectPath))
+          if (f is File) p.relative(f.path, from: projectPath),
+      ];
+      if (matched.isEmpty) unmatched.add(pattern);
+      files.addAll(matched);
+    }
+    if (unmatched.isNotEmpty) {
+      stderr.writeln(
+        '[$projectPath] profile ${profile.name}: no test file matches '
+        '${unmatched.join(', ')}',
+      );
+      return null;
+    }
+    return files.toList()..sort();
+  }
+
+  /// `--concurrency` for a runner that is `dart test` / `flutter test`.
+  List<String> _concurrencyArgs(ProjectTestRunner runner) {
+    final n = profile.concurrency;
+    if (n == null || !_isDart(runner)) return const [];
+    return ['--concurrency=$n'];
+  }
+
+  bool _isDart(ProjectTestRunner runner) =>
+      runner is DartRunner ||
+      (runner is CompositeRunner && runner.primary is DartRunner);
 
   /// The PATH of `path:`: its `prepend:` folders, then — with `exclude:` — a
   /// folder linking every executable of the PATH whose name no exclude glob

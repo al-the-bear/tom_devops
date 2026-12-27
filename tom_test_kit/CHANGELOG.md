@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.30.0
+
+### Added
+
+- Test profiles take `files:` (the test files, globs expanded, sorted; a
+  pattern matching nothing fails the run) and `concurrency:`
+  (`--concurrency=<n>`), from tom_aibuild_base 0.33.0.
+- Companion-app profiles: `run-id:` and `logs:` place each run's folder;
+  `--run-id` sets the id from the command line, so two runs can share one
+  folder; `--drive` narrows a run to some of the driven files; the drive
+  command may name `{base}`; a file a watchdog stops gets a kill line at the
+  end of its log; `drives.json` records every driven file (exit code, kill
+  reason, seconds, counts).
+
+### Changed
+
+- On tom_aibuild_base 0.33.0 (was `^0.30.0`).
+
 ## 1.29.2
 
 ### Changed

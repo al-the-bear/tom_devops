@@ -152,7 +152,8 @@ three groups.
 `:baseline` as tests (`conformance > <language>`, `golden > <language>`,
 `example > <name>`; `--family` narrows them); a test profile with
 `memcheck:`, `companion-app:` or `platform:` runs that family instead of the
-project's tests. See [doc/test_tracking.md](doc/test_tracking.md#test-families).
+project's tests (`--drive` narrows a companion app to some of its files,
+`--run-id` names its run). See [doc/test_tracking.md](doc/test_tracking.md#test-families).
 
 **Analysis commands** — read-only, operate on the tracking file:
 

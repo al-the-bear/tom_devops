@@ -45,6 +45,21 @@ const baselineOptions = <OptionDefinition>[
         'the commands that remove them are printed',
   ),
   OptionDefinition.multi(
+    name: 'drive',
+    description:
+        'A companion-app profile drives only the files this names: a path '
+        'relative to the project, a file name or a glob of either '
+        '(repeatable, comma-separated)',
+    valueName: 'file',
+  ),
+  OptionDefinition.option(
+    name: 'run-id',
+    description:
+        'The id of a companion-app run instead of its run-id: (its log '
+        'folder\'s {id}), so two runs can share one',
+    valueName: 'id',
+  ),
+  OptionDefinition.multi(
     name: 'family',
     description:
         'The project families that run (conformance, golden, examples): only '
@@ -106,6 +121,21 @@ const testOptions = <OptionDefinition>[
     description:
         'Leave a profile\'s services running after the tests (debugging); '
         'the commands that remove them are printed',
+  ),
+  OptionDefinition.multi(
+    name: 'drive',
+    description:
+        'A companion-app profile drives only the files this names: a path '
+        'relative to the project, a file name or a glob of either '
+        '(repeatable, comma-separated)',
+    valueName: 'file',
+  ),
+  OptionDefinition.option(
+    name: 'run-id',
+    description:
+        'The id of a companion-app run instead of its run-id: (its log '
+        'folder\'s {id}), so two runs can share one',
+    valueName: 'id',
   ),
   OptionDefinition.multi(
     name: 'family',

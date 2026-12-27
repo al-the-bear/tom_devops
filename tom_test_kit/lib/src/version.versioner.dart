@@ -9,7 +9,7 @@ class TestKitVersionInfo {
   TestKitVersionInfo._();
 
   /// Package version from pubspec.yaml
-  static const String version = '1.29.2';
+  static const String version = '1.30.0';
 
   /// Build timestamp (ISO 8601 UTC format)
   static const String buildTime = '2026-12-26T22:00:21.447646Z';

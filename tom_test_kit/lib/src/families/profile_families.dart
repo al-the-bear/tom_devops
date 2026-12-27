@@ -43,6 +43,8 @@ FamilyRunner? profileFamilyRunner(
   required String projectKey,
   String docker = 'docker',
   DateTime Function()? now,
+  List<String> drive = const [],
+  String? runId,
 }) {
   if (profile.memcheck.isNotEmpty) {
     return FamilyRunner(
@@ -60,6 +62,8 @@ FamilyRunner? profileFamilyRunner(
         app,
         env: env,
         now: now ?? DateTime.now,
+        drive: drive,
+        runId: runId,
       ),
     );
   }
@@ -265,21 +269,28 @@ String _command(String program, List<String> args) => [
 /// The companion-app run of [profile]: `companion-app > build`, `> start`
 /// (when it starts the app), `> stage > <name>` per stage, and each test of
 /// the driven files (a file that does not report is `> drive > <file>`).
+/// [drive] narrows the driven files to those it names (`--drive`); [runId]
+/// is the run's id instead of the app's `run-id:` (`--run-id`). Each driven
+/// file is recorded in `drives.json` of the run's folder: its exit code,
+/// whether a limit killed it, its duration and test counts.
 Future<TestRunResults?> runCompanionApp(
   String projectPath,
   String profile,
   CompanionApp app, {
   Map<String, String> env = const {},
   DateTime Function() now = DateTime.now,
+  List<String> drive = const [],
+  String? runId,
 }) async {
   final t = now();
-  final id =
+  final date =
       '${t.year}${_two(t.month)}${_two(t.day)}-${_two(t.hour)}${_two(t.minute)}';
-  final out = p.join(
-    projectPath,
-    trackingDirName,
-    familyLogDirName,
-    'companion_${profile}_$id',
+  final id = runId ?? app.runId.replaceAll('{date}', date);
+  final out = p.normalize(
+    p.join(
+      projectPath,
+      fillFamilyPlaceholders(app.logs, {'profile': profile, 'id': id}),
+    ),
   );
   Directory(out).createSync(recursive: true);
   final appDir = p.normalize(p.join(projectPath, app.app));
@@ -323,12 +334,18 @@ Future<TestRunResults?> runCompanionApp(
     for (final stage in app.stages.where((s) => s.at == 'before')) {
       add(await _stage(stage, projectPath, env, values, out));
     }
-    final files = <String>{
+    final all = <String>{
       for (final g in app.drive)
         for (final f in Glob(g, context: p.posix).listSync(root: projectPath))
           if (f is File) p.relative(f.path, from: projectPath),
     }.toList()..sort();
-    if (files.isEmpty) {
+    final files = drive.isEmpty
+        ? all
+        : [
+            for (final f in all)
+              if (drive.any((d) => driveNames(d, f))) f,
+          ];
+    if (all.isEmpty) {
       add(
         FamilyItem(
           'drive',
@@ -336,14 +353,28 @@ Future<TestRunResults?> runCompanionApp(
           reason: 'no file matches ${app.drive.join(', ')}',
         ),
       );
+    } else if (files.isEmpty) {
+      add(
+        FamilyItem(
+          'drive',
+          TestResult.fail,
+          reason:
+              'no driven file matches --drive ${drive.join(', ')} '
+              '(the profile drives ${all.length})',
+        ),
+      );
     }
+    final records = <Map<String, Object?>>[];
     for (final file in files) {
+      final base = p.basenameWithoutExtension(file);
       final command = fillFamilyPlaceholders(app.driveCommand, {
         ...values,
         'file': file,
+        'base': base,
       });
       final lines = <String>[];
       print('  [companion-app] drive $file');
+      final started = DateTime.now();
       final r = await runFamilyCommand(
         command,
         projectPath,
@@ -352,12 +383,33 @@ Future<TestRunResults?> runCompanionApp(
         timeout: app.timeout,
         onLine: lines.add,
       );
-      final base = p.basenameWithoutExtension(file);
+      final seconds = DateTime.now().difference(started).inMilliseconds / 1000;
+      final killedNote = switch (r.killed) {
+        'idle' =>
+          '\n== testkit: killed after ${app.idleTimeout.inSeconds}s without '
+              'output ==\n',
+        'timeout' =>
+          '\n== testkit: killed after ${app.timeout.inSeconds}s in all ==\n',
+        _ => '',
+      };
       File(
         p.join(out, '$base.log.txt'),
-      ).writeAsStringSync('${r.stdout}${r.stderr}');
+      ).writeAsStringSync('${r.stdout}${r.stderr}$killedNote');
       final parsed = DartTestParser.parseJsonOutput(lines);
       if (parsed.totalTests > 0) drives.add((base, parsed));
+      records.add({
+        'file': file,
+        'base': base,
+        'exitCode': r.exitCode,
+        'killed': r.killed,
+        'seconds': seconds,
+        'passed': parsed.passedTests,
+        'skipped': parsed.skippedTests,
+        'failed': parsed.failedTests,
+      });
+      File(p.join(out, drivesRecordName)).writeAsStringSync(
+        const JsonEncoder.withIndent('  ').convert(records),
+      );
       if (r.killed != null || parsed.totalTests == 0 && !r.ok) {
         add(
           FamilyItem(
@@ -390,6 +442,17 @@ Future<TestRunResults?> runCompanionApp(
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
+
+/// The record of a companion-app run's driven files, in its log folder.
+const drivesRecordName = 'drives.json';
+
+/// Whether the `--drive` value [name] names the driven [file] (relative to
+/// the project): the path itself, its file name, or a glob matching either.
+bool driveNames(String name, String file) {
+  if (name == file || name == p.basename(file)) return true;
+  final glob = Glob(name, context: p.posix);
+  return glob.matches(file) || glob.matches(p.basename(file));
+}
 
 /// A stage: skipped when its `skip:` callback answers true (evaluated on
 /// the process's one D4rt interpreter), else its command run.

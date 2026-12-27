@@ -7,10 +7,11 @@
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
 /// and `platform:` (the container command, closure, Wine's amd64).
 ///
-/// Test IDs: TK-FAM-1..12.
+/// Test IDs: TK-FAM-1..13.
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -478,5 +479,68 @@ test-profiles:
       projectKey: 'p',
     );
     expect(runner!.label, 'family platform');
+  });
+
+  test('TK-FAM-13: --drive narrows a companion app to the files it names; '
+      '--run-id and logs: place the run; the drive command sees {base}; '
+      'drives.json records each file, a killed one marked [2026-12-27]', () async {
+    write('drive.sh', _drive);
+    for (final name in ['a', 'b', 'c', 'slow']) {
+      write('test/${name}_test.dart', '');
+    }
+    write('app/.keep', '');
+    write('buildkit.yaml', '''
+test-profiles:
+  app:
+    companion-app:
+      app: app
+      drive: test/*_test.dart
+      drive-command: sh drive.sh {file} > {out}/{base}.copy; sh drive.sh {file}
+      idle-timeout: 2s
+      run-id: "{date}-app"
+      logs: testlog/applog_{id}
+''');
+    final narrowed = await run([
+      '--baseline',
+      '--profile',
+      'app',
+      '--drive',
+      'a_test.dart,test/slow*',
+      '--run-id',
+      'shared',
+    ]);
+    expect(narrowed.success, isFalse);
+    final res = results();
+    expect(res['a_test works'], 'OK');
+    expect(res.keys, isNot(contains('b_test works')));
+    expect(res.keys, isNot(contains('c_test works')));
+    expect(res['companion-app > drive > test/slow_test.dart'], 'X');
+    final out = Directory(p.join(project.path, 'testlog', 'applog_shared'));
+    expect(File(p.join(out.path, 'a_test.copy')).existsSync(), isTrue);
+    expect(
+      File(p.join(out.path, 'slow_test.log.txt')).readAsStringSync(),
+      contains('== testkit: killed after 2s without output =='),
+    );
+    final records = (jsonDecode(
+      File(p.join(out.path, drivesRecordName)).readAsStringSync(),
+    ) as List).cast<Map<String, Object?>>();
+    expect(records.map((r) => r['base']), ['a_test', 'slow_test']);
+    expect(records.first['exitCode'], 0);
+    expect(records.first['killed'], isNull);
+    expect(records.first['passed'], 1);
+    expect(records.last['killed'], 'idle');
+
+    TestRunRecording.reset();
+    final none = await run([
+      '--baseline',
+      '--profile',
+      'app',
+      '--drive',
+      'zzz_test.dart',
+    ]);
+    expect(none.success, isFalse);
+    expect(driveNames('test/a_*', 'test/a_test.dart'), isTrue);
+    expect(driveNames('a_test.dart', 'test/a_test.dart'), isTrue);
+    expect(driveNames('b_test.dart', 'test/a_test.dart'), isFalse);
   });
 }
