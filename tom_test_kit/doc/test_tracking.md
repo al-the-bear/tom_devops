@@ -1251,7 +1251,7 @@ file's output goes to `{out}/<base>.log.txt`; a file the idle watchdog or the
 wall-clock limit stops gets the line `== testkit: killed after <n>s without
 output ==` (or `... in all ==`) at the end of its log, and `{out}/drives.json`
 records every driven file after it ends: `file`, `base`, `exitCode`, `killed`
-(`idle`, `wall` or null), `seconds`, `passed`, `skipped`, `failed`. `--drive`
+(`idle`, `timeout` or null), `seconds`, `passed`, `skipped`, `failed`. `--drive`
 narrows the run to some of the files; one matching none fails it.
 
 A companion-app stage's `skip:` is a D4rt eval callback, evaluated on the
