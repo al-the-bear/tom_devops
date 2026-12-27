@@ -375,14 +375,29 @@ Future<TestRunResults?> runCompanionApp(
       final lines = <String>[];
       print('  [companion-app] drive $file');
       final started = DateTime.now();
-      final r = await runFamilyCommand(
-        command,
-        projectPath,
-        env: env,
-        idle: app.idleTimeout,
-        timeout: app.timeout,
-        onLine: lines.add,
-      );
+      // Each driven file gets a temp folder of its own, removed when its
+      // command ends, killed or not: `flutter test` leaves a flutter_tools
+      // folder of some 600 MB in the temp folder per run, which filled a
+      // disk in two days of corpus runs (d4rt ghissues44).
+      final tmp = Directory.systemTemp.createTempSync('testkit_drive.');
+      final CommandOutcome r;
+      try {
+        r = await runFamilyCommand(
+          command,
+          projectPath,
+          env: {...env, ...tempFolderEnv(tmp.path)},
+          idle: app.idleTimeout,
+          timeout: app.timeout,
+          onLine: lines.add,
+        );
+      } finally {
+        try {
+          tmp.deleteSync(recursive: true);
+        } on FileSystemException {
+          // Gone already, or held by a process the kill left behind: the
+          // system's temp cleanup takes it.
+        }
+      }
       final seconds = DateTime.now().difference(started).inMilliseconds / 1000;
       final killedNote = switch (r.killed) {
         'idle' =>
@@ -447,6 +462,12 @@ Future<TestRunResults?> runCompanionApp(
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
+
+/// The environment that makes [folder] a command's temp folder: `TMPDIR`,
+/// on Windows `TEMP` and `TMP`.
+Map<String, String> tempFolderEnv(String folder) => Platform.isWindows
+    ? {'TEMP': folder, 'TMP': folder}
+    : {'TMPDIR': folder};
 
 /// The lines of [app]'s `drive-report:` for one driven file ([values] fill
 /// its words), relative to [projectPath]; empty when the command wrote none;

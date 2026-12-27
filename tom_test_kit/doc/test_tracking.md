@@ -1251,7 +1251,10 @@ file's name without `.dart`), `{out}` (the run's folder) and `{id}`. With
 (`--file-reporter json:{out}/{base}.result.json`) and testkit reads the
 results from there: the file's log keeps the readable reporter's output. What a
 stage prints is shown on the console as it ends (and kept in
-`{out}/stage_<name>.log`). Each
+`{out}/stage_<name>.log`). Each driven file's command runs with a temp folder
+of its own (`TMPDIR`; `TEMP` and `TMP` on Windows), removed when the command
+ends, also when the watchdog stops it: what `flutter test` leaves in the temp
+folder does not pile up. Each
 file's output goes to `{out}/<base>.log.txt`; a file the idle watchdog or the
 wall-clock limit stops gets the line `== testkit: killed after <n>s without
 output ==` (or `... in all ==`) at the end of its log, and `{out}/drives.json`

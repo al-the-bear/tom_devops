@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.33.0
+
+### Changed
+
+- Each driven file of a companion app runs with a temp folder of its own
+  (`TMPDIR`; `TEMP` and `TMP` on Windows), removed when its command ends,
+  also when the watchdog stops it: `flutter test` leaves a `flutter_tools`
+  folder of some 600 MB in the temp folder per run. TK-FAM-15.
+
 ## 1.32.0
 
 ### Changed

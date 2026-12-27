@@ -7,7 +7,7 @@
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
 /// and `platform:` (the container command, closure, Wine's amd64).
 ///
-/// Test IDs: TK-FAM-1..14.
+/// Test IDs: TK-FAM-1..15.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -595,4 +595,37 @@ test-profiles:
     expect(records.first['passed'], 1);
     expect(records.last['passed'], 0);
   });
+
+  test('TK-FAM-15: each driven file runs with a temp folder of its own, '
+      'removed when its command ends, also when it is killed '
+      '[2026-12-27]', () async {
+    write('drive.sh', _drive);
+    write('test/a_test.dart', '');
+    write('test/slow_test.dart', '');
+    write('app/.keep', '');
+    write('buildkit.yaml', '''
+test-profiles:
+  app:
+    companion-app:
+      app: app
+      drive: test/*_test.dart
+      drive-command: >-
+        echo "\$TMPDIR" >> tmpdirs.txt; touch "\$TMPDIR/leak";
+        sh drive.sh {file}
+      idle-timeout: 2s
+''');
+    await run(['--baseline', '--profile', 'app']);
+    final folders = File(
+      p.join(project.path, 'tmpdirs.txt'),
+    ).readAsLinesSync();
+    expect(folders, hasLength(2));
+    expect(folders.toSet(), hasLength(2));
+    for (final folder in folders) {
+      expect(p.basename(folder), startsWith('testkit_drive.'));
+      expect(Directory(folder).existsSync(), isFalse, reason: folder);
+    }
+    expect(tempFolderEnv('/x'), Platform.isWindows
+        ? {'TEMP': '/x', 'TMP': '/x'}
+        : {'TMPDIR': '/x'});
+  }, skip: Platform.isWindows ? 'the drive script is a POSIX shell' : false);
 }
