@@ -209,6 +209,15 @@ sealed class ProjectTestRunner {
       return _fromSection(section, templates);
     }
     if (natures.any((n) => n is DartProjectFolder)) {
+      // Why: `dart test` without a test/ folder fails before reporting
+      // anything; unavailable instead, a project's families and testers run
+      // alone (a sample whose tests are its examples).
+      if (!Directory(p.join(projectPath, 'test')).existsSync()) {
+        return const RunnerUnavailable(
+          'the Dart project has no test/ folder, so dart test has nothing to '
+          'run; declare a family or a tester in buildkit.yaml, or add tests',
+        );
+      }
       return const DartRunner();
     }
     final step = config?['test'];

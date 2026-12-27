@@ -1284,9 +1284,13 @@ The runner of a project is the first that applies:
 | # | Source | Runner | Report |
 | --- | --- | --- | --- |
 | 1 | `testkit:` section of `buildkit.yaml` | its `runner:` (a template, changed by the section's other keys), else its `command:`, else its [`each:`](#programs-run-one-by-one) | the template's, or its `report:` (default `testkit`), at `report-path:` or `{report}`; with `each:` each run's exit code |
-| 2 | Dart or Flutter project | `dart test` / `flutter test` | package:test JSON |
+| 2 | Dart or Flutter project with a `test/` folder | `dart test` / `flutter test` | package:test JSON |
 | 3 | `test:` step of `buildkit.yaml` | the step's command(s) | testkit line protocol in `$TESTKIT_REPORT` |
 | 4 | a [runner template](#runner-templates) whose `applies:` holds | the template's `command:` | the template's `report:` |
+
+A Dart project without a `test/` folder has no runner of its own: its
+families and testers run alone (a sample whose tests are its examples), and
+with neither testkit says it found nothing to run.
 
 ### Programs run one by one
 

@@ -1,7 +1,7 @@
 /// Which runner testkit picks for a project, and a whole baseline / test
 /// cycle through a project's own test script.
 ///
-/// Test IDs: TK-PTR-1..13.
+/// Test IDs: TK-PTR-1..15.
 library;
 
 import 'dart:io';
@@ -128,11 +128,31 @@ void main() {
   });
 
   test('TK-PTR-4: a Dart project runs dart test, even with a test: step', () {
+    write('test/x_test.dart', '');
     write('buildkit.yaml', 'test: ./run_tests.sh\n');
     expect(
       resolve([DartProjectFolder(folder, projectName: 'x')]),
       isA<DartRunner>(),
     );
+  });
+
+  test('TK-PTR-15: a Dart project without a test/ folder has no tests dart '
+      'test could run: its families and testers run alone [2026-12-27]', () {
+    final dart = [DartProjectFolder(folder, projectName: 'x')];
+    final none = resolve(dart);
+    expect(none, isA<RunnerUnavailable>());
+    expect((none as RunnerUnavailable).reason, contains('no test/ folder'));
+    write('buildkit.yaml', '''
+testkit:
+  testers:
+    - name: records
+      command: ./records.sh
+''');
+    final composite = resolve(dart);
+    expect(composite, isA<CompositeRunner>());
+    expect(composite.label, isNot(contains('dart test')));
+    write('test/x_test.dart', '');
+    expect(resolve(dart).label, contains('dart test'));
   });
 
   test('TK-PTR-5: the test: step of buildkit.yaml (one command or a list) is '
@@ -185,6 +205,7 @@ testkit:
   test('TK-PTR-14: the section\'s defines are not testkit\'s: a section of '
       'only defines is no runner, defines beside command are ignored '
       '[2026-11-16]', () {
+    write('test/x_test.dart', '');
     write('buildkit.yaml', '''
 testkit:
   defines:
@@ -248,15 +269,13 @@ echo "== b =="; tk "tests/b_test.sh" "${RESULT_B:-ok}"
         'tests/b_test.sh',
       });
       expect(
-        File(
-          p.join(project.path, 'testlog', 'last_testrun_report.jsonl'),
-        ).readAsLinesSync(),
+        File(p.join(project.path, 'testlog', 'last_testrun_report.jsonl'))
+            .readAsLinesSync(),
         hasLength(2),
       );
       expect(
-        File(
-          p.join(project.path, 'testlog', 'last_testrun.txt'),
-        ).readAsStringSync(),
+        File(p.join(project.path, 'testlog', 'last_testrun.txt'))
+            .readAsStringSync(),
         contains('== b =='),
       );
     });

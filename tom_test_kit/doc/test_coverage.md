@@ -59,7 +59,7 @@ handle for regression tracking.
 | 26 | [`:mutations` command](#26-mutations-command) | 10 | 10✅ | `tracking/mutations_command_test.dart` | `TK-MUT` |
 | 27 | [Line coverage](#27-line-coverage) | 6 | 6✅ | `tracking/coverage_test.dart` | `TK-COV` |
 | 28 | [Workspace report](#28-workspace-report) | 6 | 6✅ | `tracking/report_test.dart` | `TK-REP` |
-| 29 | [Project test runner](#29-project-test-runner) | 14 | 14✅ | `runner/project_test_runner_test.dart` | `TK-PTR` |
+| 29 | [Project test runner](#29-project-test-runner) | 15 | 15✅ | `runner/project_test_runner_test.dart` | `TK-PTR` |
 | 30 | [Report readers](#30-report-readers) | 14 | 14✅ | `runner/report_parsers_test.dart` | `TK-RPT` |
 | 31 | [Result collector](#31-result-collector) | 4 | 4✅ | `runner/result_collector_test.dart` | `TK-RCL` |
 | 32 | [Runner templates](#32-runner-templates) | 15 | 15✅ | `runner/runner_templates_test.dart` | `TK-RT` |
@@ -73,7 +73,7 @@ handle for regression tracking.
 | 40 | [Run records](#40-run-records) | 2 | 2✅ | `tracking/run_recording_test.dart` | `TK-RRC` |
 | 41 | [Test profiles](#41-test-profiles) | 9 | 9✅ | `profiles/test_profiles_test.dart` | `TK-TPF` |
 | 42 | [Programs run one by one](#42-programs-run-one-by-one) | 5 | 5✅ | `runner/each_file_runner_test.dart` | `TK-EF` |
-| — | **Total** | **366** | **366✅** | | |
+| — | **Total** | **367** | **367✅** | | |
 
 ---
 
@@ -663,7 +663,7 @@ Which runner a project gets (`ProjectTestRunner.resolve`) and how a command runn
 | TK-PTR-1 | the built-in templates per language: go, rust, python, Maven (with a `pom.xml`), Gradle, `node --test` | ✅ | `dart test --name 'TK-PTR-1'` |
 | TK-PTR-2 | jest in `package.json` picks `jest --json`, for JavaScript and TypeScript | ✅ | `dart test --name 'TK-PTR-2'` |
 | TK-PTR-3 | C, C++ and TypeScript without jest have no runner and say what to configure | ✅ | `dart test --name 'TK-PTR-3'` |
-| TK-PTR-4 | a Dart project runs `dart test`, even with a `test:` step | ✅ | `dart test --name 'TK-PTR-4'` |
+| TK-PTR-4 | a Dart project with a `test/` folder runs `dart test`, even with a `test:` step | ✅ | `dart test --name 'TK-PTR-4'` |
 | TK-PTR-5 | the `test:` step (one command or a list) writes the line protocol | ✅ | `dart test --name 'TK-PTR-5'` |
 | TK-PTR-6 | a `testkit:` section wins over everything, Dart included | ✅ | `dart test --name 'TK-PTR-6'` |
 | TK-PTR-7 | a section without a command, or with an unknown report, is refused with the reason | ✅ | `dart test --name 'TK-PTR-7'` |
@@ -672,6 +672,7 @@ Which runner a project gets (`ProjectTestRunner.resolve`) and how a command runn
 | TK-PTR-12 | a JUnit report at `report-path` is read; an earlier report is deleted first | ✅ | `dart test --name 'TK-PTR-12'` |
 | TK-PTR-13 | a relative project path and a script that changes directory meet at the report file | ✅ | `dart test --name 'TK-PTR-13'` |
 | TK-PTR-14 | the section's defines are not testkit's | ✅ | `dart test --name 'TK-PTR-14'` |
+| TK-PTR-15 | a Dart project without a `test/` folder has no runner of its own: its families and testers run alone | ✅ | `dart test --name 'TK-PTR-15'` |
 
 ---
 

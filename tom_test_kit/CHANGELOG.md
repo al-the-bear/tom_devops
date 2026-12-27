@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.35.1
+
+### Fixed
+
+- A Dart or Flutter project without a `test/` folder no longer runs
+  `dart test` / `flutter test`, which failed before reporting anything and
+  failed the whole run: the project has no runner of its own, so its families
+  (`examples:`, `conformance:`, `golden:`) and testers run alone; with
+  neither, testkit says the project has no `test/` folder. Test TK-PTR-15.
+
 ## 1.35.0
 
 ### Added
