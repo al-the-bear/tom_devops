@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.31.0
+
+### Added
+
+- Companion-app profiles read `drive-report:` (tom_aibuild_base 0.34.0): the
+  results of a driven file come from the report file its drive command
+  writes (`--file-reporter json:<file>`), so its log keeps the readable
+  reporter's output. TK-FAM-14.
+
 ## 1.30.0
 
 ### Added

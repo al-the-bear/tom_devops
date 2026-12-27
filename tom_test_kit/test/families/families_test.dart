@@ -7,7 +7,7 @@
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
 /// and `platform:` (the container command, closure, Wine's amd64).
 ///
-/// Test IDs: TK-FAM-1..13.
+/// Test IDs: TK-FAM-1..14.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -542,5 +542,42 @@ test-profiles:
     expect(driveNames('test/a_*', 'test/a_test.dart'), isTrue);
     expect(driveNames('a_test.dart', 'test/a_test.dart'), isTrue);
     expect(driveNames('b_test.dart', 'test/a_test.dart'), isFalse);
+  });
+
+  test('TK-FAM-14: drive-report: the results come from the file the drive '
+      'command reports to; its output, readable, stays the log; a file that '
+      'wrote no report reported no test [2026-12-27]', () async {
+    write('drive.sh', _drive);
+    write('test/a_test.dart', '');
+    write('test/quiet_test.dart', '');
+    write('app/.keep', '');
+    write('buildkit.yaml', '''
+test-profiles:
+  app:
+    companion-app:
+      app: app
+      drive: test/*_test.dart
+      drive-command: >-
+        case {base} in quiet*) echo quiet;; *) sh drive.sh {file} >
+        {out}/{base}.result.json; echo "00:01 +1: All tests passed!";; esac
+      drive-report: "{out}/{base}.result.json"
+      logs: testlog/rep_{id}
+      run-id: r
+''');
+    final result = await run(['--baseline', '--profile', 'app']);
+    expect(result.success, isFalse);
+    final res = results();
+    expect(res['a_test works'], 'OK');
+    expect(res['companion-app > drive > test/quiet_test.dart'], 'X');
+    final out = p.join(project.path, 'testlog', 'rep_r');
+    expect(
+      File(p.join(out, 'a_test.log.txt')).readAsStringSync().trim(),
+      '00:01 +1: All tests passed!',
+    );
+    final records = (jsonDecode(
+      File(p.join(out, drivesRecordName)).readAsStringSync(),
+    ) as List).cast<Map<String, Object?>>();
+    expect(records.first['passed'], 1);
+    expect(records.last['passed'], 0);
   });
 }

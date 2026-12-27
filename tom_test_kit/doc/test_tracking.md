@@ -1246,7 +1246,10 @@ that family when `testkit :test --profile <name>` names it:
 **A companion-app run's folder.** Each run writes into `logs:` (default
 `testlog/families/companion_{profile}_{id}`), `{id}` being `run-id:` (default
 `{date}`) or `--run-id`. The drive command may name `{file}`, `{base}` (the
-file's name without `.dart`), `{out}` (the run's folder) and `{id}`. Each
+file's name without `.dart`), `{out}` (the run's folder) and `{id}`. With
+`drive-report:` the command writes its package:test JSON report to that file
+(`--file-reporter json:{out}/{base}.result.json`) and testkit reads the
+results from there: the file's log keeps the readable reporter's output. Each
 file's output goes to `{out}/<base>.log.txt`; a file the idle watchdog or the
 wall-clock limit stops gets the line `== testkit: killed after <n>s without
 output ==` (or `... in all ==`) at the end of its log, and `{out}/drives.json`

@@ -395,7 +395,12 @@ Future<TestRunResults?> runCompanionApp(
       File(
         p.join(out, '$base.log.txt'),
       ).writeAsStringSync('${r.stdout}${r.stderr}$killedNote');
-      final parsed = DartTestParser.parseJsonOutput(lines);
+      final report = _reportLines(app, projectPath, {
+        ...values,
+        'file': file,
+        'base': base,
+      });
+      final parsed = DartTestParser.parseJsonOutput(report ?? lines);
       if (parsed.totalTests > 0) drives.add((base, parsed));
       records.add({
         'file': file,
@@ -442,6 +447,22 @@ Future<TestRunResults?> runCompanionApp(
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
+
+/// The lines of [app]'s `drive-report:` for one driven file ([values] fill
+/// its words), relative to [projectPath]; empty when the command wrote none;
+/// null when the app has no drive report (the command reports on stdout).
+List<String>? _reportLines(
+  CompanionApp app,
+  String projectPath,
+  Map<String, String> values,
+) {
+  final report = app.driveReport;
+  if (report == null) return null;
+  final file = File(
+    p.normalize(p.join(projectPath, fillFamilyPlaceholders(report, values))),
+  );
+  return file.existsSync() ? file.readAsLinesSync() : const [];
+}
 
 /// The record of a companion-app run's driven files, in its log folder.
 const drivesRecordName = 'drives.json';
