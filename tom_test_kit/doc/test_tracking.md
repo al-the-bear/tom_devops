@@ -1228,7 +1228,10 @@ testkit :test --family none                  # the project's own tests only
 exactly once), runs every runner the parity table names for that file (a file
 the table does not name: every runner) and requires every one of them to fail:
 a runner that stays green does not read the file, a skipped one proves nothing;
-both fail the gate. The corpus is restored whatever happens.
+both fail the gate. `--runner <name>` (repeatable, comma-separated) names the
+runners instead of the table, for a case of the file that more runners read
+than the table names; one the `conformance:` section does not declare is
+refused. The corpus is restored whatever happens.
 
 ```bash
 testkit :parity --file editor_cases.json --from '"expect": "2\.0"' --to '"expect": "2"'

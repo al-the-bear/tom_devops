@@ -7,7 +7,7 @@
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
 /// and `platform:` (the container command, closure, Wine's amd64).
 ///
-/// Test IDs: TK-FAM-1..15.
+/// Test IDs: TK-FAM-1..16.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -164,6 +164,39 @@ conformance:
     expect(twice.error, contains('matches 2 time(s)'));
   });
 
+  test('TK-FAM-16: --runner names the runners the parity gate requires to '
+      'fail, in place of the parity table; an unknown one is refused '
+      '[2026-12-28]', () async {
+    conformanceProject();
+    Future<ItemResult> parity(List<String> extra) => ParityExecutor().execute(
+      context(),
+      _parse([
+        ':parity',
+        '--file',
+        'cases.json',
+        '--from',
+        '"want": 1',
+        '--to',
+        '"want": 9',
+        ...extra,
+      ]),
+    );
+    // The table names a and b for cases.json; --runner b alone runs only b.
+    final one = await parity(['--runner', 'b']);
+    expect(one.success, isTrue, reason: one.error);
+    expect(one.message, 'parity: b read cases.json');
+    final unknown = await parity(['--runner', 'b', '--runner', 'z']);
+    expect(unknown.success, isFalse);
+    expect(
+      unknown.error,
+      contains('z is no runner of the conformance section'),
+    );
+    expect(
+      File(p.join(project.path, 'corpus/cases.json')).readAsStringSync(),
+      '{"want": 1}\n',
+    );
+  });
+
   test('TK-FAM-3: golden logs are compared byte for byte with the '
       'reference writer\'s [2026-12-25]', () async {
     write('buildkit.yaml', '''
@@ -184,9 +217,8 @@ golden:
       'golden > go': 'X',
       'golden > rust': 'X',
     });
-    final log = File(
-      p.join(project.path, 'testlog/families/golden_go.log'),
-    ).existsSync();
+    final log = File(p.join(project.path, 'testlog/families/golden_go.log'))
+        .existsSync();
     expect(log, isTrue);
   });
 
@@ -413,10 +445,10 @@ test-profiles:
     expect(linux.passedTests, 1);
     final out = p.join(project.path, 'testlog/families/platform_linux');
     expect(File(p.join(out, 'prep.txt')).readAsStringSync(), 'prepared\n');
-    expect(
-      File(p.join(out, 'closure.txt')).readAsLinesSync(),
-      ['.', '../${p.basename(q.path)}'],
-    );
+    expect(File(p.join(out, 'closure.txt')).readAsLinesSync(), [
+      '.',
+      '../${p.basename(q.path)}',
+    ]);
     final win = await runPlatform(
       project.path,
       'windows',
@@ -430,9 +462,8 @@ test-profiles:
       docker: docker,
     );
     expect(win.passedTests, 1);
-    final calls = File(
-      p.join(project.path, 'docker_calls.txt'),
-    ).readAsLinesSync();
+    final calls = File(p.join(project.path, 'docker_calls.txt'))
+        .readAsLinesSync();
     expect(calls[0], startsWith('run --rm -v '));
     expect(
       calls[0],
@@ -482,15 +513,17 @@ test-profiles:
     expect(runner!.label, 'family platform');
   });
 
-  test('TK-FAM-13: --drive narrows a companion app to the files it names; '
-      '--run-id and logs: place the run; the drive command sees {base}; '
-      'drives.json records each file, a killed one marked [2026-12-27]', () async {
-    write('drive.sh', _drive);
-    for (final name in ['a', 'b', 'c', 'slow']) {
-      write('test/${name}_test.dart', '');
-    }
-    write('app/.keep', '');
-    write('buildkit.yaml', '''
+  test(
+    'TK-FAM-13: --drive narrows a companion app to the files it names; '
+    '--run-id and logs: place the run; the drive command sees {base}; '
+    'drives.json records each file, a killed one marked [2026-12-27]',
+    () async {
+      write('drive.sh', _drive);
+      for (final name in ['a', 'b', 'c', 'slow']) {
+        write('test/${name}_test.dart', '');
+      }
+      write('app/.keep', '');
+      write('buildkit.yaml', '''
 test-profiles:
   app:
     companion-app:
@@ -501,49 +534,50 @@ test-profiles:
       run-id: "{date}-app"
       logs: testlog/applog_{id}
 ''');
-    final narrowed = await run([
-      '--baseline',
-      '--profile',
-      'app',
-      '--drive',
-      'a_test.dart,test/slow*',
-      '--run-id',
-      'shared',
-    ]);
-    expect(narrowed.success, isFalse);
-    final res = results();
-    expect(res['a_test works'], 'OK');
-    expect(res.keys, isNot(contains('b_test works')));
-    expect(res.keys, isNot(contains('c_test works')));
-    expect(res['companion-app > drive > test/slow_test.dart'], 'X');
-    final out = Directory(p.join(project.path, 'testlog', 'applog_shared'));
-    expect(File(p.join(out.path, 'a_test.copy')).existsSync(), isTrue);
-    expect(
-      File(p.join(out.path, 'slow_test.log.txt')).readAsStringSync(),
-      contains('== testkit: killed after 2s without output =='),
-    );
-    final records = (jsonDecode(
-      File(p.join(out.path, drivesRecordName)).readAsStringSync(),
-    ) as List).cast<Map<String, Object?>>();
-    expect(records.map((r) => r['base']), ['a_test', 'slow_test']);
-    expect(records.first['exitCode'], 0);
-    expect(records.first['killed'], isNull);
-    expect(records.first['passed'], 1);
-    expect(records.last['killed'], 'idle');
+      final narrowed = await run([
+        '--baseline',
+        '--profile',
+        'app',
+        '--drive',
+        'a_test.dart,test/slow*',
+        '--run-id',
+        'shared',
+      ]);
+      expect(narrowed.success, isFalse);
+      final res = results();
+      expect(res['a_test works'], 'OK');
+      expect(res.keys, isNot(contains('b_test works')));
+      expect(res.keys, isNot(contains('c_test works')));
+      expect(res['companion-app > drive > test/slow_test.dart'], 'X');
+      final out = Directory(p.join(project.path, 'testlog', 'applog_shared'));
+      expect(File(p.join(out.path, 'a_test.copy')).existsSync(), isTrue);
+      expect(
+        File(p.join(out.path, 'slow_test.log.txt')).readAsStringSync(),
+        contains('== testkit: killed after 2s without output =='),
+      );
+      final records = (jsonDecode(
+        File(p.join(out.path, drivesRecordName)).readAsStringSync(),
+      ) as List).cast<Map<String, Object?>>();
+      expect(records.map((r) => r['base']), ['a_test', 'slow_test']);
+      expect(records.first['exitCode'], 0);
+      expect(records.first['killed'], isNull);
+      expect(records.first['passed'], 1);
+      expect(records.last['killed'], 'idle');
 
-    TestRunRecording.reset();
-    final none = await run([
-      '--baseline',
-      '--profile',
-      'app',
-      '--drive',
-      'zzz_test.dart',
-    ]);
-    expect(none.success, isFalse);
-    expect(driveNames('test/a_*', 'test/a_test.dart'), isTrue);
-    expect(driveNames('a_test.dart', 'test/a_test.dart'), isTrue);
-    expect(driveNames('b_test.dart', 'test/a_test.dart'), isFalse);
-  });
+      TestRunRecording.reset();
+      final none = await run([
+        '--baseline',
+        '--profile',
+        'app',
+        '--drive',
+        'zzz_test.dart',
+      ]);
+      expect(none.success, isFalse);
+      expect(driveNames('test/a_*', 'test/a_test.dart'), isTrue);
+      expect(driveNames('a_test.dart', 'test/a_test.dart'), isTrue);
+      expect(driveNames('b_test.dart', 'test/a_test.dart'), isFalse);
+    },
+  );
 
   test('TK-FAM-14: drive-report: the results come from the file the drive '
       'command reports to; its output, readable, stays the log; a file that '
@@ -615,17 +649,16 @@ test-profiles:
       idle-timeout: 2s
 ''');
     await run(['--baseline', '--profile', 'app']);
-    final folders = File(
-      p.join(project.path, 'tmpdirs.txt'),
-    ).readAsLinesSync();
+    final folders = File(p.join(project.path, 'tmpdirs.txt')).readAsLinesSync();
     expect(folders, hasLength(2));
     expect(folders.toSet(), hasLength(2));
     for (final folder in folders) {
       expect(p.basename(folder), startsWith('testkit_drive.'));
       expect(Directory(folder).existsSync(), isFalse, reason: folder);
     }
-    expect(tempFolderEnv('/x'), Platform.isWindows
-        ? {'TEMP': '/x', 'TMP': '/x'}
-        : {'TMPDIR': '/x'});
+    expect(
+      tempFolderEnv('/x'),
+      Platform.isWindows ? {'TEMP': '/x', 'TMP': '/x'} : {'TMPDIR': '/x'},
+    );
   }, skip: Platform.isWindows ? 'the drive script is a POSIX shell' : false);
 }

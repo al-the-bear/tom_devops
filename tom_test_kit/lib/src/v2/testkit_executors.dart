@@ -73,9 +73,10 @@ String? _getString(Map<String, dynamic> opts, String name) {
   return opts[name] as String?;
 }
 
-/// The files `--drive` names (repeatable, comma-separated).
-List<String> _driveNames(Map<String, dynamic> opts) => [
-  for (final v in switch (opts['drive']) {
+/// The values of the repeatable, comma-separated option [name] (`--drive`,
+/// `--runner`).
+List<String> _listOption(Map<String, dynamic> opts, String name) => [
+  for (final v in switch (opts[name]) {
     final List<Object?> l => l,
     final String s => [s],
     _ => const <Object?>[],
@@ -159,7 +160,7 @@ Future<ItemResult> _withProfiles(
       projectKey: _projectKey(context.path),
       keepServices: _getFlag(opts, 'services-keep'),
       verbose: args.verbose,
-      drive: _driveNames(opts),
+      drive: _listOption(opts, 'drive'),
       runId: switch (opts['run-id']) {
         final String id when id.isNotEmpty => id,
         _ => null,
@@ -610,12 +611,14 @@ class ParityExecutor extends CommandExecutor {
         message: 'no conformance: section',
       );
     }
+    final runners = _listOption(cmdOpts, 'runner');
     final gate = await parityGate(
       context.path,
       conformance,
       file: file,
       from: from,
       to: to,
+      runners: runners.isEmpty ? null : runners,
     );
     if (gate.error != null) return fail(gate.error!);
     final refused = [

@@ -390,6 +390,14 @@ const parityOptions = <OptionDefinition>[
     description: 'Its replacement',
     valueName: 'text',
   ),
+  OptionDefinition.multi(
+    name: 'runner',
+    description:
+        'The runners that must fail, in place of the ones the parity table '
+        'names (repeatable, comma-separated): a case of the file that more '
+        'runners read than the table names',
+    valueName: 'name',
+  ),
 ];
 
 /// The parity gate of a `conformance:` corpus.

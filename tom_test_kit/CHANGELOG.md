@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.35.2
+
+### Added
+
+- `testkit :parity --runner <name>` (repeatable, comma-separated) names the
+  runners that must fail in place of the ones the parity table names, for a
+  case of a corpus file that more runners read than the table names (the
+  DocSpecs-side cases of a file only some runners replay in full); a name the
+  `conformance:` section does not declare is refused. Test TK-FAM-16.
+
 ## 1.35.1
 
 ### Fixed

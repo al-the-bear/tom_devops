@@ -243,8 +243,9 @@ Future<TestRunResults> runConformance(
 }
 
 /// The parity gate: [file] of the corpus has the one match of [from]
-/// replaced by [to], and every runner the parity table names for it must
-/// fail; the corpus is restored whatever happens. The runners that stayed
+/// replaced by [to], and every runner the parity table names for it (or
+/// [runners], when given: a case of a file that more runners read than the
+/// table names for it) must fail; the corpus is restored whatever happens. The runners that stayed
 /// green (they do not read the file), those skipped (their program is
 /// missing: nothing proven), those that went red, or an error.
 Future<
@@ -256,8 +257,23 @@ parityGate(
   required String file,
   required String from,
   required String to,
+  List<String>? runners,
   Map<String, String> env = const {},
 }) async {
+  final unknown = [
+    for (final name in runners ?? const <String>[])
+      if (!config.runners.containsKey(name)) name,
+  ];
+  if (unknown.isNotEmpty) {
+    return (
+      green: <String>[],
+      red: <String>[],
+      skipped: <String>[],
+      error:
+          '${unknown.join(', ')} is no runner of the conformance section '
+          '(${config.runners.keys.join(', ')})',
+    );
+  }
   final corpus = p.normalize(p.absolute(p.join(projectPath, config.corpus)));
   final target = File(p.join(corpus, file));
   if (!target.existsSync()) {
@@ -291,7 +307,7 @@ parityGate(
           'once',
     );
   }
-  final names = config.runnersFor(file);
+  final names = runners ?? config.runnersFor(file);
   final green = <String>[];
   final red = <String>[];
   final skipped = <String>[];
