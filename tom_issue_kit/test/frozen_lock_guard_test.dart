@@ -90,7 +90,15 @@ class _HeldBack {
 
 /// Cached versions FL-2 ignores, by package name. FL-4 fails once one no
 /// longer holds any lock back.
-const Map<String, _HeldBack> _heldBackVersions = <String, _HeldBack>{};
+const Map<String, _HeldBack> _heldBackVersions = <String, _HeldBack>{
+  'tom_aibuild_base': _HeldBack(
+    from: '0.39.0',
+    owner: 'build_tom aib039_alñn-devops-on-aibuild-base-0-39',
+    reason:
+        'tom_test_kit and tom_build_kit 1.104.0 (the tom_build_kit sample) '
+        'constrain ^0.38.0, which a 0.x caret ends below 0.39.0',
+  ),
+};
 
 /// Below this many distinct cached `tom_*` packages, a pass means nothing: the
 /// discriminator can only see a freeze whose newer version is cached here.
@@ -431,7 +439,8 @@ void main() {
             'is the other one — a constraint holding it (hold the range in '
             '`_heldBackVersions`, naming the todo that lifts it), or '
             'unpublished work in the sibling working tree (publish it) — not '
-            'something a re-resolve fixes.\n${offenders.join('\n')}',
+            'something a re-resolve fixes.\n${offenders.join('\n')}\n'
+            '${_lockRepairLines([root])}',
       );
     });
 
@@ -485,3 +494,13 @@ void main() {
     });
   });
 }
+
+/// The end of the FL-2 failure (build_tom lockrep5, root guideline
+/// `checks_and_scripts.md` § 3): a stale lock is a repair, not a todo.
+String _lockRepairLines(Iterable<Directory> repositories) => [
+  'A resolution the repair does not move is HELD: raise the constraint, or '
+      'add a held-back entry naming the todo that lifts it.',
+  for (final repository in repositories)
+    'repair: buildkit :locks --upgrade --path ${repository.path}; '
+        'do not file a todo',
+].join('\n');
