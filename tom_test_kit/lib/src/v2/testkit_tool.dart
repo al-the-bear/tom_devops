@@ -13,6 +13,14 @@ import '../version.versioner.dart';
 
 /// Options for :baseline command.
 const baselineOptions = <OptionDefinition>[
+  OptionDefinition.flag(
+    name: 'no-lock-repair',
+    description:
+        'Do not repair the repository\'s library locks first (by default a '
+        'stale tom_* resolution against pub.dev gets pub upgrade '
+        '--unlock-transitive of it before the tests run; tracked locks are '
+        'only reported)',
+  ),
   OptionDefinition.option(
     name: 'comment',
     abbr: 'c',
@@ -76,6 +84,14 @@ const baselineOptions = <OptionDefinition>[
 
 /// Options for :test command.
 const testOptions = <OptionDefinition>[
+  OptionDefinition.flag(
+    name: 'no-lock-repair',
+    description:
+        'Do not repair the repository\'s library locks first (by default a '
+        'stale tom_* resolution against pub.dev gets pub upgrade '
+        '--unlock-transitive of it before the tests run; tracked locks are '
+        'only reported)',
+  ),
   OptionDefinition.option(
     name: 'comment',
     abbr: 'c',

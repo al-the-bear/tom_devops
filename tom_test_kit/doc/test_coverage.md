@@ -898,3 +898,18 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | TK-EF-3 | a failing build and a glob that matches no file run no test | ✅ | `dart test --name 'TK-EF-3'` |
 | TK-EF-4 | `each:` wins over the `test:` step and a Dart project's `dart test` | ✅ | `dart test --name 'TK-EF-4'` |
 | TK-EF-5 | a tester with `each:` (and its `build:` and `env:`) runs after the project's runner, its runs recorded in the same run; a bad tester entry is refused | ✅ | `dart test --name 'TK-EF-5'` |
+
+## 43. Lock repair before a run
+
+**Test file:** `test/runner/lock_repair_step_test.dart` — **ID prefix `TK-LRS`**
+
+`:test` / `:baseline` repair the tested project's repository's stale library locks first (a recorded pub.dev index and a stub pub on a temporary repository).
+
+| ID | Feature | Status | How to Test |
+| --- | --- | --- | --- |
+| TK-LRS-1 | a stale library lock of the repository moves with `pub upgrade --unlock-transitive` of its stale `tom_*` package; one summary line names the move | ✅ | `dart test --name 'TK-LRS-1'` |
+| TK-LRS-2 | a tracked lock is reported with its repair command and never moved | ✅ | `dart test --name 'TK-LRS-2'` |
+| TK-LRS-3 | once per repository and run; a nested clone's locks belong to it | ✅ | `dart test --name 'TK-LRS-3'` |
+| TK-LRS-4 | offline the step is skipped and says so; outside a repository it does nothing | ✅ | `dart test --name 'TK-LRS-4'` |
+| TK-LRS-5 | a dry run plans and moves nothing | ✅ | `dart test --name 'TK-LRS-5'` |
+| TK-LRS-6 | `--no-lock-repair` is an option of `:test` and `:baseline` | ✅ | `dart test --name 'TK-LRS-6'` |

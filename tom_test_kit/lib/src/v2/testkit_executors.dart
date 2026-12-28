@@ -22,6 +22,7 @@ import '../tracking/fuzz_command.dart';
 import '../tracking/history_command.dart';
 import '../mutation/mutations_command.dart';
 import '../profiles/profile_run.dart';
+import '../runner/lock_repair_step.dart';
 import '../runner/project_test_runner.dart';
 import '../tracking/run_recording.dart';
 import '../tracking/lastdiff_command.dart';
@@ -228,9 +229,18 @@ String? _profileComment(String? comment, ProfileRun? profile) =>
 
 /// Executor for :baseline command.
 class BaselineExecutor extends CommandExecutor {
+  /// [lockRepair]: the repair before the run (tests hand one with stubs).
+  BaselineExecutor({LockRepairStep? lockRepair})
+    : _lockRepair = lockRepair ?? LockRepairStep();
+
+  final LockRepairStep _lockRepair;
+
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
     final cmdOpts = _optionsFor(args, 'baseline');
+    if (!lockRepairOff(args)) {
+      await _lockRepair.run(context.path, dryRun: args.dryRun);
+    }
     if (args.dryRun) {
       final outputPath =
           _getString(cmdOpts, 'file') ?? 'testlog/baseline_<timestamp>.csv';
@@ -279,9 +289,18 @@ class BaselineExecutor extends CommandExecutor {
 
 /// Executor for :test command.
 class TestExecutor extends CommandExecutor {
+  /// [lockRepair]: the repair before the run (tests hand one with stubs).
+  TestExecutor({LockRepairStep? lockRepair})
+    : _lockRepair = lockRepair ?? LockRepairStep();
+
+  final LockRepairStep _lockRepair;
+
   @override
   Future<ItemResult> execute(CommandContext context, CliArgs args) async {
     final cmdOpts = _optionsFor(args, 'test');
+    if (!lockRepairOff(args)) {
+      await _lockRepair.run(context.path, dryRun: args.dryRun);
+    }
     if (args.dryRun) {
       final opts = <String>[];
       if (_getFlag(cmdOpts, 'baseline')) opts.add('--baseline');

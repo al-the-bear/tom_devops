@@ -270,19 +270,43 @@ Creates a new baseline tracking file by running `dart test` and capturing all te
 
 **Process:**
 
-1. Checks that the pub cache can supply every package the project has locked,
+1. Repairs the repository's stale library locks ([Lock repair before a run](#lock-repair-before-a-run))
+2. Checks that the pub cache can supply every package the project has locked,
    and stops naming them if it cannot (see below)
-2. Runs `dart test --reporter json` to capture structured output
-3. Saves raw JSON to `testlog/last_testrun.json`
-4. Parses test descriptions for IDs, creation dates, and expected outcomes
-5. Creates `testlog/baseline_<MMDD_HHMM>.csv` with metadata columns and one result column
-6. Sorts tests by the standard sorting order
+3. Runs `dart test --reporter json` to capture structured output
+4. Saves raw JSON to `testlog/last_testrun.json`
+5. Parses test descriptions for IDs, creation dates, and expected outcomes
+6. Creates `testlog/baseline_<MMDD_HHMM>.csv` with metadata columns and one result column
+7. Sorts tests by the standard sorting order
 
 **A locked package the pub cache cannot supply stops the run.** It is not a
 resolution error — `dart pub get` reports success, because the lock is
 satisfiable — so without this check it arrives as `Undefined name` at every use
 site and reads as an API renamed upstream. testkit stats every hosted lock entry
 first and names what is missing, with the path and the repair.
+
+### Lock repair before a run
+
+A library keeps its `pubspec.lock` ignored, so each host's lock freezes where it
+was resolved: a new `tom_*` release reaches a host only when someone upgrades
+there, and the frozen-lock guards of a suite go red for locks nobody moved.
+`:test` and `:baseline` therefore repair the **library** locks of the tested
+project's repository first (the repository holding the project; a nested clone's
+locks are its own), once per repository and run: each lock with a `tom_*`
+resolution behind the newest version on pub.dev that its constraints allow gets
+`dart|flutter pub upgrade --unlock-transitive <those packages>` (tom_aibuild_base's
+lock repair; nothing else moves, never `--major-versions`). One summary line
+follows, e.g. `locks: 1 moved, 0 held in tom_ai/devops (tom_test_kit: tom_build_base 2.79.0 -> 2.81.0)`.
+
+- A **tracked** lock (an application's) is never moved, since that needs a
+  commit; a stale one is reported with its repair:
+  `locks: tracked <package>/pubspec.lock is stale (...), not moved: buildkit :locks --upgrade --path <package>, then commit it`.
+- A resolution that cannot move is counted as **held**; a failed upgrade is named
+  with pub's last line. Neither stops the run.
+- **Offline** (pub.dev cannot be read) the step is skipped and says so:
+  `locks: skipped in <repository>, not measured (...)`.
+- With `--dry-run` the summary lists what would move (`locks: <n> to move, ...,
+  dry run`); `--no-lock-repair` turns the step off.
 
 **A run that measured nothing writes no baseline.** If no test ran, or a test
 file failed to load (an import that does not resolve, a compile error), the
@@ -309,6 +333,7 @@ with the failing test as `X`, and the command exits 1 (see
 | `--drive=<file>` | Only these files of a companion-app profile's `drive:` (a path, a file name or a glob of either; repeatable) |
 | `--run-id=<id>` | The run id of a companion-app profile (its log folder's `{id}`), instead of its `run-id:`; two runs given the same id share the folder |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
+| `--no-lock-repair` | Do not repair the repository's stale library locks first ([Lock repair before a run](#lock-repair-before-a-run)) |
 
 **Examples:**
 
@@ -328,13 +353,14 @@ Runs `dart test` and appends a new result column to the most recent tracking fil
 **Process:**
 
 1. Finds the most recent `baseline_*.csv` file in the project's `testlog/` directory
-2. Checks that the pub cache can supply every package the project has locked
-3. Runs `dart test --reporter json` to capture structured output
-4. Saves raw JSON to `testlog/last_testrun.json`
-5. Parses results and appends a new column with timestamp header
-6. New tests (not in the tracking file) are added as new rows
-7. Missing tests (in tracking file but not in run) are marked as absent (`--`)
-8. Re-sorts rows by the standard sorting order based on the latest results
+2. Repairs the repository's stale library locks ([Lock repair before a run](#lock-repair-before-a-run))
+3. Checks that the pub cache can supply every package the project has locked
+4. Runs `dart test --reporter json` to capture structured output
+5. Saves raw JSON to `testlog/last_testrun.json`
+6. Parses results and appends a new column with timestamp header
+7. New tests (not in the tracking file) are added as new rows
+8. Missing tests (in tracking file but not in run) are marked as absent (`--`)
+9. Re-sorts rows by the standard sorting order based on the latest results
 
 **Runs that cannot be trusted fail.** A run in which no test ran records no
 column and exits non-zero. A run in which a test file failed to load records
@@ -358,6 +384,7 @@ smaller suite. A failing test is recorded as `X`, and the command exits 1, as
 | `--drive=<file>` | Only these files of a companion-app profile's `drive:` (a path, a file name or a glob of either; repeatable) |
 | `--run-id=<id>` | The run id of a companion-app profile (its log folder's `{id}`), instead of its `run-id:`; two runs given the same id share the folder |
 | `--test-args=<args>` | Additional arguments passed to `dart test` |
+| `--no-lock-repair` | Do not repair the repository's stale library locks first ([Lock repair before a run](#lock-repair-before-a-run)) |
 
 **Test args:** Arguments are passed through to `dart test`. testkit always adds `--reporter json` internally. Forbidden args (will be rejected): `--reporter`, `--file-reporter`, `--pause-after-load`, `--debug`.
 

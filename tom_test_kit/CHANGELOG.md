@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.36.0
+
+### Added
+
+- `:test` and `:baseline` repair the tested project's repository's stale
+  library locks before they run (tom_aibuild_base's lock repair,
+  `pub upgrade --unlock-transitive <the stale tom_* packages>`), once per
+  repository and run, with one summary line
+  `locks: <n> moved, <m> held in <repository>`. A tracked lock is never moved,
+  a stale one is reported with its repair command; offline the step is
+  skipped and says so; `--no-lock-repair` turns it off. Requires
+  tom_aibuild_base 0.38.0. TK-LRS-1..6.
+
 ## 1.35.2
 
 ### Added
