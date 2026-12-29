@@ -83,7 +83,7 @@ class QuestIssue {
   final String? mirrorNote;
 }
 
-/// How an id resolves (§ 4.6).
+/// How an id resolves.
 class IssueResolution {
   const IssueResolution._({this.issue, this.retiredQuest, this.error});
 
@@ -558,7 +558,7 @@ class QuestIssueService {
 
   /// Records a scan of issue [id]'s tests: for each project of [idsByProject]
   /// its entry's `ids` (sorted) and `scanned` [at]; a project without an
-  /// entry gets one (§ 6.3).
+  /// entry gets one.
   Future<QuestIssue> recordScan(
     String id,
     Map<String, List<String>> idsByProject,

@@ -26,6 +26,7 @@ This document defines the issue tracking process supported by Tom Issue Kit's `i
 18. [Initial Setup from Existing Codebase](#initial-setup-from-existing-codebase)
 19. [Configuration](#configuration)
 20. [Project Traversal](#project-traversal)
+21. [Related Documentation](#related-documentation)
 
 ---
 

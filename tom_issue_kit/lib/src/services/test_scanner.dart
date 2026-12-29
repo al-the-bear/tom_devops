@@ -167,7 +167,7 @@ final RegExp _regularId = RegExp('^$_regularPattern\$');
 /// The parts of a test ID.
 typedef TestIdParts = ({String prefix, String? issueId, String part});
 
-/// [id]'s parts (§ 6.1): an issue-linked ID's issue ID and module part, a
+/// [id]'s parts: an issue-linked ID's issue ID and module part, a
 /// regular ID's first segment and the rest; null when [id] is no test ID.
 TestIdParts? parseTestId(String id) {
   final linked = _linkedId.firstMatch(id);

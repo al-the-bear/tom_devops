@@ -1,5 +1,5 @@
-/// The lock repair `:test` and `:baseline` run before the tests
-/// (lock_currency_proposal § 4.3): library locks are gitignored and freeze
+/// The lock repair `:test` and `:baseline` run before the tests:
+/// library locks are gitignored and freeze
 /// per machine, so a `tom_*` release reaches a host only when someone
 /// upgrades there. This step heals the tested project's repository the first
 /// time a suite runs there after a release, with tom_aibuild_base's targeted

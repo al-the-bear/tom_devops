@@ -55,6 +55,7 @@ For the underlying concepts, architecture, and design principles, see [Issue Tra
    - [`:validate`](#validate)
    - [`:verify`](#verify)
    - [`:wontfix`](#wontfix)
+3. [Related Documentation](#related-documentation)
 ---
 
 ## Introduction

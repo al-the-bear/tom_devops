@@ -1,5 +1,5 @@
 /// `:test` / `:baseline` repair the tested project's repository's library
-/// locks before they run (build_tom lockrep3, lock_currency_proposal § 4.3):
+/// locks before they run (build_tom lockrep3):
 /// stale `tom_*` resolutions get tom_aibuild_base's targeted repair, a
 /// tracked lock is reported and never moved, one summary line, once per
 /// repository and run; offline it is skipped and says so; a nested clone's

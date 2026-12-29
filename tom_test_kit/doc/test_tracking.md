@@ -20,9 +20,15 @@ Known failures (a passing test recorded as `--`, a test failing only under load,
 7. [Flutter Packages](#flutter-packages)
 8. [Line Coverage](#line-coverage)
 9. [Exit Code](#exit-code)
-10. [Test Profiles](#test-profiles)
-11. [Test Families](#test-families)
-12. [Other Languages](#other-languages)
+10. [Common Options](#common-options)
+11. [Output Formats](#output-formats)
+12. [Project Traversal](#project-traversal)
+13. [TUI Mode](#tui-mode)
+14. [Help System](#help-system)
+15. [Related Documentation](#related-documentation)
+16. [Test Profiles](#test-profiles)
+17. [Test Families](#test-families)
+18. [Other Languages](#other-languages)
 
 ---
 

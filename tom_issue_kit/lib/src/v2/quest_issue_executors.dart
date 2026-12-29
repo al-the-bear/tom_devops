@@ -861,7 +861,7 @@ class RenameIssueExecutor extends _QuestIssueExecutor {
       );
     }
     final issue = await issues.renameIssue(oldId, newId);
-    // The tests' ids in code follow (§ 4.2), file by file.
+    // The tests' ids in code follow, file by file.
     final byFile = <String, List<TestIdMatch>>{};
     for (final (t, _) in tests) {
       (byFile[t.filePath] ??= []).add(t);
