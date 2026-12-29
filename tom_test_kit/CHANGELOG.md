@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.37.0
+
+### Changed
+
+- On tom_aibuild_base 0.49.0: the lock repair before `:test` and `:baseline`
+  also moves a stale `tom_*` resolution whose newer version needs a
+  third-party dependency newer than the lock resolves, when nothing outside
+  what `pub upgrade --unlock-transitive` frees keeps that dependency (it was
+  reported held and left).
+
 ## 1.36.0
 
 ### Added
