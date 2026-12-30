@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.37.1
+
+### Changed
+
+- On tom_aibuild_base ^0.52.0 (was ^0.49.0, which a 0.x caret ends below
+  0.50.0): testkit now resolves the same tom_aibuild_base as buildkit; the
+  lock repair before `:test` and `:baseline` is unchanged (build_tom
+  aib039).
+
 ## 1.37.0
 
 ### Changed

@@ -90,15 +90,7 @@ class _HeldBack {
 
 /// Cached versions FL-2 ignores, by package name. FL-4 fails once one no
 /// longer holds any lock back.
-const Map<String, _HeldBack> _heldBackVersions = <String, _HeldBack>{
-  'tom_aibuild_base': _HeldBack(
-    from: '0.39.0',
-    owner: 'build_tom aib039_alñn-devops-on-aibuild-base-0-39',
-    reason:
-        'tom_test_kit and tom_build_kit 1.104.0 (the tom_build_kit sample) '
-        'constrain ^0.38.0, which a 0.x caret ends below 0.39.0',
-  ),
-};
+const Map<String, _HeldBack> _heldBackVersions = <String, _HeldBack>{};
 
 /// Below this many distinct cached `tom_*` packages, a pass means nothing: the
 /// discriminator can only see a freeze whose newer version is cached here.
