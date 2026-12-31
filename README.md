@@ -49,8 +49,6 @@ toolchain. From there, the
 - **Talk to GitHub** — `issuekit` and the samples use the typed GitHub API
   client [`tom_github_api`](../basics/tom_github_api/), which lives in the
   basics layer beside git in pure Dart ([`tom_git`](../basics/tom_git/)).
-- **Ship to the cloud** — model and execute multi-target deployments
-  (`tom_deploy`, `tom_deploy_tools`).
 - **Turn Markdown into documents** — convert Markdown straight to PDF
   (`md2pdf`).
 
@@ -58,7 +56,7 @@ toolchain. From there, the
 
 ## How the packages fit together
 
-Tom DevOps splits into three concern areas. Read this framing before the
+Tom DevOps splits into two concern areas. Read this framing before the
 component tables so the inventory makes sense:
 
 - **CLI kits** — the day-to-day developer tools: test tracking
@@ -66,8 +64,6 @@ component tables so the inventory makes sense:
   command driven by `tom_build_base`. The build orchestrator itself —
   `buildkit` (`tom_build_kit`) — now lives in the basics layer alongside its
   framework; see [`tom_ai/basics/tom_build_kit`](../basics/tom_build_kit/).
-- **Deployment** — the multi-cloud deployment model (`tom_deploy`) and its CLI
-  front end (`tom_deploy_tools`).
 - **Doc conversion** — the Markdown-to-PDF converter (`tom_md2pdf`) that
   produces reference PDFs from the workspace's docs.
 
@@ -76,6 +72,12 @@ retired: their last state is in the private `tom_archived` repository
 (`code/261129_tom-build-stack-a-packages`). What they were is described in the
 tom_deploy quest's `archived_tom_build_stack/README.md`.
 
+Deployment is not part of Tom DevOps: the tom_deploy quest plans it as a
+repository of its own, `tom_ai/deploy` (packaging, deployment and publishing,
+with the CLI `deploykit`). The placeholder packages `tom_deploy` and
+`tom_deploy_tools` that were reserved here are retired; their last state is in
+`tom_archived` (`code/261231_dpfound4-tom-deploy-skeletons`).
+
 ```
                     ┌──────────────────────────────────┐
                     │   tom_build_base (basics layer)   │
@@ -83,14 +85,14 @@ tom_deploy quest's `archived_tom_build_stack/README.md`.
                     │   traversal, pipelines, config    │
                     └─────────────────┬─────────────────┘
                                       │ every tool builds on it
-             ┌────────────────────────┼─────────────────┐
-             │                        │                 │
-    ┌────────┴───────┐         ┌──────┴──────┐   ┌──────┴──────┐
-    │ CLI kits       │         │ Deployment  │   │ Doc         │
-    │ tom_test_kit   │         │ tom_deploy  │   │ conversion  │
-    │ tom_issue_kit  │         │ tom_deploy_ │   │ tom_md2pdf  │
-    │ tom_fuzz       │         │  tools      │   │             │
-    └────────────────┘         └─────────────┘   └─────────────┘
+                      ┌───────────────┴───────────────┐
+                      │                               │
+             ┌────────┴───────┐               ┌───────┴───────┐
+             │ CLI kits       │               │ Doc           │
+             │ tom_test_kit   │               │ conversion    │
+             │ tom_issue_kit  │               │ tom_md2pdf    │
+             │ tom_fuzz       │               │               │
+             └────────────────┘               └───────────────┘
 ```
 
 ---
@@ -108,13 +110,6 @@ packages show `—`.
 | [`tom_test_kit`](tom_test_kit/) | Test result tracking — baseline / test / diff workflow with an optional TUI. | `testkit` |
 | [`tom_issue_kit`](tom_issue_kit/) | Issue tracking CLI — create, analyze, assign and verify issues with test linkage. | `issuekit` |
 | [`tom_fuzz`](tom_fuzz/) | Fuzzing harness for parsers of untrusted input — seeded mutation, crash/timeout/memory detection, replayable failures; campaigns run by `testkit :fuzz`. | — (library) |
-
-### Deployment
-
-| Package | What it is | Binary |
-| ------- | ---------- | ------ |
-| [`tom_deploy`](tom_deploy/) | Multi-cloud deployment model for server and web applications. | — |
-| [`tom_deploy_tools`](tom_deploy_tools/) | Command-line front end that drives `tom_deploy` deployments. | `tom_deploy_tools` |
 
 ### Doc conversion
 
@@ -168,9 +163,8 @@ each. Ordered from first contact to advanced toolchain use:
 | 3 | `tom_test_kit_sample` *(planned)* | The baseline → test → diff tracking workflow on a small fixture project. |
 | 4 | `tom_issue_kit_sample` *(planned)* | The issue create / analyze / verify flow against a mock backend. |
 | 5 | `tom_md2pdf_sample` *(planned)* | Converting Markdown to PDF (md2pdf). |
-| 6 | `tom_deploy_sample` *(planned)* | Modelling a deployment with `tom_deploy` / `tom_deploy_tools` against a local target. |
 
-> Sample 1 (`tom_github_api_sample`) is the confirmed flagship; samples 2–6 are
+> Sample 1 (`tom_github_api_sample`) is the confirmed flagship; samples 2–5 are
 > planned and their links are forward references until each sample project
 > lands.
 
@@ -201,9 +195,6 @@ tom_ai/devops/
 │   └── doc/                  # test tracking + TUI
 ├── tom_issue_kit/            # issuekit — issue lifecycle + test linkage (CLI kit)
 │   └── doc/                  # issuekit references
-│
-├── tom_deploy/               # multi-cloud deployment model
-├── tom_deploy_tools/         # tom_deploy_tools CLI front end
 │
 ├── tom_md2pdf/               # Markdown → PDF converter (htmltopdfwidgets)
 │

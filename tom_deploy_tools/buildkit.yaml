@@ -1,8 +1,0 @@
-# yaml-language-server: $schema=../../../../../../../.tom/json-schema/buildkit/buildkit.schema.json
-# buildkit configuration of tom_deploy_tools
-
-project_id: DK
-natures: [tom-framework]
-description: >-
-  Deployment CLI tools
-license: BSD-3-Clause

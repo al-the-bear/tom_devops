@@ -25,7 +25,6 @@ const _plannedSamples = <String>[
   'tom_test_kit_sample',
   'tom_issue_kit_sample',
   'tom_md2pdf_sample',
-  'tom_deploy_sample',
 ];
 
 Future<void> main() async {
@@ -59,11 +58,10 @@ Future<void> main() async {
     }
 
     stdout.write('\n- $sample ... ');
-    final result = await Process.run(
-      'dart',
-      ['run', 'example/run_all_examples.dart'],
-      workingDirectory: dir.path,
-    );
+    final result = await Process.run('dart', [
+      'run',
+      'example/run_all_examples.dart',
+    ], workingDirectory: dir.path);
 
     if (result.exitCode == 0) {
       print('PASSED');
