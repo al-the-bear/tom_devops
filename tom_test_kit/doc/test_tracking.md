@@ -1277,7 +1277,7 @@ that family when `testkit :test --profile <name>` names it:
 | --- | --- | --- |
 | `memcheck:` | `memcheck > <target> > sanitizers`, `memcheck > <target> > leaks` | Each target is built; its sanitizer build must exit 0 and print what the plain build prints; the leak checker (`leaks --atExit` on macOS, else valgrind, else LeakSanitizer on Linux) must find nothing |
 | `companion-app:` | `companion-app > build`, `> start`, `> stage > <name>`, each test the driven files report | The app is built and started (ready when its output matches `ready:`), the stages before run, each `drive:` file is run with the drive command under the idle watchdog (`idle-timeout:`) and the wall-clock limit (`timeout:`), the stages after run, the app is stopped |
-| `platform:` | `platform > <profile>` | The image is built (or taken), `prepare:` runs here, then the command runs in the container with the workspace at `/src`, the run's folder at `/check` and the `mounts:`; `os: windows` runs an amd64 container for Wine |
+| `platform:` | `platform > <profile>` | The image is built (or taken), `prepare:` runs here, then the command runs in the container with the workspace at `/src`, the run's folder at `/check` and the `mounts:`; `os: windows` runs an amd64 container for Wine. An image built from the profile's `dockerfile:` (`testkit-<project>-<profile>`) is removed by its name after the run, passed or failed (never a prune or `-f`); its layers stay in the build cache, so the next run builds it quickly. An `image:` the profile names stays |
 
 **A companion-app run's folder.** Each run writes into `logs:` (default
 `testlog/families/companion_{profile}_{id}`), `{id}` being `run-id:` (default

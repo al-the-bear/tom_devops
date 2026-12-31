@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.38.1
+
+### Changed
+
+- A `platform:` test profile removes the image it built from its
+  `dockerfile:` (`testkit-<project>-<profile>`) by its name after the run,
+  passed or failed, with `docker rmi` (never `-f`, never a prune; an image a
+  container still uses stays). The images no longer pile up between runs
+  (0.8-1.7 GB each on mbp); their layers stay in the build cache. An
+  `image:` the profile names is not removed (al_the_bear diskcare11).
+
 ## 1.38.0
 
 ### Added

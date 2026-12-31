@@ -483,6 +483,74 @@ test-profiles:
     expect(calls[2], contains('testkit-p-windows sh -c wine x.exe'));
   });
 
+  test('TK-FAM-18: a platform run removes the image it built, by name, '
+      'after a passing and after a failing run; an image the target names '
+      'is not removed [2026-12-31]', () async {
+    // The fake docker fails `run` when FAIL_RUN is in the command line.
+    write(
+      'docker.sh',
+      'echo "\$@" >> "\$(dirname "\$0")/docker_calls.txt"\n'
+          'case "\$*" in run*FAIL_RUN*) exit 3 ;; esac\n',
+    );
+    Directory(p.join(project.path, 'docker/linux')).createSync(recursive: true);
+    final docker = p.join(project.path, 'docker.sh');
+    Process.runSync('chmod', ['+x', docker]);
+    final callsFile = File(p.join(project.path, 'docker_calls.txt'));
+    List<String> calls() {
+      final lines = callsFile.readAsLinesSync();
+      callsFile.deleteSync();
+      return lines;
+    }
+
+    final passed = await runPlatform(
+      project.path,
+      'linux',
+      const PlatformTarget(
+        os: 'linux',
+        dockerfile: 'docker/linux',
+        command: 'true',
+      ),
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(passed.passedTests, 1);
+    var c = calls();
+    expect(c.first, startsWith('build '));
+    expect(c.last, 'rmi testkit-p-linux');
+    expect(c.where((l) => l.contains('prune')), isEmpty);
+    expect(c.where((l) => l.startsWith('rmi -f')), isEmpty);
+
+    final failed = await runPlatform(
+      project.path,
+      'linux',
+      const PlatformTarget(
+        os: 'linux',
+        dockerfile: 'docker/linux',
+        command: 'FAIL_RUN',
+      ),
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(failed.failedTests, 1);
+    c = calls();
+    expect(c.last, 'rmi testkit-p-linux');
+
+    final pulled = await runPlatform(
+      project.path,
+      'linux',
+      const PlatformTarget(
+        os: 'linux',
+        image: 'debian:bookworm-slim',
+        command: 'true',
+      ),
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(pulled.passedTests, 1);
+    c = calls();
+    expect(c.where((l) => l.startsWith('rmi')), isEmpty);
+  });
+
   test('TK-FAM-17: a platform profile\'s {flutter-version} is the host\'s '
       'Flutter version in build-args and prepare commands; without flutter '
       'on the PATH the profile is skipped with the reason and docker is not '

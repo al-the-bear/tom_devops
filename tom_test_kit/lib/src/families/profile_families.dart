@@ -760,6 +760,16 @@ Future<TestRunResults> runPlatform(
   print('  [platform] ${target.os}: ${target.command}');
   final r = await runFamilyCommand(_shellLine(run), project, env: env);
   transcript.write('\$ ${run.join(' ')}\n${r.stdout}${r.stderr}');
+  if (target.dockerfile != null) {
+    // The image was built for this run only: removed by its name, passed or
+    // failed (never -f, never a prune: an image a container still uses
+    // stays). Its layers stay in the build cache for the next build.
+    final rmi = [docker, 'rmi', image];
+    final removed = await runFamilyCommand(_shellLine(rmi), project, env: env);
+    transcript.write(
+      '\$ ${rmi.join(' ')}\n${removed.stdout}${removed.stderr}',
+    );
+  }
   keep();
   return familyResults('platform', [
     r.ok
