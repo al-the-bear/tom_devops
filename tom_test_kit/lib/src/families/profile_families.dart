@@ -649,6 +649,7 @@ Future<TestRunResults> runPlatform(
   required String projectKey,
   String docker = 'docker',
   Map<String, String> env = const {},
+  String? Function() flutterVersion = hostFlutterVersion,
 }) async {
   final out = p.normalize(
     p.absolute(
@@ -668,6 +669,26 @@ Future<TestRunResults> runPlatform(
     final item = FamilyItem(profile, r, reason: reason);
     _report('platform', item);
     return item;
+  }
+
+  // `{flutter-version}` is read only when the profile uses it: a Dart-only
+  // profile runs on a host without Flutter.
+  const flutterPlaceholder = '{flutter-version}';
+  if ([
+    ...target.prepare,
+    ...target.buildArgs.values,
+  ].any((v) => v.contains(flutterPlaceholder))) {
+    final version = flutterVersion();
+    if (version == null || version.isEmpty) {
+      return familyResults('platform', [
+        result(
+          TestResult.skip,
+          'the profile uses $flutterPlaceholder, but no flutter is on the '
+          'PATH',
+        ),
+      ]);
+    }
+    values['flutter-version'] = version;
   }
 
   final transcript = StringBuffer();
@@ -773,6 +794,25 @@ List<String> pathClosure(String root, List<String> packages) {
     }
   }
   return [for (final x in seen) p.relative(x, from: root)]..sort();
+}
+
+/// This host's Flutter version, as `flutter --version` reports it (its
+/// `frameworkVersion`, e.g. `3.50.3`), or null when no flutter is on the
+/// PATH or its answer cannot be read.
+String? hostFlutterVersion() {
+  final ProcessResult r;
+  try {
+    r = Process.runSync('flutter', [
+      '--version',
+      '--machine',
+    ], runInShell: Platform.isWindows);
+  } on ProcessException {
+    return null;
+  }
+  if (r.exitCode != 0) return null;
+  final text = '${r.stdout}';
+  return RegExp(r'"frameworkVersion"\s*:\s*"([^"]+)"').firstMatch(text)?[1] ??
+      RegExp(r'Flutter (\d+\.\d+\.\d+\S*)').firstMatch(text)?[1];
 }
 
 String _dartVersion() {

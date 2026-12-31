@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.38.0
+
+### Added
+
+- A `platform:` test profile fills `{flutter-version}`, this host's Flutter
+  version as `flutter --version` reports it, in its `prepare` commands and
+  `build-args`, as it fills `{dart-version}`: a Flutter project's image can
+  build from the Flutter release the checkout builds with
+  (`build-args: {FLUTTER_VERSION: "{flutter-version}"}`). It is read only
+  when the profile uses it; without flutter on the PATH such a profile is
+  skipped with the reason. TK-FAM-17 (build_tom flutterver1).
+
 ## 1.37.2
 
 ### Changed

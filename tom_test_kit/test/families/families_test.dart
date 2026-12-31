@@ -7,7 +7,7 @@
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
 /// and `platform:` (the container command, closure, Wine's amd64).
 ///
-/// Test IDs: TK-FAM-1..16.
+/// Test IDs: TK-FAM-1..17.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -481,6 +481,83 @@ test-profiles:
     );
     expect(calls[2], startsWith('run --rm --platform linux/amd64 '));
     expect(calls[2], contains('testkit-p-windows sh -c wine x.exe'));
+  });
+
+  test('TK-FAM-17: a platform profile\'s {flutter-version} is the host\'s '
+      'Flutter version in build-args and prepare commands; without flutter '
+      'on the PATH the profile is skipped with the reason and docker is not '
+      'run; the host\'s version is what flutter --version reports '
+      '[2026-12-31]', () async {
+    write(
+      'docker.sh',
+      r'echo "$@" >> "$(dirname "$0")/docker_calls.txt"'
+          '\n',
+    );
+    Directory(p.join(project.path, 'docker/linux')).createSync(recursive: true);
+    final docker = p.join(project.path, 'docker.sh');
+    Process.runSync('chmod', ['+x', docker]);
+    const target = PlatformTarget(
+      os: 'linux',
+      dockerfile: 'docker/linux',
+      buildArgs: {'FLUTTER_VERSION': '{flutter-version}'},
+      prepare: ['echo {flutter-version} > {out}/flutter.txt'],
+      command: 'flutter --version',
+    );
+    final r = await runPlatform(
+      project.path,
+      'flutter',
+      target,
+      projectKey: 'p',
+      docker: docker,
+      flutterVersion: () => '3.50.3',
+    );
+    expect(r.passedTests, 1);
+    final calls = File(p.join(project.path, 'docker_calls.txt'))
+        .readAsLinesSync();
+    expect(
+      calls[0],
+      startsWith('build -q --build-arg FLUTTER_VERSION=3.50.3 '),
+    );
+    expect(
+      File(
+        p.join(project.path, 'testlog/families/platform_flutter/flutter.txt'),
+      ).readAsStringSync(),
+      '3.50.3\n',
+    );
+
+    File(p.join(project.path, 'docker_calls.txt')).deleteSync();
+    final skipped = await runPlatform(
+      project.path,
+      'flutter',
+      target,
+      projectKey: 'p',
+      docker: docker,
+      flutterVersion: () => null,
+    );
+    expect(skipped.skippedTests, 1);
+    expect(skipped.passedTests, 0);
+    expect(
+      File(p.join(project.path, 'docker_calls.txt')).existsSync(),
+      isFalse,
+    );
+
+    // A profile that does not use it does not need flutter.
+    final dartOnly = await runPlatform(
+      project.path,
+      'dart',
+      const PlatformTarget(os: 'linux', image: 'x', command: 'y'),
+      projectKey: 'p',
+      docker: docker,
+      flutterVersion: () => throw StateError('not asked'),
+    );
+    expect(dartOnly.passedTests, 1);
+
+    final host = Process.runSync('flutter', ['--version']);
+    if (host.exitCode == 0) {
+      final reported = RegExp(r'Flutter (\S+)')
+          .firstMatch('${host.stdout}')![1];
+      expect(hostFlutterVersion(), reported);
+    }
   });
 
   test('TK-FAM-11: a failing container command fails the platform row '
