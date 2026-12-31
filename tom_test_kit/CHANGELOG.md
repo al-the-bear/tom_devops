@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.37.2
+
+### Changed
+
+- On tom_aibuild_base ^0.53.0: the lock repair before `:test` and
+  `:baseline` also refreshes a lock that records a package taken by path at
+  a version its pubspec no longer declares (`pub get`, listed as
+  `<name> <old> -> <new> (path)`), so `pub get --enforce-lockfile` keeps
+  passing after a release of the path package (build_tom pathlocks2).
+
 ## 1.37.1
 
 ### Changed
