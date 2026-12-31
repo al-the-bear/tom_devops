@@ -78,7 +78,7 @@ with the CLI `deploykit`). The placeholder packages `tom_deploy` and
 `tom_deploy_tools` that were reserved here are retired; their last state is in
 `tom_archived` (`code/261231_dpfound4-tom-deploy-skeletons`).
 
-```
+```text
                     ┌──────────────────────────────────┐
                     │   tom_build_base (basics layer)   │
                     │   CLI framework: args, help,      │
@@ -106,7 +106,7 @@ packages show `—`.
 ### CLI kits
 
 | Package | What it is | Binary |
-| ------- | ---------- | ------ |
+| --- | --- | --- |
 | [`tom_test_kit`](tom_test_kit/) | Test result tracking — baseline / test / diff workflow with an optional TUI. | `testkit` |
 | [`tom_issue_kit`](tom_issue_kit/) | Issue tracking CLI — create, analyze, assign and verify issues with test linkage. | `issuekit` |
 | [`tom_fuzz`](tom_fuzz/) | Fuzzing harness for parsers of untrusted input — seeded mutation, crash/timeout/memory detection, replayable failures; campaigns run by `testkit :fuzz`. | — (library) |
@@ -114,7 +114,7 @@ packages show `—`.
 ### Doc conversion
 
 | Package | What it is | Binary |
-| ------- | ---------- | ------ |
+| --- | --- | --- |
 | [`tom_md2pdf`](tom_md2pdf/) | Markdown → PDF converter via htmltopdfwidgets (no system LaTeX needed). | `md_pdf_converter` |
 
 ---
@@ -157,7 +157,7 @@ Runnable, article-grade sample projects live in
 each. Ordered from first contact to advanced toolchain use:
 
 | # | Sample | Demonstrates |
-| - | ------ | ------------ |
+| --- | --- | --- |
 | 1 | [`tom_github_api_sample`](tom_devops_samples/tom_github_api_sample/) | The GitHub REST client end to end: auth, issues, repos, PRs, releases (offline by default). |
 | 2 | [`tom_build_kit_sample`](tom_devops_samples/tom_build_kit_sample/) | Authoring a small build tool / pipeline with buildkit against a fixture workspace. |
 | 3 | `tom_test_kit_sample` *(planned)* | The baseline → test → diff tracking workflow on a small fixture project. |
@@ -175,7 +175,7 @@ each. Ordered from first contact to advanced toolchain use:
 In-package guides beyond the package READMEs:
 
 | Topic | Document |
-| ----- | -------- |
+| --- | --- |
 | testkit — test tracking | [`tom_test_kit/doc/test_tracking.md`](tom_test_kit/doc/test_tracking.md) |
 | testkit — TUI | [`tom_test_kit/doc/tom_test_tui.md`](tom_test_kit/doc/tom_test_tui.md) |
 | issuekit — command reference | [`tom_issue_kit/doc/issuekit_command_reference.md`](tom_issue_kit/doc/issuekit_command_reference.md) |
@@ -185,7 +185,7 @@ In-package guides beyond the package READMEs:
 
 ## Repository layout
 
-```
+```text
 tom_ai/devops/
 ├── README.md                 # this map
 ├── LICENSE.md                # per-package licensing note

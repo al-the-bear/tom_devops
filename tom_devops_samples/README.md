@@ -23,7 +23,7 @@ the sample package; **planned** samples are forward references until their
 project lands.
 
 | # | Sample | Demonstrates |
-| - | ------ | ------------ |
+| --- | --- | --- |
 | 1 | [`tom_github_api_sample`](tom_github_api_sample/) *(flagship)* | The [`tom_github_api`](../../basics/tom_github_api/) REST client end to end: token auth, listing/creating issues, labels, comments, search, and workflow dispatch — offline by default via a mock transport, with opt-in live mode. |
 | 2 | [`tom_build_kit_sample`](tom_build_kit_sample/) *(planned)* | Authoring a small build tool / pipeline with [`buildkit`](../../basics/tom_build_kit/) against a fixture workspace. |
 | 3 | `tom_test_kit_sample` *(planned)* | The baseline → test → diff tracking workflow of [`testkit`](../tom_test_kit/) on a small fixture project. |
@@ -55,7 +55,7 @@ failures:
 dart run run_all_examples.dart
 ```
 
-```
+```text
 ============================================================
 Running all Tom devops samples
 ============================================================
@@ -78,7 +78,7 @@ pre-registered and activate automatically once their package is created.
 
 ## Layout
 
-```
+```text
 tom_devops_samples/
 ├── README.md                 # this index
 ├── analysis_options.yaml     # shared lints; samples include ../analysis_options.yaml
@@ -101,7 +101,7 @@ DevOps samples live **here**. Samples for other parts of the Tom framework have
 their own canonical homes — if you're looking for those:
 
 | Domain | Canonical samples home |
-| ------ | ---------------------- |
+| --- | --- |
 | D4rt interpreter & bridging | [`tom_ai/d4rt/tom_d4rt/example/`](../../d4rt/tom_d4rt/example/) |
 | The devops tools themselves | each tool's own README under [`tom_ai/devops/`](../README.md) |
 
@@ -110,5 +110,5 @@ their own canonical homes — if you're looking for those:
 ## Related
 
 | Link | What's there |
-| ---- | ------------ |
+| --- | --- |
 | [Tom DevOps map](../README.md) | The repository-level index for the whole devops toolchain and its samples learning path. |
