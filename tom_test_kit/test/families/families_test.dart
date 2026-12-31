@@ -7,7 +7,7 @@
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
 /// and `platform:` (the container command, closure, Wine's amd64).
 ///
-/// Test IDs: TK-FAM-1..17.
+/// Test IDs: TK-FAM-1..19.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -408,9 +408,9 @@ test-profiles:
     expect(results(), {'companion-app > start': 'X'});
   });
 
-  test('TK-FAM-10: a platform run builds its image and runs the command '
-      'with the workspace, the run folder and the mounts; Windows runs on '
-      'amd64 [2026-12-25]', () async {
+  test('TK-FAM-10: a platform run without a closure builds its image and '
+      'runs the command with the workspace, the run folder and the mounts; '
+      'Windows runs on amd64 [2026-12-25]', () async {
     write(
       'docker.sh',
       r'echo "$@" >> "$(dirname "$0")/docker_calls.txt"'
@@ -434,7 +434,6 @@ test-profiles:
       const PlatformTarget(
         os: 'linux',
         image: 'debian:bookworm-slim',
-        closure: true,
         prepare: ['echo prepared > {out}/prep.txt'],
         mounts: {'docker': '/platform'},
         command: 'sh /platform/check.sh',
@@ -445,10 +444,7 @@ test-profiles:
     expect(linux.passedTests, 1);
     final out = p.join(project.path, 'testlog/families/platform_linux');
     expect(File(p.join(out, 'prep.txt')).readAsStringSync(), 'prepared\n');
-    expect(File(p.join(out, 'closure.txt')).readAsLinesSync(), [
-      '.',
-      '../${p.basename(q.path)}',
-    ]);
+    expect(File(p.join(out, 'closure.txt')).existsSync(), isFalse);
     final win = await runPlatform(
       project.path,
       'windows',
@@ -481,6 +477,130 @@ test-profiles:
     );
     expect(calls[2], startsWith('run --rm --platform linux/amd64 '));
     expect(calls[2], contains('testkit-p-windows sh -c wine x.exe'));
+  });
+
+  test('TK-FAM-19: with closure: true a platform run mounts nothing: the '
+      'closure (the files git does not ignore, committed build output '
+      'included, and the root markers) is archived on the host and copied '
+      'into the created container with the run folder and the mounts, '
+      'unpacked at /src before the command, /check copied back, the '
+      'container removed after a passing and after a failing run '
+      '[2026-12-31]', () async {
+    // The fake docker answers `create` with a container id, keeps the
+    // archive it is given and leaves a file in /check when it is copied
+    // back; `start` fails when FAIL_START is set.
+    write(
+      'docker.sh',
+      r'''
+echo "$@" >> "$(dirname "$0")/docker_calls.txt"
+case "$1" in
+  create) echo cid1 ;;
+  start) [ -z "$FAIL_START" ] || exit 4 ;;
+  cp) case "$2" in
+        cid1:*) echo from-container > "$3/from_container.txt" ;;
+        *.tar) cp "$2" "$(dirname "$0")/captured.tar" ;;
+      esac ;;
+esac
+''',
+    );
+    final docker = p.join(project.path, 'docker.sh');
+    Process.runSync('chmod', ['+x', docker]);
+    // The workspace ws/ holds the repository ws/r: the package app reaches
+    // lib through a path: dependency; other is no part of the closure.
+    final ws = p.join(project.path, 'ws');
+    void put(String rel, String text) => (File(p.join(ws, rel))
+          ..parent.createSync(recursive: true))
+        .writeAsStringSync(text);
+    put('buildkit_master.yaml', 'name: ws\n');
+    put('r/tom_repository.yaml', 'name: r\n');
+    put('r/app/pubspec.yaml', 'name: app\ndependencies:\n  lib:\n    path: ../lib\n');
+    put('r/app/.gitignore', 'build/\ntestlog/\n');
+    put('r/app/build/out.txt', 'ignored\n');
+    put('r/app/payload/check.sh', 'true\n');
+    put('r/lib/pubspec.yaml', 'name: lib\n');
+    put('r/lib/build/asset.js', 'committed\n');
+    put('r/lib/.gitignore', 'build/\n');
+    put('r/other/pubspec.yaml', 'name: other\n');
+    final repo = p.join(ws, 'r');
+    ProcessResult git(List<String> args) => Process.runSync('git', [
+      '-c',
+      'user.email=t@t',
+      '-c',
+      'user.name=t',
+      ...args,
+    ], workingDirectory: repo);
+    git(['init', '-q']);
+    git(['add', '.']);
+    git(['add', '-f', 'lib/build/asset.js']);
+    git(['commit', '-q', '-m', 'fixture']);
+    put('r/app/new.dart', 'untracked, not ignored\n');
+    final app = p.join(repo, 'app');
+    const target = PlatformTarget(
+      os: 'linux',
+      image: 'debian:bookworm-slim',
+      closure: true,
+      mounts: {'payload': '/platform'},
+      env: {'K': 'v'},
+      command: 'sh /platform/check.sh',
+    );
+    final callsFile = File(p.join(project.path, 'docker_calls.txt'));
+    List<String> calls() {
+      final lines = callsFile.readAsLinesSync();
+      callsFile.deleteSync();
+      return lines;
+    }
+
+    final passed = await runPlatform(app, 'linux', target,
+        projectKey: 'app', docker: docker);
+    expect(passed.passedTests, 1);
+    final out = p.join(app, 'testlog/families/platform_linux');
+    final c = calls();
+    expect(c.where((l) => l.contains('-v ')), isEmpty);
+    expect(c, [
+      'create -e K=v debian:bookworm-slim sh -c mkdir -p /src && tar -xf '
+          '/packages.tar -C /src && rm -f /packages.tar && sh '
+          '/platform/check.sh',
+      'cp ${p.join(app, 'testlog/families/platform_linux.tar')} '
+          'cid1:/packages.tar',
+      'cp $out cid1:/check',
+      'cp ${p.join(app, 'payload')} cid1:/platform',
+      'start -a cid1',
+      'cp cid1:/check/. $out',
+      'rm cid1',
+    ]);
+    final listed = Process.runSync('tar', [
+      '-tf',
+      p.join(project.path, 'captured.tar'),
+    ]);
+    expect(const LineSplitter().convert('${listed.stdout}')..sort(), [
+      'buildkit_master.yaml',
+      'r/app/.gitignore',
+      'r/app/new.dart',
+      'r/app/payload/check.sh',
+      'r/app/pubspec.yaml',
+      'r/lib/.gitignore',
+      'r/lib/build/asset.js',
+      'r/lib/pubspec.yaml',
+      'r/tom_repository.yaml',
+    ]);
+    expect(File(p.join(out, 'closure.txt')).readAsLinesSync(), [
+      'r/app',
+      'r/lib',
+    ]);
+    expect(
+      File(p.join(out, 'from_container.txt')).readAsStringSync(),
+      'from-container\n',
+    );
+    expect(File(p.join(out, 'linux.log')).existsSync(), isTrue);
+    expect(
+      File(p.join(app, 'testlog/families/platform_linux.tar')).existsSync(),
+      isFalse,
+    );
+
+    final failed = await runPlatform(app, 'linux', target,
+        projectKey: 'app', docker: docker, env: const {'FAIL_START': '1'});
+    expect(failed.failedTests, 1);
+    expect(calls().last, 'rm cid1');
   });
 
   test('TK-FAM-18: a platform run removes the image it built, by name, '

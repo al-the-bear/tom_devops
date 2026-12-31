@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.39.0
+
+### Changed
+
+- A `platform:` test profile with `closure: true` mounts nothing from this
+  machine. The closure is archived here: in each folder the files git does
+  not ignore (`git ls-files --cached --others --exclude-standard`, so
+  committed build output stays), plus each repository's
+  `tom_repository.yaml` and the workspace's `buildkit_master.yaml`. The
+  container is created, given the archive as `/packages.tar`, the run's
+  folder as `/check` and the `mounts:` with `docker cp`, and started with
+  the archive unpacked at `/src` before the command; `/check` is copied
+  back after the run and the container removed, passed or failed. On
+  Docker for Mac a read through a bind mount costs a round trip per file:
+  webwork's Workspace browser check read its 6,712 closure files at about
+  two a second, and a container killed while reading the mount could
+  wedge Docker's file sharing (TK-FAM-19; build_tom platfcopy1).
+  `/check/closure.txt` lists the folders relative to `/src`. A profile
+  without `closure` mounts as before.
+
 ## 1.38.1
 
 ### Changed

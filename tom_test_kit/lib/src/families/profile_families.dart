@@ -705,10 +705,16 @@ Future<TestRunResults> runPlatform(
       ]);
     }
   }
-  if (target.closure) {
-    File(
-      p.join(out, 'closure.txt'),
-    ).writeAsStringSync('${pathClosure(root, [project]).join('\n')}\n');
+  // With a closure the container gets copies, never a mount: on Docker for
+  // Mac a read through a bind mount costs a round trip per file.
+  final closure = target.closure
+      ? closureArchive(root, [
+          for (final x in pathClosure(root, [project])) p.join(root, x),
+        ])
+      : null;
+  if (closure != null) {
+    File(p.join(out, 'closure.txt'))
+        .writeAsStringSync('${closure.folders.join('\n')}\n');
   }
   final amd64 = target.os == 'windows'
       ? const ['--platform', 'linux/amd64']
@@ -738,6 +744,61 @@ Future<TestRunResults> runPlatform(
       ]);
     }
   }
+  print('  [platform] ${target.os}: ${target.command}');
+  final r = closure == null
+      ? await _runMounted(
+          docker,
+          target,
+          image!,
+          amd64,
+          root: root,
+          project: project,
+          out: out,
+          env: env,
+          transcript: transcript,
+        )
+      : await _runCopied(
+          docker,
+          target,
+          image!,
+          amd64,
+          closure,
+          project: project,
+          out: out,
+          profile: profile,
+          env: env,
+          transcript: transcript,
+        );
+  if (target.dockerfile != null) {
+    // The image was built for this run only: removed by its name, passed or
+    // failed (never -f, never a prune: an image a container still uses
+    // stays). Its layers stay in the build cache for the next build.
+    final rmi = [docker, 'rmi', image];
+    final removed = await runFamilyCommand(_shellLine(rmi), project, env: env);
+    transcript.write('\$ ${rmi.join(' ')}\n${removed.stdout}${removed.stderr}');
+  }
+  keep();
+  return familyResults('platform', [
+    r.ok
+        ? result(TestResult.ok)
+        : result(TestResult.fail, r.describe('the container command')),
+  ], output: const LineSplitter().convert('${r.stdout}${r.stderr}'));
+}
+
+/// The platform command in a container with the workspace mounted
+/// read-only at `/src`, the run's folder at `/check` and [PlatformTarget.mounts]
+/// mounted read-only: a profile without a closure.
+Future<CommandOutcome> _runMounted(
+  String docker,
+  PlatformTarget target,
+  String image,
+  List<String> amd64, {
+  required String root,
+  required String project,
+  required String out,
+  required Map<String, String> env,
+  required StringBuffer transcript,
+}) async {
   final run = [
     docker,
     'run',
@@ -752,30 +813,178 @@ Future<TestRunResults> runPlatform(
       '${p.normalize(p.join(project, m.key))}:${m.value}:ro',
     ],
     for (final e in target.env.entries) ...['-e', '${e.key}=${e.value}'],
-    image!,
+    image,
     'sh',
     '-c',
     target.command,
   ];
-  print('  [platform] ${target.os}: ${target.command}');
   final r = await runFamilyCommand(_shellLine(run), project, env: env);
   transcript.write('\$ ${run.join(' ')}\n${r.stdout}${r.stderr}');
-  if (target.dockerfile != null) {
-    // The image was built for this run only: removed by its name, passed or
-    // failed (never -f, never a prune: an image a container still uses
-    // stays). Its layers stay in the build cache for the next build.
-    final rmi = [docker, 'rmi', image];
-    final removed = await runFamilyCommand(_shellLine(rmi), project, env: env);
-    transcript.write(
-      '\$ ${rmi.join(' ')}\n${removed.stdout}${removed.stderr}',
-    );
+  return r;
+}
+
+/// Where the closure archive is copied into the container; unpacked at
+/// `/src` before the command runs.
+const platformClosureArchive = '/packages.tar';
+
+/// The platform command in a container that mounts nothing from the host:
+/// created, then given copies (`docker cp`) of the [closure] archive at
+/// [platformClosureArchive], the run's folder at `/check` and each of
+/// [PlatformTarget.mounts]; started with the archive unpacked at `/src`
+/// before the command; `/check` copied back into [out]; removed.
+Future<CommandOutcome> _runCopied(
+  String docker,
+  PlatformTarget target,
+  String image,
+  List<String> amd64,
+  ClosureArchive closure, {
+  required String project,
+  required String out,
+  required String profile,
+  required Map<String, String> env,
+  required StringBuffer transcript,
+}) async {
+  Future<CommandOutcome> step(List<String> args) async {
+    final r = await runFamilyCommand(_shellLine(args), project, env: env);
+    transcript.write('\$ ${args.join(' ')}\n${r.stdout}${r.stderr}');
+    return r;
   }
-  keep();
-  return familyResults('platform', [
-    r.ok
-        ? result(TestResult.ok)
-        : result(TestResult.fail, r.describe('the container command')),
-  ], output: const LineSplitter().convert('${r.stdout}${r.stderr}'));
+
+  // Outside the run's folder, which is copied in whole.
+  final archive = File(p.join(p.dirname(out), 'platform_$profile.tar'));
+  try {
+    final packed = await closure.write(archive.path);
+    if (!packed.ok) return packed;
+    final create = await step([
+      docker,
+      'create',
+      ...amd64,
+      for (final e in target.env.entries) ...['-e', '${e.key}=${e.value}'],
+      image,
+      'sh',
+      '-c',
+      'mkdir -p /src && tar -xf $platformClosureArchive -C /src && '
+          'rm -f $platformClosureArchive && ${target.command}',
+    ]);
+    if (!create.ok) return create;
+    final lines = const LineSplitter().convert(create.stdout.trim());
+    final container = lines.isEmpty ? '' : lines.last.trim();
+    try {
+      final copies = [
+        (archive.path, platformClosureArchive),
+        (out, '/check'),
+        for (final m in target.mounts.entries)
+          (p.normalize(p.join(project, m.key)), m.value),
+      ];
+      for (final (from, to) in copies) {
+        final r = await step([docker, 'cp', from, '$container:$to']);
+        if (!r.ok) return r;
+      }
+      final r = await step([docker, 'start', '-a', container]);
+      await step([docker, 'cp', '$container:/check/.', out]);
+      return r;
+    } finally {
+      await step([docker, 'rm', container]);
+    }
+  } finally {
+    if (archive.existsSync()) archive.deleteSync();
+  }
+}
+
+/// A platform profile's closure as the container gets it: the [folders]
+/// (relative to [base], which is unpacked at `/src`) and the [files] of the
+/// archive, relative to [base].
+class ClosureArchive {
+  const ClosureArchive(this.base, this.folders, this.files);
+
+  final String base;
+  final List<String> folders;
+  final List<String> files;
+
+  /// Writes the archive to [path] with the host's `tar`, without extended
+  /// attributes or macOS metadata files.
+  Future<CommandOutcome> write(String path) async {
+    final list = File('$path.files');
+    try {
+      list.writeAsStringSync(files.map((f) => '$f\u0000').join());
+      final r = await Process.run(
+        'tar',
+        ['--null', '-T', list.path, '--no-xattrs', '-cf', path],
+        workingDirectory: base,
+        environment: const {'COPYFILE_DISABLE': '1'},
+      );
+      return CommandOutcome(r.exitCode, '${r.stdout}', '${r.stderr}');
+    } on ProcessException catch (e) {
+      return CommandOutcome(127, '', 'the closure archive: ${e.message}');
+    } finally {
+      if (list.existsSync()) list.deleteSync();
+    }
+  }
+}
+
+/// The closure archive of [folders] (absolute) in the workspace [root]: in
+/// each folder the files git does not ignore (`git ls-files --cached
+/// --others --exclude-standard`, so committed build output stays; every
+/// file of a folder outside git), plus the markers the suites find their
+/// roots by — each repository's `tom_repository.yaml` and the workspace's
+/// `buildkit_master.yaml`. Its base is [root], or the folder holding [root]
+/// and every closure folder when one lies outside it.
+ClosureArchive closureArchive(String root, List<String> folders) {
+  final absolute = [for (final f in folders) p.normalize(p.absolute(f))];
+  var base = p.normalize(p.absolute(root));
+  for (final f in absolute) {
+    while (!p.equals(base, f) && !p.isWithin(base, f)) {
+      base = p.dirname(base);
+    }
+  }
+  final files = <String>{};
+  void add(String path) {
+    if (!p.isWithin(base, path)) return;
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (type == FileSystemEntityType.file ||
+        type == FileSystemEntityType.link) {
+      files.add(p.posix.joinAll(p.split(p.relative(path, from: base))));
+    }
+  }
+
+  for (final folder in absolute) {
+    final listed = Process.runSync('git', [
+      '-C',
+      folder,
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+    ]);
+    if (listed.exitCode == 0) {
+      for (final f in '${listed.stdout}'.split('\u0000')) {
+        if (f.isNotEmpty) add(p.join(folder, f));
+      }
+      // The repository's top as this path reaches it (git would answer the
+      // resolved path, which a symlinked workspace does not share).
+      for (var dir = folder; ; dir = p.dirname(dir)) {
+        if (FileSystemEntity.typeSync(p.join(dir, '.git')) !=
+            FileSystemEntityType.notFound) {
+          add(p.join(dir, 'tom_repository.yaml'));
+          break;
+        }
+        if (p.equals(dir, base) || p.dirname(dir) == dir) break;
+      }
+    } else if (Directory(folder).existsSync()) {
+      for (final e in Directory(
+        folder,
+      ).listSync(recursive: true, followLinks: false)) {
+        add(e.path);
+      }
+    }
+  }
+  add(p.join(root, 'buildkit_master.yaml'));
+  return ClosureArchive(
+    base,
+    [for (final f in absolute) p.relative(f, from: base)]..sort(),
+    files.toList()..sort(),
+  );
 }
 
 /// The folders, relative to [root], that [packages] reach through `path:`
