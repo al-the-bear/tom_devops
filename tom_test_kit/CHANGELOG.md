@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.40.0
+
+### Added
+
+- Test profiles: `process:` services. A process runs in the background
+  beside the tests (stopped after them: SIGTERM to it and its children,
+  SIGKILL after 5 s) or, with `background: false`, to completion before
+  the next service, its non-zero exit failing the run; its `COMPOSE_PROJECT_NAME`
+  is the profile's Compose project. Readiness takes `port:` (a port that
+  accepts) and `log:` (a line the process printed) beside `http:` and
+  `eval:`; a process that exits before it is ready fails with its last
+  output (TK-TPF-11, TK-TPF-12).
+- Test profiles: `write:` files, written before the services and removed
+  after the run, never over an existing file; `tests-in:` runs the tests of
+  another folder (TK-TPF-13, TK-TPF-14).
+- `examples:` entries: `check: exit`, `timeout:`, `files:` (one item per
+  matched file, `{file}` in the command) and `zones:` (one item per time
+  zone) (TK-FAM-20).
+- `platform:` profiles: `setup:` commands before the command, `reporter:
+  json` (each test of the dart test JSON report recorded), a Dockerfile
+  given as a file (built with its folder as the context), and `{project}`
+  (the project's folder in the container) in `setup:` and `command:`
+  (TK-FAM-22).
+
+### Changed
+
+- The services of a profile are started one by one, each waited for before
+  the next starts (the readiness of all of them was awaited after all had
+  started).
+- `all-skipped: fail` also fails each test file whose every test skipped
+  while others ran (`every test of <file> skipped`), and each driven file of
+  a companion-app run whose every test skipped (TK-TPF-15, TK-FAM-21).
+- A profile needs Docker only for an image, a Compose file or a platform:
+  processes alone run on a host without it. The profile's `env:` reaches
+  docker too (a Compose file's `${SERVER_IMAGE:-...}` reads it).
+
 ## 1.39.0
 
 ### Changed

@@ -3,9 +3,11 @@
 /// zones, PATH, tokens, `when:` callback, `all-skipped:`, a host without
 /// Docker as a named skip,
 /// and — where this host has Docker — services from an image and a Compose
-/// file, waited for and removed.
+/// file, waited for and removed; process services (in the background,
+/// waited for by http, port and output, stopped after; run to completion
+/// before the next), `write:` files and `tests-in:`.
 ///
-/// Test IDs: TK-TPF-1..10.
+/// Test IDs: TK-TPF-1..15.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -14,7 +16,12 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tom_aibuild_base/tom_aibuild_base.dart'
-    show ComposeService, ImageService, ServiceReadiness, TestProfile;
+    show
+        ComposeService,
+        ImageService,
+        ProcessService,
+        ServiceReadiness,
+        TestProfile;
 import 'package:tom_build_base/tom_build_base_v2.dart';
 import 'package:tom_test_kit/src/v2/testkit_executors.dart';
 import 'package:tom_test_kit/src/v2/testkit_tool.dart';
@@ -359,6 +366,224 @@ services:
     ).run(_CapturingRunner());
     expect(missing, isNull);
   });
+
+  /// A free port on 127.0.0.1 (bound, then let go).
+  Future<int> freePort() async {
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = socket.port;
+    await socket.close();
+    return port;
+  }
+
+  /// A Dart HTTP server on `$PORT` answering 200, printing `listening` once
+  /// bound.
+  const server = '''
+import 'dart:io';
+
+Future<void> main() async {
+  final port = int.parse(Platform.environment['PORT']!);
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+  print('listening on \$port');
+  await for (final request in server) {
+    request.response
+      ..write('served')
+      ..close();
+  }
+}
+''';
+
+  test('TK-TPF-11: a process service runs in the background, waited for by '
+      'http, port and its output; a process with background: false runs to '
+      'completion after it, before the tests; both are gone after the run '
+      '[2027-01-02]', () async {
+    final port = await freePort();
+    write('srv/server.dart', server);
+    write('run_tests.sh', '''
+$_tk
+if [ "\$(cat migrated.txt)" = served ]; then tk migrated ok; else tk migrated fail; fi
+if curl -sf http://127.0.0.1:$port/ >/dev/null; then tk up ok; else tk up fail; fi
+''');
+    write('buildkit.yaml', '''
+test: sh run_tests.sh
+test-profiles:
+  app:
+    env: {PORT: "$port"}
+    services:
+      - process: dart server.dart
+        name: server
+        cwd: srv
+        ready: {http: "http://127.0.0.1:$port/", port: $port, log: "^listening on", timeout: 60s}
+      - process: [sh, -c, "curl -sf http://127.0.0.1:$port/ > migrated.txt"]
+        background: false
+    all-skipped: fail
+''');
+    final result = await test_(['--profile', 'app', '--baseline']);
+    expect(result.success, isTrue, reason: result.error);
+    final csv = tracking();
+    expect(csv, contains('migrated,'));
+    expect(csv, isNot(contains('/X')));
+    expect(await portAccepts(port), isFalse);
+  });
+
+  test('TK-TPF-12: a process that exits before it is ready, or a run to '
+      'completion that exits non-zero, fails with its last output; the '
+      'services after it do not start [2027-01-02]', () async {
+    final services = ProfileServices(
+      docker: null,
+      projectPath: project.path,
+      projectKey: 'p',
+      profile: 'x',
+    );
+    await expectLater(
+      services.start(const [
+        ProcessService(
+          command: ['sh', '-c', 'echo migrating; exit 3'],
+          name: 'migrate',
+          background: false,
+        ),
+        ProcessService(command: ['sh', '-c', 'touch started.txt']),
+      ], environment: const {}),
+      throwsA(
+        isA<ServiceException>()
+            .having((e) => '$e', 'text', contains('migrate: exited with 3'))
+            .having((e) => '$e', 'logs', contains('migrating')),
+      ),
+    );
+    expect(File(p.join(project.path, 'started.txt')).existsSync(), isFalse);
+
+    await expectLater(
+      services.start(const [
+        ProcessService(
+          command: ['sh', '-c', 'echo broken; exit 1'],
+          name: 'server',
+          ready: ServiceReadiness(log: 'never'),
+        ),
+      ], environment: const {}),
+      throwsA(
+        isA<ServiceException>().having(
+          (e) => '$e',
+          'text',
+          allOf(contains('exited with 1 before it was ready'), contains('broken')),
+        ),
+      ),
+    );
+    await services.stop();
+  });
+
+  test('TK-TPF-13: write: files exist for the run and are removed after it; '
+      'an existing file fails the run and is left as it was; processes alone '
+      'need no Docker [2027-01-02]', () async {
+    write('run_tests.sh', '''
+$_tk
+if [ "\$(cat .env)" = "APP_ENV=dev" ]; then tk env ok; else tk env fail; fi
+''');
+    write('buildkit.yaml', '''
+test: sh run_tests.sh
+test-profiles:
+  envfile:
+    write: {.env: "APP_ENV=dev"}
+''');
+    final result = await test_(['--profile', 'envfile', '--baseline']);
+    expect(result.success, isTrue, reason: result.error);
+    expect(tracking(), contains('env,'));
+    expect(tracking(), isNot(contains('/X')));
+    expect(File(p.join(project.path, '.env')).existsSync(), isFalse);
+
+    write('.env', 'mine');
+    final refused = await test_(['--profile', 'envfile']);
+    expect(refused.success, isFalse);
+    expect(File(p.join(project.path, '.env')).readAsStringSync(), 'mine');
+
+    final noDocker = await DockerHost.find(
+      environment: const {'PATH': ''},
+      places: const [],
+    );
+    final processes = ProfileRun(
+      profile: const TestProfile(
+        name: 'proc',
+        services: [ProcessService(command: ['true'])],
+      ),
+      projectPath: project.path,
+      projectKey: 'p',
+      docker: () async => noDocker,
+    );
+    expect(await processes.skip(), isNull);
+  });
+
+  test('TK-TPF-14: tests-in: runs the tests of another folder, files: '
+      'expanded there; a missing folder fails the run [2027-01-02]', () async {
+    final other = Directory(p.join(project.path, 'other'))..createSync();
+    File(p.join(other.path, 'test/c_test.dart'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('');
+    final capture = _CapturingRunner();
+    final results = await ProfileRun(
+      profile: const TestProfile(
+        name: 'cross',
+        testsIn: 'other',
+        files: ['test/*_test.dart'],
+      ),
+      projectPath: project.path,
+      projectKey: 'p',
+    ).run(capture);
+    expect(results, isNotNull);
+    expect(capture.projectPath, other.path);
+    expect(capture.args, ['test/c_test.dart']);
+    final missing = await ProfileRun(
+      profile: const TestProfile(name: 'cross', testsIn: 'nowhere'),
+      projectPath: project.path,
+      projectKey: 'p',
+    ).run(_CapturingRunner());
+    expect(missing, isNull);
+  });
+
+  test('TK-TPF-15: all-skipped: fail fails each test file whose every test '
+      'skipped while others ran; a whole run skipped is one failure '
+      '[2027-01-02]', () {
+    TestRunResults results(Map<String, (String, TestResult)> tests) {
+      final run = TestRun(timestamp: DateTime(2027));
+      final entries = <TestEntry>[];
+      for (final t in tests.entries) {
+        entries.add(TestDescriptionParser.parse(t.key, suite: t.value.$1));
+        run.setResult(t.key, t.value.$2);
+      }
+      int count(TestResult r) =>
+          tests.values.where((v) => v.$2 == r).length;
+      return TestRunResults(
+        entries: entries,
+        run: run,
+        totalTests: tests.length,
+        passedTests: count(TestResult.ok),
+        failedTests: count(TestResult.fail),
+        skippedTests: count(TestResult.skip),
+      );
+    }
+
+    final mixed = failWhenAllSkipped(
+      results({
+        'live a': ('test/live_test.dart', TestResult.skip),
+        'live b': ('test/live_test.dart', TestResult.skip),
+        'unit': ('test/unit_test.dart', TestResult.ok),
+        'half skip': ('test/half_test.dart', TestResult.skip),
+        'half ok': ('test/half_test.dart', TestResult.ok),
+      }),
+    );
+    expect(mixed.failedTests, 1);
+    expect(
+      mixed.run.results[allSkippedInSuite('test/live_test.dart')],
+      TestResult.fail,
+    );
+    final all = failWhenAllSkipped(
+      results({
+        'a': ('test/a_test.dart', TestResult.skip),
+        'b': ('test/b_test.dart', TestResult.skip),
+      }),
+    );
+    expect(all.failedTests, 1);
+    expect(all.run.results[allSkippedTest], TestResult.fail);
+    final fine = results({'a': ('test/a_test.dart', TestResult.ok)});
+    expect(failWhenAllSkipped(fine).failedTests, 0);
+  });
 }
 
 /// The named skip of TK-TPF-9 on a host without Docker.
@@ -388,6 +613,7 @@ class _CapturingRunner extends DartRunner {
   _CapturingRunner();
 
   List<String>? args;
+  String? projectPath;
 
   @override
   Future<TestRunResults?> run({
@@ -399,6 +625,7 @@ class _CapturingRunner extends DartRunner {
     Map<String, String> environment = const {},
   }) async {
     args = testArgs;
+    this.projectPath = projectPath;
     return TestRunResults(
       entries: const [],
       run: TestRun(timestamp: DateTime(2026, 12, 27)),

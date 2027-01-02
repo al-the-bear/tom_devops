@@ -6,8 +6,10 @@
 ///   test files driven one by one under an idle watchdog (each test
 ///   recorded), the stages after; a stage's `skip:` is a D4rt eval callback
 ///   on the process's one warm interpreter;
-/// - `platform:` — the command in a Linux container, or on Windows under
-///   Wine, with the workspace and the run's folder mounted.
+/// - `platform:` — the command (after its `setup:` commands) in a Linux
+///   container, or on Windows under Wine, with the workspace and the run's
+///   folder mounted; with `reporter: json` each test of its dart test JSON
+///   report recorded.
 library;
 
 import 'dart:async';
@@ -64,6 +66,7 @@ FamilyRunner? profileFamilyRunner(
         now: now ?? DateTime.now,
         drive: drive,
         runId: runId,
+        allSkippedFails: profile.allSkippedFails,
       ),
     );
   }
@@ -272,7 +275,10 @@ String _command(String program, List<String> args) => [
 /// [drive] narrows the driven files to those it names (`--drive`); [runId]
 /// is the run's id instead of the app's `run-id:` (`--run-id`). Each driven
 /// file is recorded in `drives.json` of the run's folder: its exit code,
-/// whether a limit killed it, its duration and test counts.
+/// whether a limit killed it, its duration and test counts. With
+/// [allSkippedFails] (`all-skipped: fail`) a driven file whose every test
+/// skipped fails as `> drive > <file>`: its services never answered, even
+/// when the other files ran.
 Future<TestRunResults?> runCompanionApp(
   String projectPath,
   String profile,
@@ -281,6 +287,7 @@ Future<TestRunResults?> runCompanionApp(
   DateTime Function() now = DateTime.now,
   List<String> drive = const [],
   String? runId,
+  bool allSkippedFails = false,
 }) async {
   final t = now();
   final date =
@@ -448,6 +455,17 @@ Future<TestRunResults?> runCompanionApp(
             'drive > $file',
             TestResult.fail,
             reason: 'it reported no test',
+          ),
+        );
+      } else if (allSkippedFails &&
+          parsed.skippedTests == parsed.totalTests) {
+        add(
+          FamilyItem(
+            'drive > $file',
+            TestResult.fail,
+            reason:
+                'every test of it skipped (all-skipped: fail): what it '
+                'drives never answered',
           ),
         );
       }
@@ -722,6 +740,10 @@ Future<TestRunResults> runPlatform(
   var image = target.image;
   if (target.dockerfile != null) {
     image = 'testkit-$projectKey-$profile';
+    // A folder holds its Dockerfile; a file is built with its folder as
+    // the context (`tool/Dockerfile.softhsm`).
+    final dockerfile = p.join(project, target.dockerfile!);
+    final isFile = FileSystemEntity.isFileSync(dockerfile);
     final build = [
       docker,
       'build',
@@ -733,7 +755,7 @@ Future<TestRunResults> runPlatform(
       ],
       '-t',
       image,
-      p.join(project, target.dockerfile!),
+      if (isFile) ...['-f', dockerfile, p.dirname(dockerfile)] else dockerfile,
     ];
     final r = await runFamilyCommand(_shellLine(build), project, env: env);
     transcript.write('\$ ${build.join(' ')}\n${r.stdout}${r.stderr}');
@@ -763,6 +785,7 @@ Future<TestRunResults> runPlatform(
           image!,
           amd64,
           closure,
+          root: root,
           project: project,
           out: out,
           profile: profile,
@@ -778,11 +801,69 @@ Future<TestRunResults> runPlatform(
     transcript.write('\$ ${rmi.join(' ')}\n${removed.stdout}${removed.stderr}');
   }
   keep();
+  final output = const LineSplitter().convert('${r.stdout}${r.stderr}');
+  if (target.reporter == 'json') {
+    return _platformJsonResults(target, r, output);
+  }
   return familyResults('platform', [
     r.ok
         ? result(TestResult.ok)
         : result(TestResult.fail, r.describe('the container command')),
-  ], output: const LineSplitter().convert('${r.stdout}${r.stderr}'));
+  ], output: output);
+}
+
+/// The results of a `reporter: json` platform run: each test of the dart
+/// test JSON report on its stdout, plus `platform > <os>` failing when the
+/// command failed without a failing test to say so (it broke, or reported
+/// nothing).
+TestRunResults _platformJsonResults(
+  PlatformTarget target,
+  CommandOutcome r,
+  List<String> output,
+) {
+  final parsed = DartTestParser.parseJsonOutput(
+    const LineSplitter().convert(r.stdout),
+  );
+  final items = <FamilyItem>[
+    if (parsed.totalTests == 0)
+      FamilyItem(
+        target.os,
+        TestResult.fail,
+        reason: r.ok
+            ? 'the container command reported no test'
+            : r.describe('the container command'),
+      )
+    else if (!r.ok && parsed.failedTests == 0)
+      FamilyItem(
+        target.os,
+        TestResult.fail,
+        reason: r.describe('the container command'),
+      ),
+  ];
+  // No item of its own when the report speaks for the run: a passing item
+  // would hide a run whose every test skipped (`all-skipped: fail`).
+  return mergeTesterResults(
+    items.isEmpty ? null : familyResults('platform', items, output: output),
+    [if (parsed.totalTests > 0) (target.os, parsed)],
+  );
+}
+
+/// The shell command the container runs: the `setup:` commands, then the
+/// platform's command, each only after the one before succeeded;
+/// `{project}` in them is the project's folder in the container,
+/// `/src/<its path from the workspace root>`.
+String containerCommand(PlatformTarget target, {String project = '/src'}) =>
+    [
+      ...target.setup,
+      target.command,
+    ].map((c) => fillFamilyPlaceholders(c, {'project': project})).join(' && ');
+
+/// The project's folder in the container: the workspace root is `/src`.
+String _containerProject(String root, String project) {
+  final relative = p.relative(project, from: root);
+  return relative == '.'
+      ? '/src'
+      : '/src/${p.split(relative).join('/')}';
 }
 
 /// The platform command in a container with the workspace mounted
@@ -816,7 +897,7 @@ Future<CommandOutcome> _runMounted(
     image,
     'sh',
     '-c',
-    target.command,
+    containerCommand(target, project: _containerProject(root, project)),
   ];
   final r = await runFamilyCommand(_shellLine(run), project, env: env);
   transcript.write('\$ ${run.join(' ')}\n${r.stdout}${r.stderr}');
@@ -838,6 +919,7 @@ Future<CommandOutcome> _runCopied(
   String image,
   List<String> amd64,
   ClosureArchive closure, {
+  required String root,
   required String project,
   required String out,
   required String profile,
@@ -864,7 +946,8 @@ Future<CommandOutcome> _runCopied(
       'sh',
       '-c',
       'mkdir -p /src && tar -xf $platformClosureArchive -C /src && '
-          'rm -f $platformClosureArchive && ${target.command}',
+          'rm -f $platformClosureArchive && '
+          '${containerCommand(target, project: _containerProject(root, project))}',
     ]);
     if (!create.ok) return create;
     final lines = const LineSplitter().convert(create.stdout.trim());

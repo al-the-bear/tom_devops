@@ -5,9 +5,12 @@
 /// `--family`, and the profile families `memcheck:` (a C program and its
 /// sanitizer build, leaks), `companion-app:` (start, stages skipped by a
 /// D4rt callback on one warm interpreter, driven files, the idle watchdog)
-/// and `platform:` (the container command, closure, Wine's amd64).
+/// and `platform:` (the container command, closure, Wine's amd64, setup
+/// commands, a JSON report, a Dockerfile as a file); examples judged by
+/// their exit code, per file, per zone, under a timeout; a driven file whose
+/// every test skipped.
 ///
-/// Test IDs: TK-FAM-1..19.
+/// Test IDs: TK-FAM-1..22.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -926,4 +929,134 @@ test-profiles:
       Platform.isWindows ? {'TEMP': '/x', 'TMP': '/x'} : {'TMPDIR': '/x'},
     );
   }, skip: Platform.isWindows ? 'the drive script is a POSIX shell' : false);
+
+  test('TK-FAM-20: examples with check: exit pass on their exit code alone; '
+      'files: runs one item per matched file, zones: one per zone with TZ '
+      'set; timeout: fails an item that runs longer [2027-01-02]', () async {
+    write('samples/01_a.dart', '');
+    write('samples/02_b.dart', '');
+    write('samples/helper.dart', '');
+    write('buildkit.yaml', r'''
+examples:
+  run:
+    each:
+      command: "test -f {file}"
+      check: exit
+      files: ["samples/[0-9][0-9]_*.dart"]
+    zoned:
+      command: 'test "$TZ" = UTC || test "$TZ" = Asia/Tokyo'
+      check: exit
+      zones: [UTC, Asia/Tokyo]
+    slow: {command: "sleep 5", check: exit, timeout: 1s}
+    nothing: {command: "test -f {file}", check: exit, files: ["none/*.dart"]}
+''');
+    expect((await run(['--baseline'])).success, isFalse);
+    expect(results(), {
+      'example > each > samples/01_a.dart': 'OK',
+      'example > each > samples/02_b.dart': 'OK',
+      'example > zoned > TZ=UTC': 'OK',
+      'example > zoned > TZ=Asia/Tokyo': 'OK',
+      'example > slow': 'X',
+      'example > nothing': 'X',
+    });
+  }, skip: Platform.isWindows ? 'the commands are POSIX shell' : false);
+
+  test('TK-FAM-21: with all-skipped: fail a driven file whose every test '
+      'skipped fails as drive > <file>, though the other files passed '
+      '[2027-01-02]', () async {
+    write('drive.sh', _drive);
+    write('skipdrive.sh', _drive.replaceAll(
+      '"result":"success","skipped":false',
+      '"result":"success","skipped":true',
+    ));
+    write('test/a_test.dart', '');
+    write('test/skipped_test.dart', '');
+    write('app/.keep', '');
+    write('buildkit.yaml', '''
+test-profiles:
+  app:
+    all-skipped: fail
+    companion-app:
+      app: app
+      drive: test/*_test.dart
+      drive-command: >-
+        case {base} in skipped*) sh skipdrive.sh {file};; *) sh drive.sh
+        {file};; esac
+      logs: testlog/skip_{id}
+      run-id: r
+''');
+    expect((await run(['--baseline', '--profile', 'app'])).success, isFalse);
+    final res = results();
+    expect(res['a_test works'], 'OK');
+    expect(res['companion-app > drive > test/skipped_test.dart'], 'X');
+  }, skip: Platform.isWindows ? 'the drive script is a POSIX shell' : false);
+
+  test('TK-FAM-22: a platform run builds a Dockerfile given as a file with '
+      'its folder as the context, runs the setup commands before the '
+      'command ({project} the project in the container), and with '
+      'reporter: json records each test of the report; '
+      'all skipped is one more failure [2027-01-02]', () async {
+    // The fake docker prints a JSON report of two tests for `run`.
+    write('docker.sh', '''
+echo "\$@" >> "\$(dirname "\$0")/docker_calls.txt"
+case "\$1" in run) cat "\$(dirname "\$0")/report.json";; esac
+''');
+    write('tool/Dockerfile.softhsm', 'FROM debian:bookworm-slim\n');
+    final docker = p.join(project.path, 'docker.sh');
+    Process.runSync('chmod', ['+x', docker]);
+    String report(bool skipped) => [
+      '{"protocolVersion":"0.1.1","runnerVersion":"1","pid":1,"type":"start","time":0}',
+      '{"suite":{"id":0,"platform":"vm","path":"test/p_test.dart"},"type":"suite","time":0}',
+      for (final (id, name) in [(1, 'signs'), (2, 'verifies')]) ...[
+        '{"test":{"id":$id,"name":"$name","suiteID":0,"groupIDs":[],"metadata":{"skip":$skipped,"skipReason":null},"line":1,"column":1,"url":null},"type":"testStart","time":1}',
+        '{"testID":$id,"result":"success","skipped":$skipped,"hidden":false,"type":"testDone","time":2}',
+      ],
+      '{"success":true,"type":"done","time":3}',
+    ].join('\n');
+    const target = PlatformTarget(
+      os: 'linux',
+      dockerfile: 'tool/Dockerfile.softhsm',
+      setup: ['softhsm2-util --init-token --slot 0', 'cp -r /src/p /work'],
+      command: 'cd {project} && dart test --reporter json --tags pkcs11',
+      reporter: 'json',
+    );
+    write('report.json', report(false));
+    final passed = await runPlatform(
+      project.path,
+      'pkcs11',
+      target,
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(passed.passedTests, 2);
+    expect(passed.failedTests, 0);
+    final calls = File(p.join(project.path, 'docker_calls.txt'))
+        .readAsLinesSync();
+    expect(
+      calls[0],
+      endsWith(
+        '-t testkit-p-pkcs11 -f ${p.join(project.path, 'tool/Dockerfile.softhsm')} '
+        '${p.join(project.path, 'tool')}',
+      ),
+    );
+    expect(
+      calls[1],
+      endsWith(
+        'sh -c softhsm2-util --init-token --slot 0 && cp -r /src/p /work && '
+        'cd /src && dart test --reporter json --tags pkcs11',
+      ),
+    );
+
+    write('report.json', report(true));
+    final skipped = await runPlatform(
+      project.path,
+      'pkcs11',
+      target,
+      projectKey: 'p',
+      docker: docker,
+    );
+    expect(skipped.skippedTests, 2);
+    expect(failWhenAllSkipped(skipped).failedTests, 1);
+  }, skip: Platform.isWindows ? 'the fake docker is a POSIX shell' : false);
+
 }

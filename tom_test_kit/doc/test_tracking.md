@@ -1161,9 +1161,9 @@ testkit version                  # Show version information
 
 A test profile is a named test run with what it needs around it, declared in
 the `test-profiles:` section of the project's `buildkit.yaml` (typed by
-tom_aibuild_base, `doc/test_profiles.md`): services started before the tests
-and removed after them, environment, test tags, a time-zone matrix, a narrowed
-PATH, the tokens it needs. `testkit :test --profile <name>` (and `:baseline`)
+tom_aibuild_base, `doc/test_profiles.md`): files written for the run, services
+and processes started before the tests and removed after them, environment,
+test tags, a time-zone matrix, a narrowed PATH, the tokens it needs. `testkit :test --profile <name>` (and `:baseline`)
 runs it; `--profile` repeats, one run per profile, in order. In a traversal a
 project that does not declare the profile runs nothing and says so, naming the
 profiles it has.
@@ -1185,20 +1185,33 @@ test-profiles:
         ready: {timeout: 3m}
     tags: [db]
     all-skipped: fail
+  integration:
+    write: {".env": "APP_ENV=dev\nDB_URL=postgres://127.0.0.1:15432/app\n"}
+    services:
+      - compose: docker-compose.yaml
+        services: [db]
+      - process: dart run bin/server_start.dart port=8080   # in the background
+        ready: {http: "http://127.0.0.1:8080/health", log: "environment: dev", timeout: 90s}
+      - process: [dart, run, bin/migrate.dart, --migrate-only]
+        background: false                                    # runs to completion first
+    files: [test/todo_endpoints_integration_test.dart]
+    all-skipped: fail
 ```
 
 | Key | What the run does with it |
 | --- | --- |
-| `services` | `image:` a container (`args`, `ports`, `env`); `compose:` the services of a Compose file of the project (`services:` a subset), started with `docker compose up --wait`. Each is waited for (`ready:`), in order |
-| `ready` | `http:` a URL polled until it answers 2xx; `eval:` a D4rt eval callback polled until it answers true; `timeout:` how long they may take (default 60 s). A service that does not start or become ready fails the run with its last log lines |
-| `env` | Added to the tests' environment |
+| `write` | Files written into the project before the services start (path relative to the project: content) and removed after the run. A file that already exists fails the run: it is never overwritten |
+| `services` | `image:` a container (`args`, `ports`, `env`); `compose:` the services of a Compose file of the project (`services:` a subset), started with `docker compose up --wait`; `process:` a program (a command line or a list, no shell; `name`, `cwd` relative to the project, `env`). A process gets `COMPOSE_PROJECT_NAME` set to the profile's Compose project, so a `docker compose run --rm <job>` step reaches the profile's Compose services. A process runs in the background beside the tests and is stopped after them (SIGTERM to it and its children, SIGKILL after 5 s); with `background: false` it runs to completion before the next service, and a non-zero exit (or outliving `ready: timeout:`) fails the run. Each service is started and waited for (`ready:`) before the next |
+| `ready` | `http:` a URL polled until it answers 2xx; `port:` a port on 127.0.0.1 polled until it takes a connection; `log:` a regular expression a line the process printed matches (a process only); `eval:` a D4rt eval callback polled until it answers true; `timeout:` how long they may take (default 60 s). Every check given must hold. A service that does not start, exits or does not become ready fails the run with its last log lines |
+| `tests-in` | The folder whose tests run (relative to the project, e.g. `../advanced_openapi_client`): `files:`, tags and concurrency select among its tests; the results are recorded for the project. Not with a family |
+| `env` | Added to the tests' environment, the processes' and docker's (a Compose file's `${SERVER_IMAGE:-...}` reads it) |
 | `files` | Only these test files (paths or globs, relative to the project; sorted), given to `dart test` / `flutter test`; a pattern matching no file fails the run. Not with a family |
 | `concurrency` | `--concurrency=<n>` for `dart test` / `flutter test` (a whole number from 1) |
 | `tags`, `exclude-tags` | `--tags` / `--exclude-tags` for `dart test` / `flutter test`; another runner runs every test, which is said |
 | `zones` | The suite runs once per zone with `TZ` set; each test is recorded per zone (`UTC > <test>`) |
 | `path` | `prepend:` folders put before the PATH; `exclude:` executable names (globs, `git*`) made unreachable: the tests get a PATH of one folder linking every other executable of it |
 | `needs-token` | Environment variables holding tokens; without one the profile is skipped |
-| `all-skipped: fail` | A run in which every test skipped (the service never answered) fails: a failing result `every test of the profile skipped` is added |
+| `all-skipped: fail` | A run in which every test skipped (the service never answered) fails: a failing result `every test of the profile skipped` is added; else each test file whose every test skipped, while others ran, adds `every test of <file> skipped`. In a companion-app run each driven file whose every test skipped fails as `companion-app > drive > <file>`, also when the other files ran |
 | `when` | A D4rt eval callback; the profile runs only when it answers true |
 
 **Services.** Containers are named per run
@@ -1213,8 +1226,8 @@ launcher has no `/usr/local/bin` on its PATH).
 
 **Skipped profiles.** A profile that cannot run here is a named skip, never a
 failure: a token it needs is not set, its `when:` answers false, or it has
-services and this host has no Docker (the CLI not found, or its daemon not
-answering). The run says `profile <name> skipped: <reason>`, records nothing in
+an image, a Compose file or a platform and this host has no Docker (the CLI
+not found, or its daemon not answering); processes alone need no Docker. The run says `profile <name> skipped: <reason>`, records nothing in
 the tracking file, and its run record holds an item `profile:<name>` skipped as
 cannot-run with the reason, counted apart from pass and fail.
 
@@ -1244,7 +1257,7 @@ them like any other test; each item's output is kept in
 | --- | --- | --- |
 | `conformance:` (corpus, a runner per language, parity table) | `conformance > <language>` | the runner exits 0 over the corpus |
 | `golden:` (a writer per language, the `reference`) | `golden > <language>` | the writer wrote its log and the log equals the reference writer's byte for byte (without a reference: its committed version) |
-| `examples:` (command, expected output, exit code, placeholders) | `example > <name>` | it exits with its code and prints its expected output (a `{{name}}` placeholder matches its regular expression) |
+| `examples:` (command, expected output, exit code, placeholders) | `example > <name>` (with `files:` `> <file>`, with `zones:` `> TZ=<zone>`) | it exits with its code and prints its expected output (a `{{name}}` placeholder matches its regular expression); with `check: exit` the exit code alone. `files:` globs run the command once per matched file (`{file}` in it), `zones:` once per time zone (`TZ` set); `timeout:` stops an item that runs longer, a failure |
 
 A runner, writer or example names the programs it `needs:`; without one it is
 skipped with the reason. `--family <name>` (repeatable, comma-separated) runs
@@ -1277,7 +1290,7 @@ that family when `testkit :test --profile <name>` names it:
 | --- | --- | --- |
 | `memcheck:` | `memcheck > <target> > sanitizers`, `memcheck > <target> > leaks` | Each target is built; its sanitizer build must exit 0 and print what the plain build prints; the leak checker (`leaks --atExit` on macOS, else valgrind, else LeakSanitizer on Linux) must find nothing |
 | `companion-app:` | `companion-app > build`, `> start`, `> stage > <name>`, each test the driven files report | The app is built and started (ready when its output matches `ready:`), the stages before run, each `drive:` file is run with the drive command under the idle watchdog (`idle-timeout:`) and the wall-clock limit (`timeout:`), the stages after run, the app is stopped |
-| `platform:` | `platform > <profile>` | The image is built (or taken), `prepare:` runs here, then the command runs in the container with the workspace at `/src`, the run's folder at `/check` and the `mounts:`. With `closure: true` nothing is mounted: the `path:` dependency closure (the files git does not ignore, with the repository and workspace markers) is archived here, copied in as `/packages.tar` and unpacked at `/src` before the command, the run's folder and the `mounts:` copied in with `docker cp`, `/check` copied back after the run; `os: windows` runs an amd64 container for Wine. An image built from the profile's `dockerfile:` (`testkit-<project>-<profile>`) is removed by its name after the run, passed or failed (never a prune or `-f`); its layers stay in the build cache, so the next run builds it quickly. An `image:` the profile names stays |
+| `platform:` | `platform > <profile>`; with `reporter: json` each test of the report | The image is built (or taken; `dockerfile:` a folder holding a `Dockerfile`, or a Dockerfile itself, built with its folder as the context), `prepare:` runs here, then the `setup:` commands and the command run in the container (each only after the one before succeeded; `{project}` in them is the project's folder there, `/src/<its path from the workspace root>`) with the workspace at `/src`, the run's folder at `/check` and the `mounts:`. With `closure: true` nothing is mounted: the `path:` dependency closure (the files git does not ignore, with the repository and workspace markers) is archived here, copied in as `/packages.tar` and unpacked at `/src` before the command, the run's folder and the `mounts:` copied in with `docker cp`, `/check` copied back after the run; `os: windows` runs an amd64 container for Wine. An image built from the profile's `dockerfile:` (`testkit-<project>-<profile>`) is removed by its name after the run, passed or failed (never a prune or `-f`); its layers stay in the build cache, so the next run builds it quickly. An `image:` the profile names stays. With `reporter: json` the command prints a `dart test --reporter json` report on stdout: each of its tests is recorded (`all-skipped: fail` then judges them), and a failing command without a failing test fails as `platform > <os>` |
 
 **A companion-app run's folder.** Each run writes into `logs:` (default
 `testlog/families/companion_{profile}_{id}`), `{id}` being `run-id:` (default

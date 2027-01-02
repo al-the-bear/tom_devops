@@ -884,6 +884,12 @@ The Bazel, Meson, Ceedling, CTest and per-framework templates, `binaries:` / `bu
 | TK-TPF-7 | an unknown profile names the project's profiles; a broken section fails; the dry run names the profile | ✅ | `dart test --name 'TK-TPF-7'` |
 | TK-TPF-8 | `http:` readiness is a 2xx answer | ✅ | `dart test --name 'TK-TPF-8'` |
 | TK-TPF-9 | services from an image and a Compose file start, become ready (http, eval) and are removed; an earlier run's leftovers are removed (Docker) | ✅ | `dart test --name 'TK-TPF-9'` |
+| TK-TPF-10 | `files:` gives `dart test` / `flutter test` the listed files (globs expanded, sorted), `concurrency:` its `--concurrency`; a glob matching no file fails the run | ✅ | `dart test --name 'TK-TPF-10'` |
+| TK-TPF-11 | a process service runs in the background, waited for by http, port and its output; one with `background: false` runs to completion before the tests; both are gone after the run | ✅ | `dart test --name 'TK-TPF-11'` |
+| TK-TPF-12 | a process that exits before it is ready, or a run to completion that exits non-zero, fails with its last output; the services after it do not start | ✅ | `dart test --name 'TK-TPF-12'` |
+| TK-TPF-13 | `write:` files exist for the run and are removed after it; an existing file fails the run and is left as it was; processes alone need no Docker | ✅ | `dart test --name 'TK-TPF-13'` |
+| TK-TPF-14 | `tests-in:` runs the tests of another folder, `files:` expanded there; a missing folder fails the run | ✅ | `dart test --name 'TK-TPF-14'` |
+| TK-TPF-15 | `all-skipped: fail` fails each test file whose every test skipped while others ran; a whole run skipped is one failure | ✅ | `dart test --name 'TK-TPF-15'` |
 
 ## 42. Programs run one by one
 

@@ -8,11 +8,15 @@ library;
 
 import 'dart:io';
 
+import 'package:glob/glob.dart';
+import 'package:glob/list_local_fs.dart';
 import 'package:path/path.dart' as p;
 import 'package:tom_aibuild_base/tom_aibuild_base.dart'
     show
         ConfigProblem,
         ConformanceConfig,
+        ExampleCheck,
+        ExampleEntry,
         ExamplesConfig,
         FamilyCommand,
         GoldenConfig,
@@ -140,8 +144,9 @@ Future<(FamilyItem?, CommandOutcome?)> _runItem(
   FamilyCommand command,
   Map<String, String> env,
   Map<String, String> values,
-  String log,
-) async {
+  String log, {
+  Duration? timeout,
+}) async {
   final missing = missingPrograms(command.needs);
   if (missing.isNotEmpty) {
     return (
@@ -182,7 +187,12 @@ Future<(FamilyItem?, CommandOutcome?)> _runItem(
     }
   }
   final shown = fillFamilyPlaceholders(command.command, values);
-  final outcome = await runFamilyCommand(shown, dir, env: itemEnv);
+  final outcome = await runFamilyCommand(
+    shown,
+    dir,
+    env: itemEnv,
+    timeout: timeout,
+  );
   transcript.write('\$ $shown\n${outcome.stdout}${outcome.stderr}');
   writeFamilyLog(projectPath, log, '$transcript');
   return (null, outcome);
@@ -450,59 +460,120 @@ Future<String?> _committed(String file) async {
 // --------------------------------------------------------------- examples
 
 /// Each example of [config]: `example > <name>`, passed when it exits with
-/// its expected code and prints its expected output (placeholders
-/// matched).
+/// its expected code and — with `check: output` — prints its expected
+/// output (placeholders matched). An example with `files:` is one item per
+/// matched file (`example > <name> > <file>`, `{file}` in its command),
+/// with `zones:` one per time zone (`... > TZ=<zone>`, `TZ` set); its
+/// `timeout:` stops an item that runs longer (a failure).
 Future<TestRunResults> runExamples(
   String projectPath,
   ExamplesConfig config, {
   Map<String, String> env = const {},
 }) async {
   final items = <FamilyItem>[];
-  for (final e in config.run.entries) {
-    final expectFile = File(p.join(projectPath, e.value.expect));
-    FamilyItem item;
-    if (!expectFile.existsSync()) {
-      item = FamilyItem(
-        e.key,
-        TestResult.fail,
-        reason: '${e.value.expect} does not exist',
-      );
-    } else {
-      final (skip, outcome) = await _runItem(
-        projectPath,
-        e.key,
-        e.value.run,
-        env,
-        const {},
-        'example_${e.key}.log',
-      );
-      if (skip != null) {
-        item = skip;
-      } else if (outcome!.killed != null || outcome.exitCode != e.value.exit) {
-        item = FamilyItem(
-          e.key,
-          TestResult.fail,
-          reason: outcome.killed != null || outcome.exitCode == 127
-              ? outcome.describe('the example')
-              : 'exited with ${outcome.exitCode}, expected ${e.value.exit}',
-        );
-      } else {
-        final difference = compareWithPlaceholders(
-          expectFile.readAsStringSync(),
-          outcome.stdout,
-          config.placeholders,
-        );
-        item = difference == null
-            ? FamilyItem(e.key, TestResult.ok)
-            : FamilyItem(
-                e.key,
-                TestResult.fail,
-                reason: 'output differs from ${e.value.expect}: $difference',
-              );
-      }
-    }
+  void add(FamilyItem item) {
     _report('example', item);
     items.add(item);
   }
+
+  for (final e in config.run.entries) {
+    final example = e.value;
+    final expect = example.expect;
+    if (example.check == ExampleCheck.output &&
+        !File(p.join(projectPath, expect!)).existsSync()) {
+      add(FamilyItem(e.key, TestResult.fail, reason: '$expect does not exist'));
+      continue;
+    }
+    final files = _exampleFiles(projectPath, example.files);
+    if (files.isEmpty) {
+      add(
+        FamilyItem(
+          e.key,
+          TestResult.fail,
+          reason: 'no file matches ${example.files.join(', ')}',
+        ),
+      );
+      continue;
+    }
+    final zones = example.zones.isEmpty ? <String?>[null] : example.zones;
+    for (final file in files) {
+      for (final zone in zones) {
+        final name = [e.key, ?file, if (zone != null) 'TZ=$zone'].join(' > ');
+        add(
+          await _runExample(
+            projectPath,
+            name,
+            example,
+            config.placeholders,
+            env: {...env, 'TZ': ?zone},
+            file: file,
+          ),
+        );
+      }
+    }
+  }
   return familyResults('example', items);
+}
+
+/// The files of an example's `files:` globs, relative to the project and
+/// sorted; `[null]` without globs (the example runs once); empty when the
+/// globs match nothing.
+List<String?> _exampleFiles(String projectPath, List<String> globs) {
+  if (globs.isEmpty) return const [null];
+  final files = <String>{
+    for (final pattern in globs)
+      for (final f in Glob(
+        pattern,
+        context: p.posix,
+      ).listSync(root: projectPath, followLinks: false))
+        if (f is File)
+          p.posix.joinAll(p.split(p.relative(f.path, from: projectPath))),
+  };
+  return files.toList()..sort();
+}
+
+/// One run of [example] (for [file], in the zone [env] sets), as the item
+/// [name].
+Future<FamilyItem> _runExample(
+  String projectPath,
+  String name,
+  ExampleEntry example,
+  Map<String, String> placeholders, {
+  required Map<String, String> env,
+  String? file,
+}) async {
+  final (skip, outcome) = await _runItem(
+    projectPath,
+    name,
+    example.run,
+    env,
+    {'file': ?file},
+    'example_${name.replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_')}.log',
+    timeout: example.timeout,
+  );
+  if (skip != null) return skip;
+  if (outcome!.killed != null || outcome.exitCode != example.exit) {
+    return FamilyItem(
+      name,
+      TestResult.fail,
+      reason: outcome.killed == 'timeout'
+          ? 'ran longer than ${example.timeout!.inSeconds}s'
+          : outcome.killed != null || outcome.exitCode == 127
+          ? outcome.describe('the example')
+          : 'exited with ${outcome.exitCode}, expected ${example.exit}',
+    );
+  }
+  if (example.check == ExampleCheck.exit) return FamilyItem(name, TestResult.ok);
+  final difference = compareWithPlaceholders(
+    File(p.join(projectPath, example.expect!)).readAsStringSync(),
+    outcome.stdout,
+    placeholders,
+  );
+  return difference == null
+      ? FamilyItem(name, TestResult.ok)
+      : FamilyItem(
+          name,
+          TestResult.fail,
+          reason: 'output differs from ${example.expect}: $difference',
+        );
 }

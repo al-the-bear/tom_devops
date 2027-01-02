@@ -1,6 +1,7 @@
 /// One run of a test profile (`testkit :test --profile <name>`): whether it
-/// can run here (its tokens, its `when:` callback, Docker for its services),
-/// its services started and removed, and its tests run with its
+/// can run here (its tokens, its `when:` callback, Docker for its images
+/// and Compose files), its `write:` files written and removed, its services
+/// started and removed, and its tests (or those of `tests-in:`) run with its
 /// environment, tags, PATH and time zones.
 library;
 
@@ -98,8 +99,8 @@ class ProfileRun {
   final Future<DockerHost> Function() _docker;
 
   /// Why the profile cannot run here, or null when it can: a token it needs
-  /// is not set, its `when:` callback answers false, or it has services and
-  /// this host has no Docker. A `when:` that cannot be evaluated throws its
+  /// is not set, its `when:` callback answers false, or it needs Docker (an
+  /// image, a Compose file, a platform) and this host has none. A `when:` that cannot be evaluated throws its
   /// `ScriptException`.
   Future<ProfileSkip?> skip() async {
     for (final token in profile.needsToken) {
@@ -115,7 +116,7 @@ class ProfileRun {
         )) {
       return ProfileSkip(profile.name, 'when: $when is false');
     }
-    if (profile.services.isNotEmpty || profile.platform != null) {
+    if (profile.needsDocker) {
       final docker = await _docker();
       if (docker.unavailable != null) {
         return ProfileSkip(profile.name, docker.unavailable!);
@@ -161,16 +162,28 @@ class ProfileRun {
       );
     }
     final effective = family ?? runner;
+    final testsPath = profile.testsIn == null
+        ? projectPath
+        : p.normalize(p.join(projectPath, profile.testsIn));
+    if (!Directory(testsPath).existsSync()) {
+      stderr.writeln(
+        '[$projectPath] profile ${profile.name}: tests-in '
+        '${profile.testsIn} is no folder',
+      );
+      return null;
+    }
     ProfileServices? services;
+    final written = <File>[];
     final signals = <StreamSubscription<ProcessSignal>>[];
     try {
+      if (!_writeFiles(written)) return null;
       if (profile.services.isNotEmpty) {
-        final docker = (await _docker()).command!;
         services = ProfileServices(
-          docker: docker,
+          docker: profile.needsDocker ? (await _docker()).command! : null,
           projectPath: p.absolute(projectPath),
           projectKey: projectKey,
           profile: profile.name,
+          env: env,
           log: (m) => print('  [${profile.name}] $m'),
         );
         await services.removeLeftovers(profile.services);
@@ -189,7 +202,7 @@ class ProfileRun {
       if (family != null) {
         args = testArgs;
       } else {
-        final files = _fileArgs(runner);
+        final files = _fileArgs(runner, testsPath);
         if (files == null) return null;
         args = [
           ...testArgs,
@@ -203,7 +216,7 @@ class ProfileRun {
       for (final zone in zones) {
         if (zone != null) print('  [${profile.name}] time zone $zone');
         final results = await effective.run(
-          projectPath: projectPath,
+          projectPath: family != null ? projectPath : testsPath,
           testArgs: args,
           verbose: verbose,
           pubCachePath: pubCachePath,
@@ -234,10 +247,35 @@ class ProfileRun {
           await services.stop();
         }
       }
+      for (final f in written.reversed) {
+        if (f.existsSync()) f.deleteSync();
+      }
       if (narrowed != null && narrowed.existsSync()) {
         narrowed.deleteSync(recursive: true);
       }
     }
+  }
+
+  /// Writes the profile's `write:` files into the project, adding each to
+  /// [written] (removed after the run); false when one already exists (it
+  /// is never overwritten: the reason is on stderr).
+  bool _writeFiles(List<File> written) {
+    for (final entry in profile.write.entries) {
+      final file = File(p.join(projectPath, entry.key));
+      if (file.existsSync()) {
+        stderr.writeln(
+          '[$projectPath] profile ${profile.name}: ${entry.key} exists; the '
+          'profile writes it for the run and removes it after, so it is not '
+          'overwritten — remove it, or take it out of `write:`',
+        );
+        return false;
+      }
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(entry.value);
+      written.add(file);
+      print('  [${profile.name}] wrote ${entry.key}');
+    }
+    return true;
   }
 
   /// `--tags` / `--exclude-tags` for a runner that is `dart test` /
@@ -260,11 +298,12 @@ class ProfileRun {
     ];
   }
 
-  /// The test files of `files:` (each glob expanded in the project, sorted,
-  /// relative paths) for a runner that is `dart test` / `flutter test`; null
-  /// when a glob matches no file (the run fails, naming it), empty without
-  /// `files:`. Other runners take no files, which is said once.
-  List<String>? _fileArgs(ProjectTestRunner runner) {
+  /// The test files of `files:` (each glob expanded in [testsPath], the
+  /// project or its `tests-in:` folder; sorted, relative paths) for a
+  /// runner that is `dart test` / `flutter test`; null when a glob matches
+  /// no file (the run fails, naming it), empty without `files:`. Other
+  /// runners take no files, which is said once.
+  List<String>? _fileArgs(ProjectTestRunner runner, String testsPath) {
     if (profile.files.isEmpty) return const [];
     if (!_isDart(runner)) {
       print(
@@ -280,8 +319,8 @@ class ProfileRun {
         for (final f in Glob(
           pattern,
           context: p.posix,
-        ).listSync(root: projectPath))
-          if (f is File) p.relative(f.path, from: projectPath),
+        ).listSync(root: testsPath))
+          if (f is File) p.relative(f.path, from: testsPath),
       ];
       if (matched.isEmpty) unmatched.add(pattern);
       files.addAll(matched);
@@ -422,23 +461,36 @@ TestRunResults mergeZoneResults(List<(String, TestRunResults)> runs) {
 /// The name of the failing result `all-skipped: fail` adds.
 const allSkippedTest = 'every test of the profile skipped';
 
+/// The name of the failing result `all-skipped: fail` adds for a test file
+/// whose every test skipped while others ran.
+String allSkippedInSuite(String suite) => 'every test of $suite skipped';
+
 /// [results] with a failing result added when every test of it skipped
-/// (`all-skipped: fail`: the services never answered).
+/// (`all-skipped: fail`: the services never answered), else one per test
+/// file (suite) whose every test skipped: a live suite that could not reach
+/// its services, though the others ran.
 TestRunResults failWhenAllSkipped(TestRunResults results) {
-  if (results.totalTests == 0 || results.skippedTests != results.totalTests) {
-    return results;
+  if (results.totalTests == 0) return results;
+  final failing = results.skippedTests == results.totalTests
+      ? [allSkippedTest]
+      : [
+          for (final suite in _suitesAllSkipped(results))
+            allSkippedInSuite(suite),
+        ];
+  if (failing.isEmpty) return results;
+  final entries = [
+    for (final name in failing)
+      TestDescriptionParser.parse(name, suite: 'buildkit.yaml'),
+  ];
+  for (final name in failing) {
+    results.run.setResult(name, TestResult.fail);
   }
-  final entry = TestDescriptionParser.parse(
-    allSkippedTest,
-    suite: 'buildkit.yaml',
-  );
-  results.run.setResult(allSkippedTest, TestResult.fail);
   return TestRunResults(
-    entries: [...results.entries, entry],
+    entries: [...results.entries, ...entries],
     run: results.run,
-    totalTests: results.totalTests + 1,
+    totalTests: results.totalTests + failing.length,
     passedTests: results.passedTests,
-    failedTests: results.failedTests + 1,
+    failedTests: results.failedTests + failing.length,
     skippedTests: results.skippedTests,
     rawOutput: results.rawOutput,
     rawOutputName: results.rawOutputName,
@@ -446,6 +498,21 @@ TestRunResults failWhenAllSkipped(TestRunResults results) {
     exitCode: results.exitCode,
     diagnostic: results.diagnostic,
   );
+}
+
+/// The suites of [results] (sorted) that have tests, every one skipped.
+List<String> _suitesAllSkipped(TestRunResults results) {
+  final bySuite = <String, List<TestResult>>{};
+  for (final e in results.entries) {
+    final suite = e.suite;
+    final result = results.run.results[e.fullDescription];
+    if (suite == null || suite.isEmpty || result == null) continue;
+    (bySuite[suite] ??= []).add(result);
+  }
+  return [
+    for (final e in bySuite.entries)
+      if (e.value.every((r) => r == TestResult.skip)) e.key,
+  ]..sort();
 }
 
 extension on String {

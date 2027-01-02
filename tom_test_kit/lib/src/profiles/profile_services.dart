@@ -1,24 +1,38 @@
 /// The services of a test profile (`test-profiles: <name>: services:`):
-/// containers started from an image or the services of a Docker Compose
-/// file, waited for, and removed after the tests — also when the run is
-/// stopped. Containers are named per run and labelled per project and
-/// profile, so a container a crashed run left is removed by the next run of
-/// the same profile.
+/// containers started from an image, the services of a Docker Compose file
+/// and processes, each started and waited for before the next, and removed
+/// after the tests — also when the run is stopped. Containers are named per
+/// run and labelled per project and profile, so a container a crashed run
+/// left is removed by the next run of the same profile.
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:tom_aibuild_base/d4rt.dart' show EvalContext, ScriptEngine;
 import 'package:tom_aibuild_base/tom_aibuild_base.dart'
-    show ComposeService, ImageService, ServiceReadiness, TestService;
+    show
+        ComposeService,
+        ImageService,
+        ProcessService,
+        ServiceReadiness,
+        TestService;
 
 /// The label every container of a profile carries: `<project>.<profile>`.
 const profileLabel = 'tom.testkit.profile';
 
 /// How often readiness is checked.
 const readyPollInterval = Duration(milliseconds: 500);
+
+/// How long a stopped process service has to end after SIGTERM before it
+/// is killed.
+const processStopGrace = Duration(seconds: 5);
+
+/// The output lines of a process service kept for its readiness and its
+/// failure message.
+const _keptLines = 2000;
 
 /// A service that did not start or did not become ready: what failed and
 /// the service's last log lines.
@@ -46,13 +60,19 @@ class ProfileServices {
     required this.projectPath,
     required this.projectKey,
     required this.profile,
+    this.env = const {},
     String? runId,
     this.log,
   }) : runId = runId ?? _newRunId();
 
-  /// The `docker` executable.
-  final String docker;
+  /// The `docker` executable; null when the profile starts no image and no
+  /// Compose file (processes need none).
+  final String? docker;
   final String projectPath;
+
+  /// The profile's `env:`: docker and its Compose files see it (an image
+  /// override, `${SERVER_IMAGE:-...}`), as the processes do.
+  final Map<String, String> env;
 
   /// The project's key in names and labels (its id, lower case).
   final String projectKey;
@@ -69,14 +89,19 @@ class ProfileServices {
   /// The container of each image service, by its index in the profile.
   final Map<int, String> _containerOf = {};
   final List<({String file, String project})> _composes = [];
+  final List<_RunningProcess> _processes = [];
+
+  /// The running background process of each process service, by its index.
+  final Map<int, _RunningProcess> _processOf = {};
 
   /// The label value of this profile's containers.
   String get labelValue => '$projectKey.$profile';
 
-  /// The containers and Compose projects started so far.
+  /// The containers, Compose projects and processes started so far.
   List<String> get started => [
     ..._containers,
     for (final c in _composes) 'compose project ${c.project} (${c.file})',
+    for (final r in _processes) 'process ${r.label} (pid ${r.process.pid})',
   ];
 
   /// The Compose project name of this profile: one per project and
@@ -86,6 +111,7 @@ class ProfileServices {
   /// Removes what an earlier run of this profile left: containers with its
   /// label and its Compose projects.
   Future<void> removeLeftovers(List<TestService> services) async {
+    if (docker == null) return;
     final left = await _docker([
       'ps',
       '-aq',
@@ -128,15 +154,24 @@ class ProfileServices {
           await _startImage(service, i);
         case ComposeService():
           await _startCompose(service);
+        case ProcessService(background: false):
+          await _runProcess(service, environment);
+          continue;
+        case ProcessService():
+          await _startProcess(service, i, environment);
       }
-    }
-    for (final (i, service) in services.indexed) {
       await _waitReady(service, i, environment);
     }
   }
 
-  /// Removes every started container and Compose project.
+  /// Stops every started process (the last started first) and removes
+  /// every started container and Compose project.
   Future<void> stop() async {
+    for (final r in _processes.reversed) {
+      await r.stop();
+    }
+    _processes.clear();
+    _processOf.clear();
     if (_containers.isNotEmpty) {
       await _docker(['rm', '-fv', ..._containers]);
     }
@@ -159,6 +194,7 @@ class ProfileServices {
 
   /// The commands that remove the started services (for `--services-keep`).
   List<String> removeCommands() => [
+    for (final r in _processes) 'kill ${r.process.pid}  # ${r.label}',
     if (_containers.isNotEmpty) 'docker rm -fv ${_containers.join(' ')}',
     for (final c in _composes)
       'docker compose -p ${c.project} -f ${c.file} down -v',
@@ -237,29 +273,118 @@ class ProfileServices {
     }
   }
 
+  /// Starts [s] in the background; its output is kept for its readiness
+  /// and for the message when it fails.
+  Future<void> _startProcess(
+    ProcessService s,
+    int index,
+    Map<String, String> environment,
+  ) async {
+    log?.call('starting ${s.label}');
+    final running = await _launch(s, environment);
+    _processes.add(running);
+    _processOf[index] = running;
+  }
+
+  /// Runs [s] to completion (`background: false`), within its
+  /// `ready.timeout`; a non-zero exit fails the profile.
+  Future<void> _runProcess(
+    ProcessService s,
+    Map<String, String> environment,
+  ) async {
+    log?.call('running ${s.label}');
+    final running = await _launch(s, environment);
+    final watch = Stopwatch()..start();
+    final code = await running.process.exitCode.timeout(
+      s.ready.timeout,
+      onTimeout: () async {
+        await running.stop();
+        return -1;
+      },
+    );
+    await running.drained;
+    if (code == 0) {
+      log?.call('${s.label} done after ${_seconds(watch.elapsed)}');
+      return;
+    }
+    throw ServiceException(
+      s.label,
+      code == -1
+          ? 'did not finish within ${_seconds(s.ready.timeout)}'
+          : 'exited with $code',
+      logs: running.tail(20),
+    );
+  }
+
+  Future<_RunningProcess> _launch(
+    ProcessService s,
+    Map<String, String> environment,
+  ) async {
+    final cwd = s.cwd == null
+        ? projectPath
+        : p.normalize(p.join(projectPath, s.cwd));
+    if (!Directory(cwd).existsSync()) {
+      throw ServiceException(s.label, 'its folder $cwd does not exist');
+    }
+    try {
+      final process = await Process.start(
+        s.command.first,
+        s.command.skip(1).toList(),
+        workingDirectory: cwd,
+        // A `docker compose` step of a process (`compose run --rm <job>`)
+        // joins the profile's Compose project, where its services run.
+        environment: {
+          'COMPOSE_PROJECT_NAME': composeProject,
+          ...environment,
+          ...s.env,
+        },
+        runInShell: Platform.isWindows,
+      );
+      return _RunningProcess(s.label, process);
+    } on ProcessException catch (e) {
+      throw ServiceException(s.label, 'did not start: ${e.message}');
+    }
+  }
+
   Future<void> _waitReady(
     TestService s,
     int index,
     Map<String, String> environment,
   ) async {
     final ready = s.ready;
-    if (ready.http == null && ready.eval == null) return;
+    if (ready.http == null &&
+        ready.eval == null &&
+        ready.port == null &&
+        ready.log == null) {
+      return;
+    }
     final label = switch (s) {
       ImageService() => s.label,
       ComposeService() => s.file,
+      ProcessService() => s.label,
     };
+    final process = _processOf[index];
     final watch = Stopwatch()..start();
     while (true) {
-      if (await _isReady(ready, environment)) {
+      if (await _isReady(ready, environment, process)) {
         log?.call('$label ready after ${_seconds(watch.elapsed)}');
         return;
+      }
+      final exited = process?.exitCode;
+      if (exited != null) {
+        throw ServiceException(
+          label,
+          'exited with $exited before it was ready',
+          logs: process!.tail(20),
+        );
       }
       if (watch.elapsed > ready.timeout) {
         throw ServiceException(
           label,
-          'not ready within ${_seconds(ready.timeout)} '
-          '(${ready.http != null ? 'http ${ready.http}' : 'eval ${ready.eval}'})',
-          logs: _containerOf[index] == null
+          'not ready within ${_seconds(ready.timeout)} (${_checks(ready)})',
+          logs: process != null
+              ? process.tail(20)
+              : _containerOf[index] == null
               ? const []
               : await _logs(_containerOf[index]!),
         );
@@ -268,11 +393,24 @@ class ProfileServices {
     }
   }
 
+  static String _checks(ServiceReadiness ready) => [
+    if (ready.http != null) 'http ${ready.http}',
+    if (ready.port != null) 'port ${ready.port}',
+    if (ready.log != null) 'log /${ready.log}/',
+    if (ready.eval != null) 'eval ${ready.eval}',
+  ].join(', ');
+
   Future<bool> _isReady(
     ServiceReadiness ready,
     Map<String, String> environment,
+    _RunningProcess? process,
   ) async {
     if (ready.http != null && !await httpAnswers(ready.http!)) return false;
+    if (ready.port != null && !await portAccepts(ready.port!)) return false;
+    if (ready.log != null &&
+        !(process?.printed(RegExp(ready.log!)) ?? false)) {
+      return false;
+    }
     if (ready.eval != null) {
       return ScriptEngine.instance.condition(
         ready.eval!,
@@ -293,7 +431,7 @@ class ProfileServices {
   /// Runs docker with its own folder first on the PATH, so the Compose
   /// plugin and credential helpers beside it are found.
   Future<ProcessResult> _docker(List<String> args) => Process.run(
-    docker,
+    docker!,
     args,
     workingDirectory: projectPath,
     environment: _environment,
@@ -306,7 +444,7 @@ class ProfileServices {
     Duration timeout,
   ) async {
     final process = await Process.start(
-      docker,
+      docker!,
       args,
       workingDirectory: projectPath,
       environment: _environment,
@@ -324,9 +462,10 @@ class ProfileServices {
   }
 
   Map<String, String> get _environment => {
+    ...env,
     'PATH':
-        '${p.dirname(docker)}${Platform.isWindows ? ';' : ':'}'
-        '${Platform.environment['PATH'] ?? ''}',
+        '${p.dirname(docker!)}${Platform.isWindows ? ';' : ':'}'
+        '${env['PATH'] ?? Platform.environment['PATH'] ?? ''}',
   };
 
   static String _newRunId() {
@@ -334,6 +473,82 @@ class ProfileServices {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(t.month)}${two(t.day)}${two(t.hour)}${two(t.minute)}'
         '${two(t.second)}-$pid';
+  }
+}
+
+/// A started process service: its output lines kept, its exit watched.
+class _RunningProcess {
+  _RunningProcess(this.label, this.process) {
+    void keep(String line) {
+      _lines.add(line);
+      if (_lines.length > _keptLines) _lines.removeAt(0);
+    }
+
+    final out = process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(keep)
+        .asFuture<void>();
+    final err = process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(keep)
+        .asFuture<void>();
+    drained = Future.wait([out, err]).then((_) {}, onError: (_) {});
+    process.exitCode.then((c) => exitCode = c);
+  }
+
+  final String label;
+  final Process process;
+  final List<String> _lines = [];
+
+  /// Completes when both output streams ended.
+  late final Future<void> drained;
+
+  /// Its exit code once it ended; null while it runs.
+  int? exitCode;
+
+  /// Whether a line it printed so far matches [pattern].
+  bool printed(RegExp pattern) => _lines.any(pattern.hasMatch);
+
+  /// Its last [n] output lines.
+  List<String> tail(int n) =>
+      _lines.length <= n ? [..._lines] : _lines.sublist(_lines.length - n);
+
+  /// SIGTERM (to its children first, so a `dart run` wrapper's VM ends
+  /// too), SIGKILL after [processStopGrace].
+  Future<void> stop() async {
+    if (exitCode != null) return;
+    if (!Platform.isWindows) {
+      await Process.run('pkill', ['-TERM', '-P', '${process.pid}']);
+    }
+    process.kill();
+    final ended = await process.exitCode
+        .then((_) => true)
+        .timeout(processStopGrace, onTimeout: () => false);
+    if (!ended) {
+      if (!Platform.isWindows) {
+        await Process.run('pkill', ['-KILL', '-P', '${process.pid}']);
+      }
+      process.kill(ProcessSignal.sigkill);
+      await process.exitCode;
+    }
+    await drained;
+  }
+}
+
+/// Whether a TCP connection to 127.0.0.1:[port] opens within a second.
+Future<bool> portAccepts(int port) async {
+  try {
+    final socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      timeout: const Duration(seconds: 1),
+    );
+    socket.destroy();
+    return true;
+  } on Object {
+    return false;
   }
 }
 
