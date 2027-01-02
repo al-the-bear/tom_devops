@@ -7,8 +7,7 @@
 The command-line toolchain that turns the Tom monorepo into something you can
 build, test, ship and document with a single, consistent set of tools. Every
 package here is a CLI tool (or the library behind one): the test- and
-issue-tracking kits, the fuzzing harness, the deployment tooling and a pair of
-Markdown converters. The build orchestrator, `buildkit`, and the GitHub REST
+issue-tracking kits, the fuzzing harness and a pair of Markdown converters. The build orchestrator, `buildkit`, and the GitHub REST
 client live in the basics layer.
 
 **This document is the map.** It orients you to the whole `tom_ai/devops`
@@ -72,11 +71,9 @@ retired: their last state is in the private `tom_archived` repository
 (`code/261129_tom-build-stack-a-packages`). What they were is described in the
 tom_deploy quest's `archived_tom_build_stack/README.md`.
 
-Deployment is not part of Tom DevOps: the tom_deploy quest plans it as a
-repository of its own, `tom_ai/deploy` (packaging, deployment and publishing,
-with the CLI `deploykit`). The placeholder packages `tom_deploy` and
-`tom_deploy_tools` that were reserved here are retired; their last state is in
-`tom_archived` (`code/261231_dpfound4-tom-deploy-skeletons`).
+Deployment is not part of Tom DevOps: it is [Tom Deploy](../deploy/README.md),
+the repository `tom_ai/deploy` (packaging, deployment and publishing, with the
+CLI `deploykit`).
 
 ```text
                     ┌──────────────────────────────────┐
